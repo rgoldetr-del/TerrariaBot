@@ -1,0 +1,44 @@
+node_modules/
+bin/
+obj/
+.env
+*.log
+.gguf
+*.log
+models/
+vendor/llama.cpp/
+bin/
+obj/
+.env
+*.log
+models/
+vendor/
+server/logs/
+server/*.sqlite
+server/*.pid
+bin/
+obj/
+*.dll
+*.exe
+.env
+# Логи и локальное состояние
+*.log
+ServerLog*
+
+# Модели и локальный инференс
+models/
+vendor/
+
+# Серверный дистрибутив и runtime
+server/
+*.zip
+*.pid
+*.sqlite
+*.mo
+*.dll
+*.pdb
+*.exe
+
+# Сборка C#
+bin/
+obj/

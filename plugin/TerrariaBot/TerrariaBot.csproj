@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <AssemblyName>TerrariaBot</AssemblyName>
+    <RootNamespace>FakePlayer</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Path to the built TShock 1.4.6.2 server tree (see scripts/build-tshock.ps1). -->
+    <TShockBin Condition="'$(TShockBin)' == ''">$(MSBuildThisFileDirectory)..\..\vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0</TShockBin>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OTAPI.Upcoming" Version="3.3.18" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="TShockAPI">
+      <HintPath>$(TShockBin)\ServerPlugins\TShockAPI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="TerrariaServer">
+      <HintPath>$(TShockBin)\bin\TerrariaServer.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="TrProtocol">
+      <HintPath>lib\TrProtocol.dll</HintPath>
+      <Aliases>TrAlias</Aliases>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>
