@@ -1,4 +1,4 @@
-﻿extern alias TrAlias;
+extern alias TrAlias;
 using System.Net;
 using System.Runtime.Intrinsics.Arm;
 using Terraria;
@@ -75,7 +75,8 @@ internal class DummyPlayer
     public int UseTime { get; set; }      // 武器使用冷却剩余帧数
     public Dictionary<int, int> ProjCycleIdx { get; set; }     // 弹幕循环索引
 
-    public int RoleTier { get; set; } = -1;  // -1 表示未加载任何角色
+    public int RoleTier { get; set; } = -1;
+    public bool RoleLocked { get; set; }  // -1 表示未加载任何角色
 
     // Осознанно выбранный слот оружия (горячая панель 0..9): из него бьёт TryAtk и его же
     // шлём в PlayerControls.SelectedItem. Выбирается ApplyRole по лучшему урону.
@@ -97,6 +98,12 @@ internal class DummyPlayer
     public int HitsTaken { get; private set; }
     public int DeathCount { get; private set; }
     public int DodgeCount { get; set; }
+    
+
+    // жидание респауна при активном боссе (в тиках).
+    public int RespawnWaitTicks { get; set; }
+    internal void RegisterHurt(int dmg) { DamageTakenTotal += dmg; HitsTaken++; }
+    internal void RegisterDeath() { DeathCount++; }
 
     private readonly string UUID;     // 假人设备ID
     private readonly string Password;     // 假人密码

@@ -794,7 +794,7 @@ internal static class DummyWork
 
     private static void SimulateIncomingDamage(DummyPlayer dp, Player plr)
     {
-        if (plr.dead || plr.immuneTime > 0 || dp.HurtCooldownTicks > 0) { if (dp.HurtCooldownTicks > 0) dp.HurtCooldownTicks--; return; }
+        if (plr.dead || plr.immuneTime > 0) return;
         var pr = new Rectangle((int)plr.position.X, (int)plr.position.Y, plr.width, plr.height);
         for (int i = 0; i < Main.npc.Length; i++)
         {
@@ -802,14 +802,24 @@ internal static class DummyWork
             if (n == null || !n.active || n.friendly || n.townNPC || n.damage <= 0) continue;
             var nr = new Rectangle((int)n.position.X, (int)n.position.Y, n.width, n.height);
             if (!pr.Intersects(nr)) continue;
-            int dmg = Math.Max(1, n.damage - plr.statDefense / 2);
+
+            // Hurt() сам применяет защиту по сложности мира (classic ×0.5, expert ×0.75, master ×1.0).
+            // Раньше мы вычитали защиту здесь И в Hurt — двойное вычитание, бот получал на 30–50% меньше.
+            int dmg = n.damage;
             int dir = n.Center.X > plr.Center.X ? -1 : 1;
+
             plr.Hurt(Terraria.DataStructures.PlayerDeathReason.ByNPC(n.whoAmI), dmg, dir);
-plr.immune = true; plr.immuneTime = 40; dp.HurtCooldownTicks = 40;
-dp.SendPacket(new PlayerHealth { StatLife = (short)plr.statLife, StatLifeMax = (short)plr.statLifeMax });
-if (plr.statLife <= 0 && !plr.dead) plr.KillMe(Terraria.DataStructures.PlayerDeathReason.ByNPC(n.whoAmI), dmg, dir, false);
+            plr.immune = true;
+            plr.immuneTime = 40;   // 0.67 с, как у обычного игрока после удара
+
+            dp.SendPacket(new PlayerHealth { StatLife = (short)plr.statLife, StatLifeMax = (short)plr.statLifeMax });
+
+            if (plr.statLife <= 0 && !plr.dead)
+                plr.KillMe(Terraria.DataStructures.PlayerDeathReason.ByNPC(n.whoAmI), dmg, dir, false);
+
             dp.RegisterHurt(dmg);
             Plugin.Log($"[combat] {dp.TSPlayer?.Name} hurt dmg={dmg} npc={n.type} hp={plr.statLife}/{plr.statLifeMax} dead={plr.dead}");
+
             if (plr.dead)
             {
                 dp.RegisterDeath();
