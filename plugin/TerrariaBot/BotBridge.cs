@@ -12,17 +12,16 @@ using static FakePlayer.Plugin;
 namespace FakePlayer;
 
 /// <summary>
-/// Мост «чат → локальная LLM (llama.cpp) → действие бота».
-/// Игровой поток никогда не блокируется: запросы к LLM обрабатывает фоновый воркер,
-/// а готовые действия применяются в OnGameUpdate (главный поток).
-/// Если LLM недоступна/вернула мусор, используется простой детерминированный разбор фраз.
+/// Мост «чат → LLM (llama.cpp) → действие бота». v2: WorldSnapshot + MenuBuilder + BotMemory.
+/// Игровой поток не блокируется: воркер собирает снапшот, зовёт LLM, парсит через MenuBuilder,
+/// результат применяется в OnGameUpdate (главный поток).
+/// 6 старых функций работают ровно как раньше (smoke-тесты не трогаются).
+/// 7 новых: GATHER/FIGHT/EXPLORE/CRAFT (заглушки), CHECK/REST/REMEMBER (реальные handlers).
 /// </summary>
 internal static class BotBridge
 {
     private sealed record BotRequest(TSPlayer Speaker, string Text);
     private sealed record BotAction(TSPlayer Speaker, string Fn, string Arg, string Text, string Source);
-
-    private static readonly string[] ValidFns = ["FOLLOW", "STOP", "JUMP", "SAY", "STATUS", "DIG", "NONE"];
 
     private static BlockingCollection<BotRequest>? _requests;
     private static readonly ConcurrentQueue<BotAction> Actions = new();
@@ -31,38 +30,30 @@ internal static class BotBridge
     private static Task? _worker;
     private static HttpClient? _http;
 
-    internal const string SystemPrompt = """
-        Ты диспетчер действий игрового бота в Terraria. Преврати сообщение игрока в одно действие.
-        Отвечай ТОЛЬКО JSON вида {"fn":"ID","arg":"..."}.
-        Действия:
-        FOLLOW — идти за игроком: «иди за мной», «следуй за мной», «подойди ко мне», «иди сюда». arg: имя игрока или пустая строка.
-        STOP — остановиться: «стой», «стоп», «остановись», «хватит».
-        JUMP — прыгнуть: «прыгни», «прыгай», «прыжок».
-        STATUS — сообщить свои координаты и состояние: «где ты?», «статус», «что с тобой», «координаты». arg: пустая строка.
-        DIG — копать/сломать один блок: «копай», «копай вниз», «копать», «dig». arg: "down" (вниз под собой), "front" (перед ботом) или "x,y" (координаты тайла).
-        SAY — написать сообщение в чат: «скажи ...», «напиши ...», «ответь ...». arg: текст сообщения без слов «скажи/напиши».
-        NONE — всё остальное: вопросы, болтовня, непонятные просьбы.
-        Примеры:
-        «иди за мной» -> {"fn":"FOLLOW","arg":""}
-        «прыгни» -> {"fn":"JUMP","arg":""}
-        «где ты?» -> {"fn":"STATUS","arg":""}
-        «копай вниз» -> {"fn":"DIG","arg":"down"}
-        «скажи привет» -> {"fn":"SAY","arg":"привет"}
-        «как дела?» -> {"fn":"NONE","arg":""}
-        """;
+    // последние сообщения чата (до 50) для контекста в промпте
+    private static readonly List<ChatMsg> ChatHistory = new();
+    private const int MaxChatHistory = 50;
+    private static readonly object ChatGate = new();
 
-    #region Запуск и остановка
+    // decision log
+    private static readonly object LogGate = new();
+    private static string? _decisionLogPath;
+
+    #region Запуск / остановка
 
     internal static void Init()
     {
         Shutdown();
+        BotMemory.Init();
+        EnsureDecisionLogPath();
+
         PlayerHooks.PlayerChat += OnPlayerChat;
-        _requests = new BlockingCollection<BotRequest>(16);
+        _requests = new BlockingCollection<BotRequest>(32);
         _cts = new CancellationTokenSource();
         _http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         var token = _cts.Token;
         _worker = Task.Run(() => WorkerLoopAsync(token));
-        Plugin.Log($"LLM bridge started (llm={Config.LlmEnabled}, url={Config.LlmUrl})");
+        Plugin.Log($"LLM bridge v2 started (llm={Config.LlmEnabled}, url={Config.LlmUrl})");
     }
 
     internal static void Shutdown()
@@ -78,6 +69,18 @@ internal static class BotBridge
         _cts?.Dispose();
         _cts = null;
         while (Actions.TryDequeue(out _)) { }
+        BotMemory.SaveAll();
+    }
+
+    private static void EnsureDecisionLogPath()
+    {
+        try
+        {
+            var dir = Path.Combine(TShock.SavePath, PluginName, "logs");
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            _decisionLogPath = Path.Combine(dir, "decisions.jsonl");
+        }
+        catch (Exception ex) { Plugin.LogError("EnsureDecisionLogPath", ex); }
     }
 
     #endregion
@@ -88,49 +91,58 @@ internal static class BotBridge
     {
         try
         {
-            if (!Config.LlmEnabled) return;
             var speaker = e.Player;
             if (speaker == null || !speaker.Active || speaker.TPlayer == null) return;
-            if (IsFake(speaker)) return;
 
             var raw = e.RawText?.Trim() ?? "";
             if (raw.Length == 0) return;
 
+            AppendHistory(speaker.Name, raw);
+
+            if (!Config.LlmEnabled) return;
+            if (IsFake(speaker)) return;
+
+            var bot = FindBot();
+            if (bot == null) return;
+            var botName = bot.TSPlayer?.Name ?? "";
+            var state = BotMemory.Get(botName);
+            var nowTick = Plugin.Tick;
+
             var request = ExtractRequest(raw);
-            if (string.IsNullOrWhiteSpace(request)) return;
+            bool isCommand = !string.IsNullOrWhiteSpace(request);
 
-            var whitelist = Config.CommandWhitelist;
-            if (whitelist != null && whitelist.Count > 0)
+            // 1) если у бота висит вопрос — это может быть ответ (п.7 ТЗ: сброс кулдауна)
+            if (state.PendingQuestion != null && !isCommand)
             {
-                bool allowed = false;
-                foreach (var name in whitelist)
+                bool accepted = BotMemory.TryAcceptAnswer(botName, speaker.Name, raw, nowTick);
+                if (accepted)
                 {
-                    if (string.IsNullOrWhiteSpace(name)) continue;
-                    if (string.Equals(name.Trim(), speaker.Name, StringComparison.OrdinalIgnoreCase))
+                    var pq = state.PendingQuestion;  // уже null после TryAcceptAnswer, но вопрос нам нужен
+                    // сохраняем как learned Q/A (weight=1, потом можно усиливать по "спасибо")
+                    state.Learned.Add(new LearnedQa
                     {
-                        allowed = true;
-                        break;
-                    }
-                }
-                if (!allowed)
-                {
-                    Plugin.Log($"chat rejected: not in whitelist ({speaker.Name})");
-                    return;
+                        Question = state.LastAnswerText ?? raw,
+                        Answer = raw,
+                        Weight = 1,
+                        Source = $"player:{speaker.Name}",
+                    });
+                    if (state.Learned.Count > 200) state.Learned.RemoveRange(0, state.Learned.Count - 200);
+                    BotMemory.AddDiary(botName, "answer", $"Ответ на вопрос: {raw}");
+                    BotMemory.Save(botName);
+                    Plugin.Log($"answer accepted [{speaker.Name}] -> '{raw}'");
+                    return;   // не идём в LLM — мы только что получили ответ
                 }
             }
 
-            int cooldownMs = Math.Max(0, Config.CommandCooldownMs);
-            if (cooldownMs > 0 && LastAcceptedAt.TryGetValue(speaker.Name, out long lastAt) &&
-                Environment.TickCount64 - lastAt < cooldownMs)
-            {
-                Plugin.Log($"chat rejected: cooldown ({speaker.Name})");
-                return;
-            }
+            // 2) обычный путь через LLM
+            if (!isCommand) return;
+            if (!CheckWhitelist(speaker)) return;
+            if (!CheckCooldown(speaker)) return;
 
             var queue = _requests;
             if (queue == null) return;
 
-            if (!queue.TryAdd(new BotRequest(speaker, request)))
+            if (!queue.TryAdd(new BotRequest(speaker, request!)))
                 Plugin.Log($"bridge queue is full, dropping message from {speaker.Name}");
             else
             {
@@ -138,14 +150,49 @@ internal static class BotBridge
                 Plugin.Log($"chat [{speaker.Name}] -> '{request}'");
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) { Plugin.LogError("OnPlayerChat failed", ex); }
+    }
+
+    private static bool CheckWhitelist(TSPlayer speaker)
+    {
+        var wl = Config.CommandWhitelist;
+        if (wl == null || wl.Count == 0) return true;
+        foreach (var n in wl)
         {
-            // Никогда не роняем обработку чата TShock.
-            Plugin.LogError("OnPlayerChat failed", ex);
+            if (string.IsNullOrWhiteSpace(n)) continue;
+            if (string.Equals(n.Trim(), speaker.Name, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        Plugin.Log($"chat rejected: not in whitelist ({speaker.Name})");
+        return false;
+    }
+
+    private static bool CheckCooldown(TSPlayer speaker)
+    {
+        int ms = Math.Max(0, Config.CommandCooldownMs);
+        if (ms > 0 && LastAcceptedAt.TryGetValue(speaker.Name, out var last) &&
+            Environment.TickCount64 - last < ms)
+        {
+            Plugin.Log($"chat rejected: cooldown ({speaker.Name})");
+            return false;
+        }
+        return true;
+    }
+
+    private static void AppendHistory(string from, string text)
+    {
+        lock (ChatGate)
+        {
+            ChatHistory.Add(new ChatMsg { From = from, Text = text, Tick = Plugin.Tick });
+            if (ChatHistory.Count > MaxChatHistory)
+                ChatHistory.RemoveRange(0, ChatHistory.Count - MaxChatHistory);
         }
     }
 
-    /// <summary>Выделяет запрос к боту: «бот ...», «bot ...» или «!...».</summary>
+    private static List<ChatMsg> SnapshotHistory()
+    {
+        lock (ChatGate) return ChatHistory.TakeLast(6).ToList();
+    }
+
     private static string? ExtractRequest(string raw)
     {
         foreach (var trig in Config.ChatTriggers ?? new List<string>())
@@ -158,18 +205,12 @@ internal static class BotBridge
             var rest = raw[trig.Length..].TrimStart(' ', ',', ':', '!', '-', '—', '.');
             return string.IsNullOrWhiteSpace(rest) ? null : rest;
         }
-        if (raw[0] == '!')
-        {
-            var rest = raw[1..].Trim();
-            return rest.Length == 0 ? null : rest;
-        }
+        if (raw[0] == '!') { var rest = raw[1..].Trim(); return rest.Length == 0 ? null : rest; }
         return null;
     }
 
     private static bool IsFake(TSPlayer p)
     {
-        // Игнорируем только сам управляемый бот-объект, чтобы он не реагировал на собственные
-        // сообщения в чате. Другие фейк-игроки могут выступать как обычные собеседники.
         var bot = FindBot();
         return bot != null && ReferenceEquals(bot.TSPlayer, p);
     }
@@ -185,10 +226,7 @@ internal static class BotBridge
             foreach (var req in _requests!.GetConsumingEnumerable(token))
             {
                 BotAction act;
-                try
-                {
-                    act = await AskLlmAsync(req, token).ConfigureAwait(false);
-                }
+                try { act = await AskLlmAsync(req, token).ConfigureAwait(false); }
                 catch (Exception ex) when (!token.IsCancellationRequested)
                 {
                     Plugin.Log($"LLM unavailable ({ex.GetType().Name}: {Truncate(ex.Message, 160)}); using fallback");
@@ -198,41 +236,34 @@ internal static class BotBridge
             }
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            Plugin.LogError("LLM worker failed", ex);
-        }
+        catch (Exception ex) { Plugin.LogError("LLM worker failed", ex); }
     }
-
-    private static JObject BuildSchema() => new()
-    {
-        ["type"] = "object",
-        ["properties"] = new JObject
-        {
-            ["fn"] = new JObject
-            {
-                ["type"] = "string",
-                ["enum"] = new JArray("FOLLOW", "STOP", "JUMP", "SAY", "STATUS", "DIG", "NONE"),
-            },
-            ["arg"] = new JObject { ["type"] = "string" },
-        },
-        ["required"] = new JArray("fn", "arg"),
-        ["additionalProperties"] = false,
-    };
 
     private static async Task<BotAction> AskLlmAsync(BotRequest req, CancellationToken token)
     {
-        var http = _http ?? throw new InvalidOperationException("bridge is stopped");
+        var http = _http ?? throw new InvalidOperationException("bridge stopped");
+        var bot = FindBot();
+        if (bot == null)
+        {
+            Plugin.Log("AskLlmAsync: no active bot");
+            return new BotAction(req.Speaker, "NONE", "", req.Text, "llm-bad");
+        }
+        var botName = bot.TSPlayer?.Name ?? "";
+        var state = BotMemory.Get(botName);
+        var hist = SnapshotHistory();
+        var snapshot = WorldSnapshot.Collect(bot, state, hist);
+
+        var userMsg = PromptTemplate.BuildUserMessage(snapshot, req.Speaker?.Name ?? "?", req.Text, hist);
 
         var body = new JObject
         {
             ["model"] = Config.LlmModel,
             ["temperature"] = Config.LlmTemperature,
-            ["max_tokens"] = Math.Max(8, Config.LlmMaxTokens),
+            ["max_tokens"] = Math.Max(16, Config.LlmMaxTokens),
             ["messages"] = new JArray
             {
-                new JObject { ["role"] = "system", ["content"] = SystemPrompt },
-                new JObject { ["role"] = "user", ["content"] = req.Text },
+                new JObject { ["role"] = "system", ["content"] = PromptTemplate.SystemPrompt },
+                new JObject { ["role"] = "user", ["content"] = userMsg },
             },
             ["response_format"] = new JObject
             {
@@ -241,13 +272,13 @@ internal static class BotBridge
                 {
                     ["name"] = "bot_action",
                     ["strict"] = true,
-                    ["schema"] = BuildSchema(),
+                    ["schema"] = MenuBuilder.BuildSchema(),
                 },
             },
         };
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(Math.Max(1000, Config.LlmTimeoutMs));
+        timeout.CancelAfter(Math.Max(2000, Config.LlmTimeoutMs));
         using var content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
         using var resp = await http.PostAsync(Config.LlmUrl, content, timeout.Token).ConfigureAwait(false);
         var json = await resp.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
@@ -255,45 +286,74 @@ internal static class BotBridge
             throw new HttpRequestException($"HTTP {(int)resp.StatusCode}: {Truncate(json, 200)}");
 
         var answer = JObject.Parse(json)["choices"]?[0]?["message"]?["content"]?.ToString() ?? "";
-        var fn = "NONE";
-        var arg = "";
-        int a = answer.IndexOf('{'), b = answer.LastIndexOf('}');
-        if (a >= 0 && b > a)
+        Plugin.Log($"LLM raw: '{Truncate(answer, 200)}'");
+        var parsed = MenuBuilder.Parse(answer);
+
+        if (!string.IsNullOrEmpty(parsed.Error))
         {
-            var obj = JObject.Parse(answer[a..(b + 1)]);
-            fn = (obj["fn"]?.ToString() ?? "NONE").Trim().ToUpperInvariant();
-            arg = (obj["arg"]?.ToString() ?? "").Trim();
+            Plugin.Log($"LLM parse error: {parsed.Error}; answer='{Truncate(answer, 200)}'");
+            return new BotAction(req.Speaker, "NONE", "", req.Text, "llm-bad");
         }
-        if (!ValidFns.Contains(fn)) fn = "NONE";
-        if (fn == "NONE") arg = "";
-        return new BotAction(req.Speaker, fn, arg, req.Text, "llm");
+
+        if (!MenuBuilder.Validate(parsed, snapshot, out var err))
+        {
+            // lenient: для простых функций обнуляем arg (LLM часто лепит лишний)
+            if (parsed.Fn is "STOP" or "JUMP" or "STATUS" or "NONE")
+            {
+                parsed.Arg = "";
+                Plugin.Log($"LLM validate lenient: {err}; fn={parsed.Fn} arg=''");
+            }
+            else
+            {
+                Plugin.Log($"LLM validate failed: {err}; fn={parsed.Fn} arg='{parsed.Arg}'");
+
+                // Восстановление: если LLM выдала невалидный SAY (например, phrase:chat:0),
+                // пробуем вытащить текст из исходного сообщения через Fallback.
+                var fb = Fallback(req);
+                if (fb.Fn != "NONE")
+                {
+                    Plugin.Log($"validate failed -> fallback {fb.Fn} '{fb.Arg}'");
+                    return fb;
+                }
+                return new BotAction(req.Speaker, "NONE", "", req.Text, "llm-invalid");
+            }
+        }
+
+        // Mini-fallback: LLM вернула NONE на явную команду (страховка от 3B).
+        if (parsed.Fn == "NONE")
+        {
+            var fb = Fallback(req);
+            if (fb.Fn != "NONE")
+            {
+                Plugin.Log($"LLM NONE -> fallback {fb.Fn} '{fb.Arg}'");
+                return fb;
+            }
+        }
+
+        return new BotAction(req.Speaker, parsed.Fn, parsed.Arg, req.Text, "llm");
     }
 
-    /// <summary>Детерминированный резерв, если LLM выключена или недоступна.</summary>
+    #endregion
+
+    #region Fallback
+
     private static BotAction Fallback(BotRequest req)
     {
         var text = req.Text.Trim();
         var low = text.ToLowerInvariant();
         string fn = "NONE", arg = "";
 
-        if (ContainsAny(low, "где ты", "статус", "координаты", "что с тобой"))
-            fn = "STATUS";
-        else if (ContainsAny(low, "прыг", "прыж", "jump"))
-            fn = "JUMP";
-        else if (ContainsAny(low, "стой", "стоп", "останов", "хватит", "замри", "stop", "wait"))
-            fn = "STOP";
-        else if (ContainsAny(low, "иди за", "следуй", "за мной", "ко мне", "подойди", "иди сюда", "иди ко", "follow"))
-            fn = "FOLLOW";
+        if (ContainsAny(low, "где ты", "статус", "координаты", "что с тобой")) fn = "STATUS";
+        else if (ContainsAny(low, "прыг", "прыж", "jump")) fn = "JUMP";
+        else if (ContainsAny(low, "стой", "стоп", "останов", "хватит", "замри", "stop", "wait")) fn = "STOP";
+        else if (ContainsAny(low, "иди за", "следуй", "за мной", "ко мне", "подойди", "иди сюда", "иди ко", "follow")) fn = "FOLLOW";
         else if (ContainsAny(low, "копай", "копать", "копни", "dig"))
         {
             fn = "DIG";
             var cm = Regex.Match(text, @"(-?\d+)\s*,\s*(-?\d+)");
-            if (cm.Success)
-                arg = $"{cm.Groups[1].Value},{cm.Groups[2].Value}";
-            else if (ContainsAny(low, "вниз", "down", "в пол", "под себя"))
-                arg = "down";
-            else
-                arg = "front";
+            if (cm.Success) arg = $"{cm.Groups[1].Value},{cm.Groups[2].Value}";
+            else if (ContainsAny(low, "вниз", "down", "в пол", "под себя")) arg = "down";
+            else arg = "front";
         }
         else
         {
@@ -309,15 +369,12 @@ internal static class BotBridge
                 break;
             }
         }
-
         return new BotAction(req.Speaker, fn, arg, req.Text, "fallback");
     }
 
     private static bool ContainsAny(string text, params string[] keys)
     {
-        foreach (var k in keys)
-            if (text.Contains(k, StringComparison.Ordinal))
-                return true;
+        foreach (var k in keys) if (text.Contains(k, StringComparison.Ordinal)) return true;
         return false;
     }
 
@@ -325,7 +382,6 @@ internal static class BotBridge
 
     #region Применение действий (главный поток)
 
-    /// <summary>Вызывается из OnGameUpdate на каждом тике мира.</summary>
     internal static void Update()
     {
         while (Actions.TryDequeue(out var act))
@@ -338,24 +394,21 @@ internal static class BotBridge
     private static void Apply(BotAction act)
     {
         var dummy = FindBot();
-        if (dummy == null)
-        {
-            Plugin.Log($"no active bot to apply {act.Fn} (from {act.Speaker?.Name ?? "?"})");
-            return;
-        }
+        if (dummy == null) { Plugin.Log($"no active bot to apply {act.Fn}"); return; }
+
+        var botName = dummy.TSPlayer?.Name ?? "";
+        var state = BotMemory.Get(botName);
 
         Plugin.Log($"action [{act.Source}] '{act.Text}' from {act.Speaker?.Name ?? "?"} -> {act.Fn} '{act.Arg}'");
 
+        string result = "ok";
         switch (act.Fn)
         {
+            // ---- legacy 6: не менять поведение ----
             case "FOLLOW":
             {
                 var target = ResolveFollowTarget(act);
-                if (target == null)
-                {
-                    Reply(dummy, "Не вижу, за кем идти.");
-                    break;
-                }
+                if (target == null) { Reply(dummy, "Не вижу, за кем идти."); result = "no-target"; break; }
                 dummy.Follow = target;
                 dummy.HoldPosition = false;
                 dummy.JumpFrames = 0;
@@ -379,21 +432,262 @@ internal static class BotBridge
                 break;
             }
             case "SAY":
-            {
-                var text = SanitizeChat(act.Arg);
-                if (text.Length > 0) dummy.ChatText(text);
+                result = HandleSay(dummy, state, act.Arg);
                 break;
-            }
             case "DIG":
                 Dig(dummy, act.Arg);
                 break;
+
+            // ---- новые: настоящие handlers ----
+            case "ITEM":
+                result = ItemHandler.Run(dummy, act.Speaker, act.Arg);
+                break;
+            case "CHECK":
+                result = HandleCheck(dummy, state, act.Arg);
+                break;
+            case "REST":
+                result = HandleRest(dummy, state, act.Arg);
+                break;
+            case "REMEMBER":
+                result = HandleRemember(dummy, state, act.Arg);
+                break;
+
+            // ---- новые: заглушки (шаг 4) ----
+            case "GATHER":
+                result = HandleGather(dummy, state, act.Arg);
+                break;
+            case "FIGHT":
+                result = HandleFight(dummy, state, act.Arg);
+                break;
+            case "EXPLORE":
+                result = HandleExplore(dummy, state, act.Arg);
+                break;
+            case "CRAFT":
+                result = HandleCraft(dummy, state, act.Arg);
+                break;
+
+            case "NONE":
+                break;
+
+            default:
+                Plugin.Log($"unknown fn: {act.Fn}");
+                result = "unknown";
+                break;
+        }
+
+        // decision log (только для llm/fallback путей)
+        var snap = WorldSnapshot.Collect(dummy, state, null);
+        WriteDecision(act, state, snap, result);
+    }
+
+    private static void WriteDecision(BotAction act, BotState state, WorldSnapshot snap, string result)
+    {
+        if (_decisionLogPath == null) return;
+        try
+        {
+            var line = JsonConvert.SerializeObject(new
+            {
+                ts = DateTime.UtcNow.ToString("o"),
+                speaker = act.Speaker?.Name ?? "",
+                text = act.Text,
+                fn = act.Fn,
+                arg = act.Arg,
+                source = act.Source,
+                result,
+                hp = $"{snap.Hp}/{snap.MaxHp}",
+                pos = $"{snap.PosTileX},{snap.PosTileY}",
+                stage = state.CurrentStage,
+                goal = state.CurrentGoal,
+            });
+            lock (LogGate) File.AppendAllText(_decisionLogPath, line + "\n");
+        }
+        catch { }
+    }
+
+    private static string GetBotName(DummyPlayer d) => d.TSPlayer?.Name ?? "bot";
+
+    #endregion
+
+    #region Handlers: SAY, CHECK, REST, REMEMBER
+
+    private static string HandleSay(DummyPlayer dummy, BotState state, string arg)
+    {
+        if (string.IsNullOrWhiteSpace(arg)) return "empty";
+
+        string text;
+        if (arg.StartsWith("phrase:", StringComparison.OrdinalIgnoreCase))
+        {
+            var key = arg["phrase:".Length..].Trim();
+            var (cat, _, lines) = Phrases.Lookup(key);
+            if (lines.Length == 0) { Plugin.Log($"unknown phrase: {key}"); return $"unknown-phrase:{cat}"; }
+            text = Phrases.Fill(lines[0], WorldSnapshot.Collect(dummy, state, null));
+        }
+        else if (arg.StartsWith("free:", StringComparison.OrdinalIgnoreCase))
+        {
+            text = arg["free:".Length..].Trim();
+        }
+        else
+        {
+            text = arg.Trim();
+        }
+
+        text = SanitizeChat(text);
+        if (text.Length == 0) return "empty-after-sanitize";
+
+        bool isQuestion = text.EndsWith("?") || text.EndsWith("？");
+        dummy.ChatText(text);
+
+        var name = GetBotName(dummy);
+        if (isQuestion) BotMemory.MarkAsked(name, text, Plugin.Tick, state.CurrentGoal);
+        BotMemory.AddDiary(name, isQuestion ? "asked" : "said", text);
+        BotMemory.Save(name);
+        return isQuestion ? "ok-question" : "ok";
+    }
+
+    private static string HandleCheck(DummyPlayer dummy, BotState state, string arg)
+    {
+        var snap = WorldSnapshot.Collect(dummy, state, null);
+        switch (arg.ToLowerInvariant())
+        {
+            case "inventory":
+                Reply(dummy, snap.Inventory.Count == 0
+                    ? "Пусто."
+                    : "В сумке: " + string.Join(", ", snap.Inventory.Take(10).Select(i => $"{i.Name} x{i.Stack}")) + ".");
+                return "check-inv";
+            case "chests":
+                Reply(dummy, snap.NearbyChests.Count == 0
+                    ? "Сундуков рядом не вижу."
+                    : "Вижу сундуки: " + string.Join("; ", snap.NearbyChests.Take(3).Select(c => $"#{c.Index}@{c.TileX},{c.TileY}")) + ".");
+                return "check-chests";
+            case "ground":
+                Reply(dummy, snap.NearbyItems.Count == 0
+                    ? "На земле пусто."
+                    : "На земле: " + string.Join(", ", snap.NearbyItems.Take(8).Select(i => $"{i.Name} x{i.Stack}")) + ".");
+                return "check-ground";
+            case "nearby":
+                Reply(dummy, snap.NearbyEnemies.Count == 0
+                    ? "Никого рядом."
+                    : "Враги: " + string.Join(", ", snap.NearbyEnemies.Take(5).Select(e => $"{e.Name} ({e.Hp}/{e.MaxHp})")) + ".");
+                return "check-nearby";
+            default:
+                return "check-unknown";
         }
     }
 
-    private static long _lastDigTick = -10000;
-    private const int DigCooldownTicks = 30; // ~0.5 s at 60 ticks/s
+    private static string HandleRest(DummyPlayer dummy, BotState state, string arg)
+    {
+        switch (arg.ToLowerInvariant())
+        {
+            case "retreat":
+            case "afk":
+                dummy.Follow = null;
+                dummy.HoldPosition = true;
+                dummy.JumpFrames = 0;
+                Reply(dummy, arg == "retreat" ? "Отступаю." : "Жду.");
+                return $"rest-{arg}";
+            case "heal":
+                Reply(dummy, "Лечусь.");
+                Plugin.Log("[todo] REST heal — potion use in step 4");
+                return "todo-heal";
+            default:
+                return "rest-unknown";
+        }
+    }
 
-    /// <summary>DIG: удалить один тайл на сервере и разослать обновление клиентам.</summary>
+    private static string HandleRemember(DummyPlayer dummy, BotState state, string arg)
+    {
+        var pl = dummy.TSPlayer?.TPlayer;
+        if (pl == null) return "no-player";
+        var name = GetBotName(dummy);
+        int tx = (int)(pl.Center.X / 16f);
+        int ty = (int)(pl.Center.Y / 16f);
+        BotMemory.SetPlace(name, arg, tx, ty, $"bot:{name}");
+        BotMemory.AddDiary(name, "remember", $"{arg} at ({tx},{ty})");
+        BotMemory.Save(name);
+        Reply(dummy, $"Запомнил: {arg} ({tx}, {ty}).");
+        return "remember-ok";
+    }
+
+    #endregion
+
+    #region Handlers: заглушки для шага 4
+
+    private static string HandleGather(DummyPlayer dummy, BotState state, string arg)
+    {
+        var name = GetBotName(dummy);
+        state.CurrentGoal = $"gather:{arg}";
+        state.GoalProgress = 0f;
+        BotMemory.AddDiary(name, "goal", $"gather:{arg}");
+        BotMemory.Save(name);
+        Plugin.Log($"[todo] GATHER '{arg}' — goal set, real handler in step 4");
+        Reply(dummy, $"Добываю {arg}.");
+        return "todo-gather";
+    }
+
+    private static string HandleFight(DummyPlayer dummy, BotState state, string arg)
+    {
+        var name = GetBotName(dummy);
+        state.CurrentGoal = $"fight:{arg}";
+        state.GoalProgress = 0f;
+        BotMemory.AddDiary(name, "goal", $"fight:{arg}");
+        BotMemory.Save(name);
+        Plugin.Log($"[todo] FIGHT '{arg}' — goal set, real handler in step 4");
+        Reply(dummy, arg == "boss" ? "Иду на босса." : "Атакую.");
+        return "todo-fight";
+    }
+
+    private static string HandleExplore(DummyPlayer dummy, BotState state, string arg)
+    {
+        var name = GetBotName(dummy);
+        state.CurrentGoal = $"explore:{arg}";
+        state.GoalProgress = 0f;
+        BotMemory.AddDiary(name, "goal", $"explore:{arg}");
+        BotMemory.Save(name);
+        Plugin.Log($"[todo] EXPLORE '{arg}' — goal set, real handler in step 4");
+        Reply(dummy, $"Иду исследовать: {arg}.");
+        return "todo-explore";
+    }
+
+    private static string HandleCraft(DummyPlayer dummy, BotState state, string arg)
+    {
+        var itemName = arg.Trim();
+        bool anyRecipe = false;
+        try
+        {
+            foreach (var r in Main.recipe)
+            {
+                if (r == null) continue;
+                var n = Lang.GetItemNameValue(r.createItem.type);
+                if (!string.IsNullOrEmpty(n) && n.Equals(itemName, StringComparison.OrdinalIgnoreCase))
+                { anyRecipe = true; break; }
+            }
+        }
+        catch { }
+
+        if (!anyRecipe)
+        {
+            Reply(dummy, $"Не знаю рецепта «{itemName}».");
+            Plugin.Log($"[todo] CRAFT '{arg}' — no recipe found");
+            return "no-recipe";
+        }
+
+        var name = GetBotName(dummy);
+        state.CurrentGoal = $"craft:{itemName}";
+        state.GoalProgress = 0f;
+        BotMemory.AddDiary(name, "goal", $"craft:{itemName}");
+        BotMemory.Save(name);
+        Plugin.Log($"[todo] CRAFT '{arg}' — recipe found, real handler in step 4");
+        Reply(dummy, $"Крафчу {itemName}.");
+        return "todo-craft";
+    }
+
+    #endregion
+
+    #region DIG + helpers
+
+    private static long _lastDigTick = -10000;
+    private const int DigCooldownTicks = 30;
+
     private static void Dig(DummyPlayer dummy, string arg)
     {
         var pl = dummy.TSPlayer?.TPlayer;
@@ -455,11 +749,7 @@ internal static class BotBridge
             }
         }
 
-        if (!resolved)
-        {
-            Plugin.Log($"[dig] target not resolved for arg '{arg}'");
-            return;
-        }
+        if (!resolved) { Plugin.Log($"[dig] target not resolved for arg '{arg}'"); return; }
 
         if (tx < 0 || ty < 0 || tx >= Main.maxTilesX || ty >= Main.maxTilesY || !WorldGen.InWorld(tx, ty, 1))
         {
@@ -479,7 +769,6 @@ internal static class BotBridge
         int oldType = tile.type;
         bool wasWall = tile.wall > 0;
 
-        // Прямое удаление тайла на сервере: без дропа предметов и без клиентского лута.
         tile.active(false);
         tile.type = 0;
         tile.halfBrick(false);
