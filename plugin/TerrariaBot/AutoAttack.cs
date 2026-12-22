@@ -115,7 +115,9 @@ public static class AutoAttack
         if (!Collision.CanHit(plr.position, plr.width, plr.height, npc.position, npc.width, npc.height))
             return false;
 
-        var wpn = plr.inventory[0];
+        // Осознанно выбранный ApplyRole слот оружия (а не жёстко слот 0).
+        int wpnSlot = Math.Clamp(dp.WeaponSlot, 0, plr.inventory.Length - 1);
+        var wpn = plr.inventory[wpnSlot];
         if (wpn == null || wpn.IsAir || wpn.damage <= 0) return false;
         if (npc.Distance(plr.Center) >= GetAtkRange(wpn, npc)) return false;
 

@@ -767,6 +767,39 @@ internal class MyCmd
         }
 
         SetNoPick(dp); // 设置负重石
+        dp.WeaponSlot = PickBestWeaponSlot(items);
+    }
+
+    /// <summary>
+    /// Осознанный выбор оружия из роли: лучший по урону предмет горячей панели (слоты 0..9),
+    /// исключая инструменты, стражей, посохи-призывы и хлысты-без-melee (их не носит ApplyRole).
+    /// При равенстве урона — меньший слот. Если оружия нет — слот 0.
+    /// </summary>
+    public static int PickBestWeaponSlot(NetItem[] items)
+    {
+        if (items == null) return 0;
+        int bestSlot = 0, bestDmg = -1;
+        int maxSlot = Math.Min(10, items.Length);
+        for (int slot = 0; slot < maxSlot; slot++)
+        {
+            var itm = items[slot];
+            if (itm.NetId <= 0) continue;
+            Item item;
+            try { item = ContentSamples.ItemsByType[itm.NetId]; }
+            catch { continue; }
+            if (item == null || item.type <= 0) continue;
+            if (item.damage <= 0) continue;
+            if (item.pick > 0 || item.axe > 0 || item.hammer > 0) continue; // инструменты, не оружие
+            if (item.sentry) continue;
+            if (item.summon && !item.noMelee && item.useStyle == 1) continue; // хлыст-призыв
+            if (!(item.melee || item.ranged || item.magic || item.summon)) continue;
+            if (item.damage > bestDmg)
+            {
+                bestDmg = item.damage;
+                bestSlot = slot;
+            }
+        }
+        return bestSlot;
     }
     #endregion
 

@@ -77,6 +77,14 @@ internal class DummyPlayer
 
     public int RoleTier { get; set; } = -1;  // -1 表示未加载任何角色
 
+    // Осознанно выбранный слот оружия (горячая панель 0..9): из него бьёт TryAtk и его же
+    // шлём в PlayerControls.SelectedItem. Выбирается ApplyRole по лучшему урону.
+    public int WeaponSlot { get; set; } = 0;
+
+    // Отложенная проверка, что роль реально применилась на сервере (см. [bt] equip-verify).
+    public string? VerifyEquipRole { get; set; }
+    public int VerifyEquipTicks { get; set; }
+
     // Удержание позиции (команда STOP): бот стоит на месте и не роумит.
     public bool HoldPosition { get; set; }
     // Сколько вызовов DoWork ещё удерживать прыжок (команда JUMP).
@@ -389,11 +397,22 @@ internal class DummyPlayer
     #endregion
 
     #region 发送伤害Npc包
+    /// <summary>Описание текущего оружия бота (для логов удара): слот + предмет + урон.</summary>
+    internal string WeaponDesc()
+    {
+        var plr = TSPlayer?.TPlayer;
+        if (plr?.inventory == null || plr.inventory.Length == 0) return "(no-player)";
+        int slot = Math.Clamp(WeaponSlot, 0, plr.inventory.Length - 1);
+        var it = plr.inventory[slot];
+        if (it == null || it.IsAir) return $"slot={slot}(air)";
+        return $"slot={slot} item={it.type}x{it.stack}(dmg={it.damage})";
+    }
+
     internal void StrikeNPC(Terraria.NPC npc, int da = 0, float kb = 0f, bool crit = false)
     {
         DamageDealtTotal += da;
         HitsDealt++;
-        Plugin.Log($"[combat] {PlayerInfo.Name} hit npc={npc.whoAmI} type={npc.type} name='{npc.FullName}' dmg={da} crit={crit} npcLifeBefore={npc.life}/{npc.lifeMax} totalDealt={DamageDealtTotal}");
+        Plugin.Log($"[combat] {PlayerInfo.Name} hit npc={npc.whoAmI} type={npc.type} name='{npc.FullName}' dmg={da} crit={crit} wpn={WeaponDesc()} npcLifeBefore={npc.life}/{npc.lifeMax} totalDealt={DamageDealtTotal}");
         this.SendPacket(new StrikeNPC
         {
             NPCSlot = (byte)npc.whoAmI,

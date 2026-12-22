@@ -38,6 +38,22 @@ internal static class DummyWork
         var plr = dp.TSPlayer.TPlayer;
         if (plr == null) return;
 
+        // Отложенная проверка применения роли (сервер применяет SyncEquipment из сети с задержкой).
+        if (dp.VerifyEquipTicks > 0 && --dp.VerifyEquipTicks == 0)
+        {
+            string role = dp.VerifyEquipRole ?? "";
+            string server0 = "(air)";
+            if (plr.inventory != null && plr.inventory.Length > 0 && !plr.inventory[0].IsAir)
+                server0 = $"{plr.inventory[0].type}x{plr.inventory[0].stack}(dmg={plr.inventory[0].damage})";
+            var chosen = plr.inventory != null && dp.WeaponSlot >= 0 && dp.WeaponSlot < plr.inventory.Length
+                ? plr.inventory[dp.WeaponSlot] : null;
+            string chosenDesc = chosen != null && !chosen.IsAir
+                ? $"{chosen.type}x{chosen.stack}(dmg={chosen.damage})" : "(air)";
+            Plugin.Log($"[bt] equip-verify slot={dp.PlayerSlot} name='{dp.TSPlayer?.Name}' role='{role}' " +
+                       $"serverItem0={server0} selected={plr.selectedItem} chosenSlot={dp.WeaponSlot} chosenItem={chosenDesc}");
+            dp.VerifyEquipRole = null;
+        }
+
         // 获取假人跟随的目标玩家（可能为 null）
         var plr2 = dp.Follow;
 
@@ -90,7 +106,7 @@ internal static class DummyWork
 
 
         // 攻击分支（存在敌对 NPC 且可以攻击）
-        byte SelSlot = (byte)plr.selectedItem;
+        byte SelSlot = (byte)Math.Clamp(dp.WeaponSlot, 0, 9);
         if (npc != null && AutoAttack.TryAtk(dp, npc))
         {
             // 设置使用物品标志
