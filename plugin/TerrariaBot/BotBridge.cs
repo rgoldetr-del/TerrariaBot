@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Net.Http;
 using System.Text;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Terraria;
 using TShockAPI;
 using TShockAPI.Hooks;
 using static FakePlayer.Plugin;
@@ -20,7 +22,7 @@ internal static class BotBridge
     private sealed record BotRequest(TSPlayer Speaker, string Text);
     private sealed record BotAction(TSPlayer Speaker, string Fn, string Arg, string Text, string Source);
 
-    private static readonly string[] ValidFns = ["FOLLOW", "STOP", "JUMP", "SAY", "STATUS", "NONE"];
+    private static readonly string[] ValidFns = ["FOLLOW", "STOP", "JUMP", "SAY", "STATUS", "DIG", "NONE"];
 
     private static BlockingCollection<BotRequest>? _requests;
     private static readonly ConcurrentQueue<BotAction> Actions = new();
@@ -37,12 +39,14 @@ internal static class BotBridge
         STOP — остановиться: «стой», «стоп», «остановись», «хватит».
         JUMP — прыгнуть: «прыгни», «прыгай», «прыжок».
         STATUS — сообщить свои координаты и состояние: «где ты?», «статус», «что с тобой», «координаты». arg: пустая строка.
+        DIG — копать/сломать один блок: «копай», «копай вниз», «копать», «dig». arg: "down" (вниз под собой), "front" (перед ботом) или "x,y" (координаты тайла).
         SAY — написать сообщение в чат: «скажи ...», «напиши ...», «ответь ...». arg: текст сообщения без слов «скажи/напиши».
         NONE — всё остальное: вопросы, болтовня, непонятные просьбы.
         Примеры:
         «иди за мной» -> {"fn":"FOLLOW","arg":""}
         «прыгни» -> {"fn":"JUMP","arg":""}
         «где ты?» -> {"fn":"STATUS","arg":""}
+        «копай вниз» -> {"fn":"DIG","arg":"down"}
         «скажи привет» -> {"fn":"SAY","arg":"привет"}
         «как дела?» -> {"fn":"NONE","arg":""}
         """;
@@ -208,7 +212,7 @@ internal static class BotBridge
             ["fn"] = new JObject
             {
                 ["type"] = "string",
-                ["enum"] = new JArray("FOLLOW", "STOP", "JUMP", "SAY", "STATUS", "NONE"),
+                ["enum"] = new JArray("FOLLOW", "STOP", "JUMP", "SAY", "STATUS", "DIG", "NONE"),
             },
             ["arg"] = new JObject { ["type"] = "string" },
         },
@@ -280,6 +284,17 @@ internal static class BotBridge
             fn = "STOP";
         else if (ContainsAny(low, "иди за", "следуй", "за мной", "ко мне", "подойди", "иди сюда", "иди ко", "follow"))
             fn = "FOLLOW";
+        else if (ContainsAny(low, "копай", "копать", "копни", "dig"))
+        {
+            fn = "DIG";
+            var cm = Regex.Match(text, @"(-?\d+)\s*,\s*(-?\d+)");
+            if (cm.Success)
+                arg = $"{cm.Groups[1].Value},{cm.Groups[2].Value}";
+            else if (ContainsAny(low, "вниз", "down", "в пол", "под себя"))
+                arg = "down";
+            else
+                arg = "front";
+        }
         else
         {
             foreach (var kw in new[] { "скажи", "напиши", "передай", "ответь", "say" })
@@ -369,7 +384,112 @@ internal static class BotBridge
                 if (text.Length > 0) dummy.ChatText(text);
                 break;
             }
+            case "DIG":
+                Dig(dummy, act.Arg);
+                break;
         }
+    }
+
+    private static long _lastDigTick = -10000;
+    private const int DigCooldownTicks = 30; // ~0.5 s at 60 ticks/s
+
+    /// <summary>DIG: удалить один тайл на сервере и разослать обновление клиентам.</summary>
+    private static void Dig(DummyPlayer dummy, string arg)
+    {
+        var pl = dummy.TSPlayer?.TPlayer;
+        if (pl == null) return;
+
+        long now = Plugin.Tick;
+        if (now - _lastDigTick < DigCooldownTicks)
+        {
+            Plugin.Log($"[dig] skip cooldown ({now - _lastDigTick} < {DigCooldownTicks} ticks)");
+            Reply(dummy, "Кулдаун копания, подожди.");
+            return;
+        }
+
+        string mode = (arg ?? "").Trim().ToLowerInvariant();
+        int tx = 0, ty = 0;
+        bool resolved = false;
+
+        if (mode == "down")
+        {
+            int cx = (int)(pl.Center.X / 16f);
+            int startY = (int)((pl.position.Y + pl.height) / 16f);
+            for (int dy = 0; dy <= 3; dy++)
+            {
+                int y = startY + dy;
+                if (!WorldGen.InWorld(cx, y, 1)) break;
+                var t = Main.tile[cx, y];
+                if (t != null && t.active()) { tx = cx; ty = y; resolved = true; break; }
+            }
+            if (!resolved) { tx = cx; ty = startY; }
+            resolved = true;
+        }
+        else if (mode == "front" || mode.Length == 0)
+        {
+            int cx = (int)(pl.Center.X / 16f);
+            int cy = (int)(pl.Center.Y / 16f);
+            int dir = pl.direction >= 0 ? 1 : -1;
+            resolved = true;
+            tx = cx + dir; ty = cy;
+            for (int dx = 1; dx <= 3; dx++)
+            {
+                int x = cx + dir * dx;
+                if (!WorldGen.InWorld(x, cy, 1)) break;
+                var t = Main.tile[x, cy];
+                if (t != null && t.active()) { tx = x; ty = cy; break; }
+            }
+        }
+        else
+        {
+            var m = Regex.Match(mode, @"^(-?\d+)\s*,\s*(-?\d+)$");
+            if (m.Success && int.TryParse(m.Groups[1].Value, out tx) && int.TryParse(m.Groups[2].Value, out ty))
+            {
+                resolved = true;
+            }
+            else
+            {
+                Plugin.Log($"[dig] invalid arg '{arg}' (expected down|front|x,y)");
+                Reply(dummy, "Формат: down, front или x,y.");
+                return;
+            }
+        }
+
+        if (!resolved)
+        {
+            Plugin.Log($"[dig] target not resolved for arg '{arg}'");
+            return;
+        }
+
+        if (tx < 0 || ty < 0 || tx >= Main.maxTilesX || ty >= Main.maxTilesY || !WorldGen.InWorld(tx, ty, 1))
+        {
+            Plugin.Log($"[dig] out of bounds ({tx},{ty})");
+            Reply(dummy, $"Вне границ мира: ({tx},{ty}).");
+            return;
+        }
+
+        var tile = Main.tile[tx, ty];
+        if (tile == null || !tile.active())
+        {
+            Plugin.Log($"[dig] {dummy.TSPlayer?.Name} arg='{arg}' tile=({tx},{ty}) already empty");
+            Reply(dummy, $"Тут уже пусто: ({tx},{ty}).");
+            return;
+        }
+
+        int oldType = tile.type;
+        bool wasWall = tile.wall > 0;
+
+        // Прямое удаление тайла на сервере: без дропа предметов и без клиентского лута.
+        tile.active(false);
+        tile.type = 0;
+        tile.halfBrick(false);
+        tile.slope(0);
+        WorldGen.SquareTileFrame(tx, ty, true);
+        bool stillActive = Main.tile[tx, ty] != null && Main.tile[tx, ty].active();
+        TSPlayer.All.SendTileSquareCentered(tx, ty, 3);
+
+        _lastDigTick = now;
+        Plugin.Log($"[dig] {dummy.TSPlayer?.Name} arg='{arg}' removed tile=({tx},{ty}) oldType={oldType} oldWall={wasWall} stillActive={stillActive}");
     }
 
     private static DummyPlayer? FindBot()
