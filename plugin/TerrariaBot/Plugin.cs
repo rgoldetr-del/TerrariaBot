@@ -35,6 +35,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         ServerApi.Hooks.NpcKilled.Register(this, OnNpcKilled);
         ServerApi.Hooks.ProjectileAIUpdate.Register(this, AutoAttack.UpdateProj);
         Commands.ChatCommands.Add(new Command(MyCmd.prem, MyCmd.MainCmd, MyCmd.cmd, "f"));
+        Commands.ChatCommands.Add(new Command(MyCmd.prem, BtCmd.MainCmd, BtCmd.cmd));
         BotBridge.Init();
     }
 
@@ -49,7 +50,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             ServerApi.Hooks.NpcSpawn.Deregister(this, OnNpcSpawn);
             ServerApi.Hooks.NpcKilled.Deregister(this, OnNpcKilled);
             ServerApi.Hooks.ProjectileAIUpdate.Deregister(this, AutoAttack.UpdateProj);
-            Commands.ChatCommands.RemoveAll(static x => x.CommandDelegate == MyCmd.MainCmd);
+            Commands.ChatCommands.RemoveAll(static x => x.CommandDelegate == MyCmd.MainCmd || x.CommandDelegate == BtCmd.MainCmd);
             BotBridge.Shutdown();
 
             // 1. 断开所有假人连接并清空数组

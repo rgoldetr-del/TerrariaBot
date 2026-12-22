@@ -1,0 +1,252 @@
+﻿using Terraria;
+using Terraria.DataStructures;
+using Terraria.ID;
+using TShockAPI;
+using static FakePlayer.Plugin;
+
+namespace FakePlayer;
+
+/// <summary>
+/// Console/REST-safe управление ботом: без проверок RealPlayer.
+/// bt equip &lt;index&gt; &lt;role&gt; | bt boss &lt;name|id&gt; | bt hold &lt;index&gt; &lt;on|off&gt;
+/// </summary>
+internal static class BtCmd
+{
+    public static string cmd => "bt";
+
+    private static readonly Dictionary<string, int> BossAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["kingslime"] = NPCID.KingSlime,
+        ["king slime"] = NPCID.KingSlime,
+        ["king"] = NPCID.KingSlime,
+        ["ks"] = NPCID.KingSlime,
+        ["eye"] = NPCID.EyeofCthulhu,
+        ["eye of cthulhu"] = NPCID.EyeofCthulhu,
+        ["eoc"] = NPCID.EyeofCthulhu,
+        ["brain"] = NPCID.BrainofCthulhu,
+        ["brain of cthulhu"] = NPCID.BrainofCthulhu,
+        ["boc"] = NPCID.BrainofCthulhu,
+        ["eater"] = NPCID.EaterofWorldsHead,
+        ["eater of worlds"] = NPCID.EaterofWorldsHead,
+        ["eow"] = NPCID.EaterofWorldsHead,
+        ["queen bee"] = NPCID.QueenBee,
+        ["qb"] = NPCID.QueenBee,
+        ["skeletron"] = NPCID.SkeletronHead,
+        ["twins"] = NPCID.Retinazer,
+        ["destroyer"] = NPCID.TheDestroyer,
+        ["wof"] = NPCID.WallofFlesh,
+        ["wall of flesh"] = NPCID.WallofFlesh,
+        ["golem"] = NPCID.Golem,
+        ["plantera"] = NPCID.Plantera,
+        ["duke"] = NPCID.DukeFishron,
+        ["fishron"] = NPCID.DukeFishron,
+        ["duke fishron"] = NPCID.DukeFishron,
+        ["lunatic"] = 439,
+        ["lunatic cultist"] = 439,
+        ["cultist"] = 439,
+        ["empress"] = NPCID.HallowBoss,
+        ["empress of light"] = NPCID.HallowBoss,
+        ["eol"] = NPCID.HallowBoss,
+        ["queen slime"] = NPCID.QueenSlimeBoss,
+        ["qs"] = NPCID.QueenSlimeBoss,
+        ["moon"] = NPCID.MoonLordCore,
+        ["moon lord"] = NPCID.MoonLordCore,
+        ["ml"] = NPCID.MoonLordCore,
+        ["deerclops"] = NPCID.Deerclops,
+        ["betsy"] = 551,
+        ["mourning wood"] = NPCID.MourningWood,
+        ["pumpking"] = NPCID.Pumpking,
+        ["everscream"] = NPCID.Everscream,
+        ["santa"] = NPCID.SantaNK1,
+        ["santa-nk1"] = NPCID.SantaNK1,
+        ["ice queen"] = NPCID.IceQueen,
+        ["martian saucer"] = NPCID.MartianSaucer,
+    };
+
+    private static void Reply(CommandArgs args, string text)
+    {
+        args.Player?.SendMessage($"[bt] {text}", 180, 220, 255);
+    }
+
+    internal static void MainCmd(CommandArgs args)
+    {
+        if (args.Parameters.Count == 0)
+        {
+            Reply(args, "usage: bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off>");
+            return;
+        }
+
+        switch (args.Parameters[0].ToLowerInvariant())
+        {
+            case "equip":
+                Equip(args);
+                break;
+            case "boss":
+                Boss(args);
+                break;
+            case "hold":
+                Hold(args);
+                break;
+            default:
+                Reply(args, "usage: bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off>");
+                break;
+        }
+    }
+
+    private static void Equip(CommandArgs args)
+    {
+        if (args.Parameters.Count < 3)
+        {
+            Reply(args, "usage: bt equip <index> <role>");
+            return;
+        }
+        if (!int.TryParse(args.Parameters[1], out int idx) || idx < 0 || idx >= Fakes.Length || Fakes[idx] == null)
+        {
+            Reply(args, $"fake #{args.Parameters[1]} not found");
+            Plugin.Log($"[bt] equip failed: fake #{args.Parameters[1]} not found");
+            return;
+        }
+
+        var fake = Fakes[idx]!;
+        if (!fake.Active || !fake.IsPlaying || fake.TSPlayer == null)
+        {
+            Reply(args, $"fake #{idx} is not active/playing");
+            Plugin.Log($"[bt] equip failed: fake #{idx} is not active/playing");
+            return;
+        }
+
+        string roleName = args.Parameters[2];
+        var data = RoleMgr.Load(roleName);
+        if (data == null)
+        {
+            Reply(args, $"role '{roleName}' not found in {RoleMgr.GetPath(roleName)}");
+            Plugin.Log($"[bt] equip failed: role '{roleName}' not found");
+            return;
+        }
+
+        if (fake.TSPlayer.TPlayer == null) return;
+
+        try
+        {
+            MyCmd.ApplyRole(fake, data.Items);
+            fake.RoleTier = data.Tier;
+            string sword = "(none)";
+            var pl = fake.TSPlayer.TPlayer;
+            if (pl.inventory != null && pl.inventory.Length > 0 && !pl.inventory[0].IsAir)
+                sword = $"{pl.inventory[0].type}x{pl.inventory[0].stack}";
+            Reply(args, $"equipped role '{roleName}' on {fake.TSPlayer.Name} (slot 0: {sword})");
+            Plugin.Log($"[bt] equip slot={idx} name='{fake.TSPlayer.Name}' role='{roleName}' tier={data.Tier} item0={sword}");
+        }
+        catch (Exception ex)
+        {
+            Reply(args, $"equip failed: {ex.Message}");
+            Plugin.LogError($"[bt] equip failed on slot {idx}", ex);
+        }
+    }
+
+    private static void Boss(CommandArgs args)
+    {
+        if (args.Parameters.Count < 2)
+        {
+            Reply(args, "usage: bt boss <name|id>");
+            return;
+        }
+
+        string arg = string.Join(" ", args.Parameters.Skip(1)).Trim();
+        int type;
+        if (!int.TryParse(arg, out type))
+        {
+            if (!BossAliases.TryGetValue(arg, out type))
+            {
+                // Fallback: TShock name lookup (same internal data used by /spawnmob).
+                var found = TShock.Utils.GetNPCByIdOrName(arg);
+                if (found == null || found.Count == 0)
+                {
+                    Reply(args, $"unknown boss '{arg}'");
+                    Plugin.Log($"[bt] boss failed: unknown boss '{arg}'");
+                    return;
+                }
+                type = found[0].netID;
+            }
+        }
+
+        if (type <= 0 || type >= NPCID.Count)
+        {
+            Reply(args, $"invalid npc id {type}");
+            Plugin.Log($"[bt] boss failed: invalid npc id {type}");
+            return;
+        }
+
+        // Spawn at the first active bot position (or world spawn if no bot).
+        int tileX = Main.spawnTileX, tileY = Main.spawnTileY;
+        string anchor = "worldspawn";
+        for (int i = 0; i < Fakes.Length; i++)
+        {
+            var dp = Fakes[i];
+            if (dp != null && dp.Active && dp.IsPlaying && dp.TSPlayer?.TPlayer != null)
+            {
+                var center = dp.TSPlayer.TPlayer.Center;
+                tileX = (int)(center.X / 16f);
+                tileY = (int)(center.Y / 16f);
+                anchor = $"slot {i} ({dp.TSPlayer.Name})";
+                break;
+            }
+        }
+
+        try
+        {
+            int spawnTileX = tileX, spawnTileY = tileY;
+            try
+            {
+                TShock.Utils.GetRandomClearTileWithInRange(tileX, tileY, 10, 6, out spawnTileX, out spawnTileY);
+            }
+            catch
+            {
+                spawnTileX = tileX;
+                spawnTileY = tileY;
+            }
+
+            int npcIndex = NPC.NewNPC(new EntitySource_DebugCommand(), spawnTileX * 16, spawnTileY * 16, type);
+            string npcName = Main.npc[npcIndex]?.FullName ?? type.ToString();
+            Reply(args, $"spawned {npcName} (type={type}, npc={npcIndex}) near {anchor} at tile ({spawnTileX},{spawnTileY})");
+            Plugin.Log($"[bt] boss spawn type={type} name='{npcName}' npcIndex={npcIndex} anchor={anchor} tile=({spawnTileX},{spawnTileY})");
+        }
+        catch (Exception ex)
+        {
+            Reply(args, $"boss spawn failed: {ex.Message}");
+            Plugin.LogError($"[bt] boss spawn failed type={type}", ex);
+        }
+    }
+
+    private static void Hold(CommandArgs args)
+    {
+        if (args.Parameters.Count < 3)
+        {
+            Reply(args, "usage: bt hold <index> <on|off>");
+            return;
+        }
+        if (!int.TryParse(args.Parameters[1], out int idx) || idx < 0 || idx >= Fakes.Length || Fakes[idx] == null)
+        {
+            Reply(args, $"fake #{args.Parameters[1]} not found");
+            Plugin.Log($"[bt] hold failed: fake #{args.Parameters[1]} not found");
+            return;
+        }
+        string mode = args.Parameters[2].ToLowerInvariant();
+        bool? on = mode switch
+        {
+            "on" or "true" or "1" or "yes" => true,
+            "off" or "false" or "0" or "no" => false,
+            _ => null,
+        };
+        if (on == null)
+        {
+            Reply(args, "usage: bt hold <index> <on|off>");
+            return;
+        }
+
+        var fake = Fakes[idx]!;
+        fake.HoldPosition = on.Value;
+        Reply(args, $"hold slot={idx} name='{fake.TSPlayer?.Name}' -> {(on.Value ? "on" : "off")}");
+        Plugin.Log($"[bt] hold slot={idx} name='{fake.TSPlayer?.Name}' hold={on.Value}");
+    }
+}
