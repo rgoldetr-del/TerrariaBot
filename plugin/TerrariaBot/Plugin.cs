@@ -1,4 +1,4 @@
-﻿extern alias TrAlias;
+extern alias TrAlias;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
@@ -116,7 +116,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         if (plr is null) return;
 
         // 只对名字以"假人"开头的玩家进行自动注册
-        if (!plr.Name.StartsWith(Config.Names)) return;
+        if (!plr.Name.StartsWith(Config.Names.TrimEnd() + " ", StringComparison.Ordinal)) return;
 
         // 加载所有假人配置，查找同名假人
         var all = DummyInfo.LoadAll();
@@ -169,6 +169,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
                 {
                     f.Close();
                     Fakes[i] = null;
+                    continue;
                 }
 
                 if (f.Follow?.Index == args.Who)
@@ -223,7 +224,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             {
                 var dp = Fakes[i];
                 if (dp != null && dp.Active && dp.IsPlaying &&
-                   (data.Tier > dp.RoleTier))
+                   (data.Tier > dp.RoleTier) && !dp.RoleLocked)
                 {
                     MyCmd.ApplyRole(dp, data.Items);
                     dp.RoleTier = data.Tier;

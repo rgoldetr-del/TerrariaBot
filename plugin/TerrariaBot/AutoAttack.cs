@@ -171,11 +171,11 @@ public static class AutoAttack
         if (TryShoot(dp, npc, plr, wpn, vel, dmg, kb)) return;
 
         var slot = Projectile.NewProjectile(plr.GetProjectileSource_Item(wpn),
-                     plr.Center, vel, type, dmg, kb, Main.myPlayer);
+            plr.Center, vel, type, dmg, kb, plr.whoAmI);
 
         if (slot is not < 0 and not >= Main.maxProjectiles)
         {
-            dp.SyncProj((short)slot, plr.position, vel, type, dmg, kb);
+            if (type > 0) dp.SyncProj((short)slot, plr.position, vel, type, dmg, kb);
 
             if (wpn.magic || wpn.ranged)
             {
@@ -385,8 +385,8 @@ public static class AutoAttack
         for (int i = 0; i < vels.Count; i++)
         {
             // 生成弹幕时伤害强制为0，避免原版造成伤害
-            var slot = Projectile.NewProjectile(plr.GetProjectileSource_Item(plr.inventory[0]),
-                       poses[i], vels[i], type, 0, kb, dp.PlayerSlot);
+            var slot = Projectile.NewProjectile(plr.GetProjectileSource_Item(plr.inventory[Math.Clamp(dp.WeaponSlot, 0, plr.inventory.Length - 1)]),
+                poses[i], vels[i], type, 0, kb, dp.PlayerSlot);
             if (slot < 0 || slot >= Main.maxProjectiles) continue;
 
             var proj = Main.projectile[slot];

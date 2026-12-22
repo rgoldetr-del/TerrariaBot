@@ -1,4 +1,4 @@
-﻿extern alias TrAlias;
+extern alias TrAlias;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
@@ -37,6 +37,11 @@ internal static class DummyWork
         // 获取假人对应的 Terraria 玩家对象
         var plr = dp.TSPlayer.TPlayer;
         if (plr == null) return;
+
+        // Смертность и респаун: без босса — мгновенно, при боссе — ждём таймер.
+        if (plr.dead) { HandleDead(dp, plr); return; }
+        SimulateIncomingDamage(dp, plr);
+        if (plr.dead) { HandleDead(dp, plr); return; }
 
         // Отложенная проверка применения роли (сервер применяет SyncEquipment из сети с задержкой).
         if (dp.VerifyEquipTicks > 0 && --dp.VerifyEquipTicks == 0)
@@ -106,7 +111,7 @@ internal static class DummyWork
 
 
         // 攻击分支（存在敌对 NPC 且可以攻击）
-        byte SelSlot = (byte)Math.Clamp(dp.WeaponSlot, 0, 9);
+        byte SelSlot = (byte)Math.Clamp(dp.WeaponSlot, 0, plr.inventory.Length - 1);
         if (npc != null && AutoAttack.TryAtk(dp, npc))
         {
             // 设置使用物品标志
@@ -267,7 +272,7 @@ internal static class DummyWork
     #endregion
 
     #region ApplyMove - 移动决策（水平移动、跳跃、飞行）
-    private static readonly float speed = Config.MoveSpeed * 16f / 60f;
+    private static float Speed => Config.MoveSpeed * 16f / 60f;
     private static void ApplyMove(DummyPlayer dp, Player plr, Vector2 tarPos,
         ref Vector2 vel, ref PlayerControlData ctrl, ref PlayerMiscData1 misc1, ref PlayerMiscData2 misc2)
     {
@@ -278,7 +283,7 @@ internal static class DummyWork
         Vector2 myPos = plr.position;
         ctrl.FaceDirection = tarPos.X > myPos.X;
         float dif = tarPos.Y - myPos.Y;
-        float hopeX = (ctrl.FaceDirection ? 1f : -1f) * speed;
+        float hopeX = (ctrl.FaceDirection ? 1f : -1f) * Speed;
 
         // 水平移动
         if (Math.Abs(tarPos.X - myPos.X) > Config.StopDist * 16)
@@ -389,7 +394,7 @@ internal static class DummyWork
     #region RepelFake - 假人之间的排斥（防重叠）
     public static void RepelFake(DummyPlayer dp)
     {
-        if (!dp.Active || !dp.IsPlaying || Fakes is null || !Fakes.Any()) return;
+        if (!dp.Active || !dp.IsPlaying || Fakes is null) return;
 
         var p1 = dp.TSPlayer.TPlayer;
         // 扩大假人碰撞箱 (例如扩大 8 像素, 约 0.5 格)
@@ -483,7 +488,7 @@ internal static class DummyWork
         ref Vector2 tarPos, ref PlayerControlData ctrl, ref PlayerMiscData2 misc2)
     {
         // 冷却中 与配置开启 不处理 
-        if (Tick - dp.DodgeCD > Config.DodgeCool || !Config.DodgeProj) return;
+        if (dp.DodgeCD > 0 || !Config.DodgeProj) return;
 
         // 检测是否有危险的弹幕
         bool danger = NeedDg(plr, out Vector2 dd);
@@ -517,7 +522,7 @@ internal static class DummyWork
             dp.SendPacket(new Dodge { PlayerSlot = dp.PlayerSlot, DodgeType = 2 });
         }
 
-        dp.DodgeCD = Tick;
+        dp.DodgeCD = Config.DodgeCool;
     }
 
     private static bool NeedDg(Player plr, out Vector2 dangerDir)
@@ -776,6 +781,65 @@ internal static class DummyWork
     /// <summary>
     /// 将 TrProtocol 使用的 Color 转换为 XNA Color。
     /// </summary>
+    // === Смертность бота: серверный расчёт урона и правила респауна ===
+    private static bool BossAlive()
+    {
+        for (int i = 0; i < Main.npc.Length; i++)
+        {
+            var n = Main.npc[i];
+            if (n != null && n.active && n.boss) return true;
+        }
+        return false;
+    }
+
+    private static void SimulateIncomingDamage(DummyPlayer dp, Player plr)
+    {
+        if (plr.dead || plr.immuneTime > 0 || dp.HurtCooldownTicks > 0) { if (dp.HurtCooldownTicks > 0) dp.HurtCooldownTicks--; return; }
+        var pr = new Rectangle((int)plr.position.X, (int)plr.position.Y, plr.width, plr.height);
+        for (int i = 0; i < Main.npc.Length; i++)
+        {
+            var n = Main.npc[i];
+            if (n == null || !n.active || n.friendly || n.townNPC || n.damage <= 0) continue;
+            var nr = new Rectangle((int)n.position.X, (int)n.position.Y, n.width, n.height);
+            if (!pr.Intersects(nr)) continue;
+            int dmg = Math.Max(1, n.damage - plr.statDefense / 2);
+            int dir = n.Center.X > plr.Center.X ? -1 : 1;
+            plr.Hurt(Terraria.DataStructures.PlayerDeathReason.ByNPC(n.whoAmI), dmg, dir);
+plr.immune = true; plr.immuneTime = 40; dp.HurtCooldownTicks = 40;
+dp.SendPacket(new PlayerHealth { StatLife = (short)plr.statLife, StatLifeMax = (short)plr.statLifeMax });
+if (plr.statLife <= 0 && !plr.dead) plr.KillMe(Terraria.DataStructures.PlayerDeathReason.ByNPC(n.whoAmI), dmg, dir, false);
+            dp.RegisterHurt(dmg);
+            Plugin.Log($"[combat] {dp.TSPlayer?.Name} hurt dmg={dmg} npc={n.type} hp={plr.statLife}/{plr.statLifeMax} dead={plr.dead}");
+            if (plr.dead)
+            {
+                dp.RegisterDeath();
+                Plugin.Log($"[combat] {dp.TSPlayer?.Name} died by npc={n.type} deaths={dp.DeathCount}");
+            }
+            break;
+        }
+    }
+
+    private static void HandleDead(DummyPlayer dp, Player plr)
+    {
+        if (!BossAlive()) { RespawnNow(dp, plr, false); return; }
+        if (dp.RespawnWaitTicks <= 0) dp.RespawnWaitTicks = 900; // 15 с при боссе
+        dp.RespawnWaitTicks -= Math.Max(1, Config.UpdateTime);
+        if (dp.RespawnWaitTicks <= 0) RespawnNow(dp, plr, true);
+    }
+
+    private static void RespawnNow(DummyPlayer dp, Player plr, bool afterTimer)
+    {
+        dp.RespawnWaitTicks = 0;
+        plr.dead = false;
+        plr.statLife = plr.statLifeMax;
+        plr.respawnTimer = 0;
+        dp.SendPacket(new PlayerHealth { StatLife = (short)plr.statLifeMax, StatLifeMax = (short)plr.statLifeMax });
+    dp.SendPacket(new PlayerHealth { StatLife = (short)plr.statLife, StatLifeMax = (short)plr.statLifeMax });
+    // spawn уже синхронизируется dp.Spawn ниже
+        dp.Spawn((short)plr.SpawnX, (short)plr.SpawnY);
+        Plugin.Log($"[combat] {dp.TSPlayer?.Name} respawned tile=({plr.SpawnX},{plr.SpawnY}) afterTimer={afterTimer}");
+    }
+
     public static Color GetColor(TrColor c) => new Color(r: c.R, g: c.G, b: c.B, a: c.A);
     #endregion
 }
