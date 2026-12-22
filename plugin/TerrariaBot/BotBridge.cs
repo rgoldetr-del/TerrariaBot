@@ -20,7 +20,7 @@ internal static class BotBridge
     private sealed record BotRequest(TSPlayer Speaker, string Text);
     private sealed record BotAction(TSPlayer Speaker, string Fn, string Arg, string Text, string Source);
 
-    private static readonly string[] ValidFns = ["FOLLOW", "STOP", "JUMP", "SAY", "NONE"];
+    private static readonly string[] ValidFns = ["FOLLOW", "STOP", "JUMP", "SAY", "STATUS", "NONE"];
 
     private static BlockingCollection<BotRequest>? _requests;
     private static readonly ConcurrentQueue<BotAction> Actions = new();
@@ -35,11 +35,13 @@ internal static class BotBridge
         FOLLOW — идти за игроком: «иди за мной», «следуй за мной», «подойди ко мне», «иди сюда». arg: имя игрока или пустая строка.
         STOP — остановиться: «стой», «стоп», «остановись», «хватит».
         JUMP — прыгнуть: «прыгни», «прыгай», «прыжок».
+        STATUS — сообщить свои координаты и состояние: «где ты?», «статус», «что с тобой», «координаты». arg: пустая строка.
         SAY — написать сообщение в чат: «скажи ...», «напиши ...», «ответь ...». arg: текст сообщения без слов «скажи/напиши».
         NONE — всё остальное: вопросы, болтовня, непонятные просьбы.
         Примеры:
         «иди за мной» -> {"fn":"FOLLOW","arg":""}
         «прыгни» -> {"fn":"JUMP","arg":""}
+        «где ты?» -> {"fn":"STATUS","arg":""}
         «скажи привет» -> {"fn":"SAY","arg":"привет"}
         «как дела?» -> {"fn":"NONE","arg":""}
         """;
@@ -174,7 +176,7 @@ internal static class BotBridge
             ["fn"] = new JObject
             {
                 ["type"] = "string",
-                ["enum"] = new JArray("FOLLOW", "STOP", "JUMP", "SAY", "NONE"),
+                ["enum"] = new JArray("FOLLOW", "STOP", "JUMP", "SAY", "STATUS", "NONE"),
             },
             ["arg"] = new JObject { ["type"] = "string" },
         },
@@ -238,7 +240,9 @@ internal static class BotBridge
         var low = text.ToLowerInvariant();
         string fn = "NONE", arg = "";
 
-        if (ContainsAny(low, "прыг", "прыж", "jump"))
+        if (ContainsAny(low, "где ты", "статус", "координаты", "что с тобой"))
+            fn = "STATUS";
+        else if (ContainsAny(low, "прыг", "прыж", "jump"))
             fn = "JUMP";
         else if (ContainsAny(low, "стой", "стоп", "останов", "хватит", "замри", "stop", "wait"))
             fn = "STOP";
@@ -321,6 +325,12 @@ internal static class BotBridge
                 dummy.JumpFrames = 12;
                 Reply(dummy, "Прыгаю!");
                 break;
+            case "STATUS":
+            {
+                var pl = dummy.TSPlayer.TPlayer;
+                Reply(dummy, $"Я на ({(int)(pl.position.X / 16f)}, {(int)(pl.position.Y / 16f)}), HP {pl.statLife}/{pl.statLifeMax}.");
+                break;
+            }
             case "SAY":
             {
                 var text = SanitizeChat(act.Arg);
