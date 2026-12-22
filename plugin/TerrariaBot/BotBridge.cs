@@ -24,6 +24,7 @@ internal static class BotBridge
 
     private static BlockingCollection<BotRequest>? _requests;
     private static readonly ConcurrentQueue<BotAction> Actions = new();
+    private static readonly ConcurrentDictionary<string, long> LastAcceptedAt = new(StringComparer.OrdinalIgnoreCase);
     private static CancellationTokenSource? _cts;
     private static Task? _worker;
     private static HttpClient? _http;
@@ -94,13 +95,44 @@ internal static class BotBridge
             var request = ExtractRequest(raw);
             if (string.IsNullOrWhiteSpace(request)) return;
 
+            var whitelist = Config.CommandWhitelist;
+            if (whitelist != null && whitelist.Count > 0)
+            {
+                bool allowed = false;
+                foreach (var name in whitelist)
+                {
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+                    if (string.Equals(name.Trim(), speaker.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        allowed = true;
+                        break;
+                    }
+                }
+                if (!allowed)
+                {
+                    Plugin.Log($"chat rejected: not in whitelist ({speaker.Name})");
+                    return;
+                }
+            }
+
+            int cooldownMs = Math.Max(0, Config.CommandCooldownMs);
+            if (cooldownMs > 0 && LastAcceptedAt.TryGetValue(speaker.Name, out long lastAt) &&
+                Environment.TickCount64 - lastAt < cooldownMs)
+            {
+                Plugin.Log($"chat rejected: cooldown ({speaker.Name})");
+                return;
+            }
+
             var queue = _requests;
             if (queue == null) return;
 
             if (!queue.TryAdd(new BotRequest(speaker, request)))
                 Plugin.Log($"bridge queue is full, dropping message from {speaker.Name}");
             else
+            {
+                LastAcceptedAt[speaker.Name] = Environment.TickCount64;
                 Plugin.Log($"chat [{speaker.Name}] -> '{request}'");
+            }
         }
         catch (Exception ex)
         {
