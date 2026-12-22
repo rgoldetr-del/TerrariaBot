@@ -72,7 +72,7 @@ internal static class BtCmd
     {
         if (args.Parameters.Count == 0)
         {
-            Reply(args, "usage: bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off>");
+            Reply(args, "usage: bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index>");
             return;
         }
 
@@ -87,10 +87,63 @@ internal static class BtCmd
             case "hold":
                 Hold(args);
                 break;
+            case "status":
+                Status(args);
+                break;
             default:
-                Reply(args, "usage: bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off>");
+                Reply(args, "usage: bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index>");
                 break;
         }
+    }
+
+    private static void Status(CommandArgs args)
+    {
+        int idx = 0;
+        if (args.Parameters.Count >= 2 && !int.TryParse(args.Parameters[1], out idx))
+        {
+            Reply(args, "usage: bt status <index>");
+            return;
+        }
+        if (idx < 0 || idx >= Fakes.Length || Fakes[idx] == null)
+        {
+            Reply(args, $"fake #{idx} not found");
+            return;
+        }
+        var fake = Fakes[idx]!;
+        var pl = fake.TSPlayer?.TPlayer;
+        if (pl == null)
+        {
+            Reply(args, $"fake #{idx} has no player");
+            return;
+        }
+
+        string item0 = "(air)";
+        if (pl.inventory != null && pl.inventory.Length > 0 && !pl.inventory[0].IsAir)
+            item0 = $"{pl.inventory[0].type}x{pl.inventory[0].stack}(dmg={pl.inventory[0].damage})";
+
+        var nearest = new List<string>();
+        try
+        {
+            var cands = new List<(float dist, NPC npc)>();
+            for (int i = 0; i < Main.maxNPCs; i++)
+            {
+                var n = Main.npc[i];
+                if (n == null || !n.active || n.friendly || n.life <= 0) continue;
+                cands.Add((n.Distance(pl.Center), n));
+            }
+            foreach (var (dist, n) in cands.OrderBy(x => x.dist).Take(3))
+                nearest.Add($"{n.FullName}(type={n.type},hp={n.life}/{n.lifeMax},npc={n.whoAmI},dist={dist / 16f:0.0}t)");
+        }
+        catch { }
+
+        string snapshot =
+            $"slot={idx} name='{fake.TSPlayer?.Name}' hp={pl.statLife}/{pl.statLifeMax} dead={pl.dead} " +
+            $"pos=({(int)(pl.Center.X / 16f)},{(int)(pl.Center.Y / 16f)}) tilePx=({pl.position.X:0},{pl.position.Y:0}) " +
+            $"hold={fake.HoldPosition} follow='{fake.Follow?.Name}' useTime={fake.UseTime} dodgeCD={fake.DodgeCD} " +
+            $"item0={item0} dealt={fake.DamageDealtTotal}/{fake.HitsDealt}hits taken={fake.DamageTakenTotal}/{fake.HitsTaken}hits " +
+            $"deaths={fake.DeathCount} dodges={fake.DodgeCount} npcs=[{string.Join("; ", nearest)}]";
+        Reply(args, snapshot);
+        Plugin.Log($"[bt] status {snapshot}");
     }
 
     private static void Equip(CommandArgs args)

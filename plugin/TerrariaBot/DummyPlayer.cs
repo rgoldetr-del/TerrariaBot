@@ -82,6 +82,14 @@ internal class DummyPlayer
     // Сколько вызовов DoWork ещё удерживать прыжок (команда JUMP).
     public int JumpFrames { get; set; }
 
+    // Простая боевая телеметрия (для bt status и логов [combat]).
+    public int DamageDealtTotal { get; private set; }
+    public int DamageTakenTotal { get; private set; }
+    public int HitsDealt { get; private set; }
+    public int HitsTaken { get; private set; }
+    public int DeathCount { get; private set; }
+    public int DodgeCount { get; set; }
+
     private readonly string UUID;     // 假人设备ID
     private readonly string Password;     // 假人密码
     private readonly SyncPlayer PlayerInfo;    // 假人外观
@@ -265,6 +273,21 @@ internal class DummyPlayer
                 ItemSlot = p.ItemSlot
             });
         });
+
+        // Боевая телеметрия: полученный урон и смерть.
+        this.On<PlayerHurtV2>(h =>
+        {
+            if (h.OtherPlayerSlot != this.PlayerSlot) return;
+            DamageTakenTotal += h.Damage;
+            HitsTaken++;
+            Plugin.Log($"[combat] {PlayerInfo.Name} hurt dmg={h.Damage} totalTaken={DamageTakenTotal} hp={TSPlayer?.TPlayer?.statLife}/{TSPlayer?.TPlayer?.statLifeMax}");
+        });
+        this.On<PlayerDeathV2>(d =>
+        {
+            if (d.PlayerSlot != this.PlayerSlot) return;
+            DeathCount++;
+            Plugin.Log($"[combat] {PlayerInfo.Name} died dmg={d.Damage} deaths={DeathCount} pos={TSPlayer?.TPlayer?.position}");
+        });
     }
     #endregion
 
@@ -368,6 +391,9 @@ internal class DummyPlayer
     #region 发送伤害Npc包
     internal void StrikeNPC(Terraria.NPC npc, int da = 0, float kb = 0f, bool crit = false)
     {
+        DamageDealtTotal += da;
+        HitsDealt++;
+        Plugin.Log($"[combat] {PlayerInfo.Name} hit npc={npc.whoAmI} type={npc.type} name='{npc.FullName}' dmg={da} crit={crit} npcLifeBefore={npc.life}/{npc.lifeMax} totalDealt={DamageDealtTotal}");
         this.SendPacket(new StrikeNPC
         {
             NPCSlot = (byte)npc.whoAmI,

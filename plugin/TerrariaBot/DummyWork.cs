@@ -472,6 +472,8 @@ internal static class DummyWork
         // 检测是否有危险的弹幕
         bool danger = NeedDg(plr, out Vector2 dd);
         if (!danger) return;
+        dp.DodgeCount++;
+        Plugin.Log($"[combat] {dp.TSPlayer?.Name} dodge #{dp.DodgeCount} dir=({dd.X:0.00},{dd.Y:0.00}) pos=({plr.Center.X:0},{plr.Center.Y:0})");
 
         // 2. 构造理想点（玩家中心 + 方向 * 80像素）
         Vector2 ideal = plr.Center + dd * 80f;
