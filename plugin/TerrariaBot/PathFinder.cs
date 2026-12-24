@@ -1,0 +1,222 @@
+using System;
+using System.Collections.Generic;
+using Microsoft.Xna.Framework;
+using Terraria;
+using Terraria.ID;
+
+namespace FakePlayer;
+using static FakePlayer.TileUtil;
+
+/// <summary>
+/// Tile A* для навигации бота (задача 2: умное передвижение).
+/// Узел — тайл центра тела бота; тело занимает 2 тайла (center + head).
+/// Переходы: шаг (dy=0), прыжок вверх на 1–2 тайла (dy=-1,-2, стоимость + высота),
+/// падение/спуск вниз до 10 тайлов (dy=+1..+10, только через пустые клетки).
+/// Активные твёрдые тайлы копаемы (вес CostDigSoft), лава — impassable.
+/// Платформы/верёвки/открытые двери проходимы (вес 1), закрытые двери — вес 2,
+/// вода — вес 2 (медленнее). Возвращает список точек от следующей после старта до цели.
+/// </summary>
+internal static class PathFinder
+{
+    private const int MaxSearchRadius = 120;
+    private const int MaxSteps = 20000;
+
+    private const int CostEmpty = 1;
+    private const int CostDigSoft = 8;
+    private const int CostDoor = 2;
+    private const int CostWater = 2;
+    private const int CostImpassable = int.MaxValue / 4;
+
+    private const int MaxJumpUp = 2;       // запрыгнуть на 2 тайла вверх (с разбега — сложно, не в MVP)
+    private const int MaxFallDown = 10;    // спуск до 10 тайлов (урон от падения начинается с ~25)
+
+    internal static List<Point>? FindPath(Player plr, int targetX, int targetY)
+    {
+        int startX = (int)(plr.Center.X / 16f);
+        int startY = (int)(plr.Center.Y / 16f);
+        return FindPath(plr, new Point(startX, startY), new Point(targetX, targetY));
+    }
+
+    internal static List<Point>? FindPath(Player plr, Point start, Point target)
+    {
+        if (!WorldGen.InWorld(start.X, start.Y, 1)) return null;
+        if (!WorldGen.InWorld(target.X, target.Y, 1)) return null;
+
+        if (start == target) return new List<Point>();
+
+        int minX = Math.Max(1, Math.Min(start.X, target.X) - MaxSearchRadius);
+        int maxX = Math.Min(Main.maxTilesX - 2, Math.Max(start.X, target.X) + MaxSearchRadius);
+        int minY = Math.Max(2, Math.Min(start.Y, target.Y) - MaxSearchRadius);
+        int maxY = Math.Min(Main.maxTilesY - 2, Math.Max(start.Y, target.Y) + MaxSearchRadius);
+
+        int w = maxX - minX + 1;
+        int h = maxY - minY + 1;
+        if (w <= 0 || h <= 0) return null;
+
+        int[,] g = new int[w, h];
+        bool[,] closed = new bool[w, h];
+        int[,] cameX = new int[w, h];
+        int[,] cameY = new int[w, h];
+        for (int i = 0; i < w; i++)
+            for (int j = 0; j < h; j++)
+            {
+                g[i, j] = int.MaxValue;
+                cameX[i, j] = -1;
+                cameY[i, j] = -1;
+            }
+
+        int sx = start.X - minX, sy = start.Y - minY;
+        int tx = target.X - minX, ty = target.Y - minY;
+
+        int startCost = CellCost(start.X, start.Y);
+        if (startCost >= CostImpassable) startCost = 0;
+
+        var open = new PriorityQueue<(int x, int y), int>();
+        g[sx, sy] = 0;
+        open.Enqueue((sx, sy), Heuristic(sx, sy, tx, ty));
+
+        int steps = 0;
+        while (open.Count > 0 && steps++ < MaxSteps)
+        {
+            var (cx, cy) = open.Dequeue();
+            if (closed[cx, cy]) continue;
+            closed[cx, cy] = true;
+
+            if (cx == tx && cy == ty)
+                return Reconstruct(cameX, cameY, sx, sy, cx, cy, minX, minY);
+
+            int wx = cx + minX, wy = cy + minY;
+
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                int nwx = wx + dx;
+                if (nwx < minX || nwx > maxX) continue;
+
+                // 1) горизонтальный шаг (dy = 0)
+                TryRelax(cx, cy, dx, 0, 0, dx != 0, false, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
+
+                // 2) вверх: прыжок на 1–2 тайла (в т.ч. вертикально — верёвка/прыжок)
+                for (int up = 1; up <= MaxJumpUp; up++)
+                    TryRelax(cx, cy, dx, -up, up, dx != 0, false, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
+
+                // 3) вниз: падение/спуск до MaxFallDown тайлов через свободные клетки
+                for (int down = 1; down <= MaxFallDown; down++)
+                {
+                    int midWy = wy + down - 1;
+                    if (midWy > maxY) break;
+                    if (!FallThroughOpen(nwx, midWy)) break;
+                    if (!TryRelax(cx, cy, dx, down, down, dx != 0, true, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty))
+                        break; // ниже непроходимо (лава/граница) — дальше падать нельзя
+                }
+            }
+        }
+        return null;
+    }
+
+    private static bool TryRelax(int cx, int cy, int dx, int dy, int extraCost, bool diagonal, bool falling,
+        int minX, int minY, int maxX, int maxY, int w, int h,
+        int[,] g, bool[,] closed, int[,] cameX, int[,] cameY,
+        PriorityQueue<(int x, int y), int> open, int tx, int ty)
+    {
+        int nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || nx >= w || ny < 0 || ny >= h) return false;
+        if (closed[nx, ny]) return falling; // при падении продолжаем смотреть ниже
+
+        int wx = nx + minX, wy = ny + minY;
+        int cellCost = CellCost(wx, wy);
+        if (cellCost >= CostImpassable) return false;
+
+        int moveCost = cellCost + extraCost;
+        if (diagonal) moveCost = moveCost * 3 / 2 + extraCost / 2;
+        if (moveCost < 1) moveCost = 1;
+
+        int tentativeG = g[cx, cy] + moveCost;
+        if (tentativeG < g[nx, ny])
+        {
+            g[nx, ny] = tentativeG;
+            cameX[nx, ny] = cx;
+            cameY[nx, ny] = cy;
+            open.Enqueue((nx, ny), tentativeG + Heuristic(nx, ny, tx, ty));
+        }
+        return true;
+    }
+
+    private static List<Point> Reconstruct(int[,] cameX, int[,] cameY,
+        int sx, int sy, int cx, int cy, int minX, int minY)
+    {
+        var path = new List<Point>();
+        int x = cx, y = cy;
+        while (!(x == sx && y == sy))
+        {
+            path.Add(new Point(x + minX, y + minY));
+            int px = cameX[x, y], py = cameY[x, y];
+            if (px < 0) return path;
+            x = px; y = py;
+        }
+        path.Reverse();
+        return path;
+    }
+
+    private static int Heuristic(int x1, int y1, int x2, int y2)
+    {
+        int dx = Math.Abs(x1 - x2);
+        int dy = Math.Abs(y1 - y2);
+        return (dx + dy) * CostEmpty;
+    }
+
+    /// <summary>Лава в тайле (любой объём) — смертельно/непроходимо.</summary>
+    private static bool IsLava(ITile t) => t != null && t.liquid > 0 && t.liquidType() == 1;
+
+    /// <summary>Тайл, который физически блокирует тело (стена/земля): требует копки.</summary>
+    private static bool IsBlockingSolid(ITile t)
+    {
+        if (t == null || !t.active()) return false;
+        if (t.inActive()) return false;
+        if (IsPlatformLike(t)) return false;
+        if (Main.tileRope[t.type]) return false;
+        if (TileID.Sets.ForAdvancedCollision.ClosedDoors[t.type]) return true; // дверь проходима, но с весом CostDoor
+        if (!Main.tileSolid[t.type]) return false;
+        if (Main.tileSolidTop[t.type]) return false;      // платформы/верстаки и т.п.
+        return true;
+    }
+
+    /// <summary>Стоимость занятия клетки центром тела (x,y): учитывает саму клетку и голову (x,y-1).</summary>
+    private static int CellCost(int x, int y)
+    {
+        if (!WorldGen.InWorld(x, y, 1) || !WorldGen.InWorld(x, y - 1, 1)) return CostImpassable;
+        var body = Main.tile[x, y];
+        var head = Main.tile[x, y - 1];
+        if (body == null || head == null) return CostImpassable;
+        if (IsLava(body) || IsLava(head)) return CostImpassable;
+
+        int cost = BodyPenalty(body, out bool imp);
+        if (imp) return CostImpassable;
+        int headCost = BodyPenalty(head, out imp);
+        if (imp) return CostImpassable;
+        cost += headCost;
+
+        if (body.liquid > 0 && !body.active()) cost += CostWater; // плавание медленнее
+        return Math.Max(1, cost);
+    }
+
+    private static int BodyPenalty(ITile t, out bool impassable)
+    {
+        impassable = false;
+        if (IsLava(t)) { impassable = true; return CostImpassable; }
+        if (!t.active()) return 0;
+        if (IsPlatformLike(t) || Main.tileRope[t.type]) return 0;
+        if (TileID.Sets.ForAdvancedCollision.ClosedDoors[t.type]) return CostDoor;
+        if (IsBlockingSolid(t)) return CostDigSoft;
+        return 0; // растения, факелы, открытые двери, не-твёрдые тайлы
+    }
+
+    /// <summary>Можно ли «провалиться» сквозь клетку при падении (не твёрдый блок, не лава).</summary>
+    private static bool FallThroughOpen(int x, int y)
+    {
+        if (!WorldGen.InWorld(x, y, 1)) return false;
+        var t = Main.tile[x, y];
+        if (t == null) return false;
+        if (IsLava(t)) return false;
+        return !IsBlockingSolid(t) || IsPlatformLike(t) || Main.tileRope[t.type] || TileID.Sets.ForAdvancedCollision.ClosedDoors[t.type];
+    }
+}

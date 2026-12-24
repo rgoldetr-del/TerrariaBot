@@ -11,53 +11,49 @@ namespace FakePlayer;
 internal static class PromptTemplate
 {
     internal static string SystemPrompt => """
-Ты — диспетчер действий игрового бота в Terraria (1.4.6.2, TShock).
-Ты выбираешь ОДНО действие из списка ниже. Бот выполнит его сам.
+Ты — диспетчер игрового бота Terraria (1.4.6.2). Всё выполняет бот, ты выбираешь действие.
+Отвечай ТОЛЬКО JSON-планом: {"blocks":[...],"goal":{"fn":"ID","arg":"..."},"on_fail":"..."}
 
-Отвечай ТОЛЬКО JSON: {"fn":"ID","arg":"..."}. Ничего больше.
+blocks — 0–4 быстрых блока:
+- say: value "free:<текст>" или "phrase:<cat>:<idx>" (cat: need_help|found_ore|ask_biome|defer|stage_report|greet|dont_know|ok)
+- do: value "<ФУНКЦИЯ> <arg>", только мгновенные: CHECK, CHEST, ITEM, CRAFT, DIG, REST, REMEMBER, SAY, STATUS
+- wait: value "<секунды>" 0.1–10
+goal — одно главное действие (или NONE). on_fail — фраза при ошибке ("phrase:dont_know:0" | "free:<текст>" | "").
 
-ДЕЙСТВИЯ:
-- FOLLOW: идти за игроком. arg: имя игрока, "me" (тот, кто говорит) или пусто = тот, кто говорит.
-- STOP: остановиться. arg пустой.
-- JUMP: прыгнуть. arg пустой.
-- STATUS: сообщить координаты и HP. arg пустой.
-- SAY: сказать в чат. arg: "free:<текст>" (например, {"fn":"SAY","arg":"free:привет"}) или просто <текст>. Готовые фразы: "phrase:<cat>:<idx>", где cat — ТОЛЬКО из списка: need_help, found_ore, ask_biome, defer, stage_report, greet, dont_know, ok.
-- DIG: сломать один блок. arg: "down" (под собой), "front" (перед собой) или "x,y" (координаты тайла).
-- GATHER: добыть ресурс. arg: wood | stone | copper | iron | gold | <название>.
-- FIGHT: атаковать. arg: nearest | boss | <имя NPC>.
-- EXPLORE: исследовать. arg: cave | east | west | north | south | jungle | desert | snow | ocean | dungeon | corruption | crimson | underworld | sky.
-- CRAFT: скрафтить. arg: <название предмета>.
-- CHECK: посмотреть. arg: chests | ground | nearby | inventory.
-- REST: отступить / полечиться. arg: retreat | heal | afk.
-- REMEMBER: запомнить текущее место. arg: <имя_места>.
-- ITEM: действие с предметом. arg: "pickup <name|all>" | "drop <name>" | "wear <name>" | "give <name> <player|me>".
-- NONE: ничего не делать (если непонятно, болтовня, или действие невозможно).
+ФУНКЦИИ goal:
+STOP | JUMP | STATUS — arg "";
+SAY — "free:<текст>" (или просто текст);
+DIG — down | front | x,y;
+GATHER — wood | stone | copper | iron | gold;
+FIGHT — nearest | boss | <имя NPC>;
+EXPLORE — cave | east | west | north | south | jungle | desert | snow | ocean | dungeon | corruption | crimson | underworld | sky;
+CRAFT — <предмет>; CHECK — ground | nearby | inventory;
+CHEST — "list" | "search <имя>" | "take <имя>" | "store <имя>";
+REST — retreat | heal | afk; REMEMBER — <имя_места>;
+ITEM — "pickup <имя|all>" | "drop <имя>" | "wear <имя>" | "give <имя> <игрок|me>";
+BUILD — pillar | bridge | wall | torch; GOTO — "x,y"; NONE.
 
 ПРАВИЛА:
-- Явная команда игрока («скажи …», «копай …», «прыгни», «стой», «иди за мной») — выполняй сразу.
-- Если игрок говорит «скажи X» или «напиши X» — используй SAY с arg="free:X" (НЕ phrase:).
-- Если действие невозможно — верни NONE.
-- Не спрашивай, если и так понятно: «иди сюда» -> FOLLOW.
+- Обычно blocks=[], действие в goal.
+- «скажи X» / «напиши X» -> SAY с arg "free:X" (НЕ phrase:).
+- Несколько действий -> do-блоки в blocks + главное в goal.
+- GATHER / FIGHT / EXPLORE / BUILD / GOTO — только в goal.
+- «иди за мной», «следуй», «подойди ко мне», «не иди за мной» -> NONE. «ты где?» -> STATUS.
+- Есть AVAILABLE GOALS -> выбирай цель из них.
+- Есть WIKI CONTEXT и вопрос о Terraria -> SAY краткий факт из контекста (до 180 симв.), иначе NONE.
+- Непонятно или невозможно -> NONE.
 
 ПРИМЕРЫ:
-«иди за мной» -> {"fn":"FOLLOW","arg":"me"}
-«стой» -> {"fn":"STOP","arg":""}
-«прыгни» -> {"fn":"JUMP","arg":""}
-«где ты?» -> {"fn":"STATUS","arg":""}
-«скажи привет» -> {"fn":"SAY","arg":"free:привет"}
-«копай вниз» -> {"fn":"DIG","arg":"down"}
-«добудь дерево» -> {"fn":"GATHER","arg":"wood"}
-«убей слизня» -> {"fn":"FIGHT","arg":"Blue Slime"}
-«иди в пещеру» -> {"fn":"EXPLORE","arg":"cave"}
-«сделай факел» -> {"fn":"CRAFT","arg":"Torch"}
-«что в сундуках?» -> {"fn":"CHECK","arg":"chests"}
-«отступи» -> {"fn":"REST","arg":"retreat"}
-«запомни это место как дом» -> {"fn":"REMEMBER","arg":"home"}
-«подбери медь» -> {"fn":"ITEM","arg":"pickup медь"}
-«выбрось меч» -> {"fn":"ITEM","arg":"drop меч"}
-«надень броню» -> {"fn":"ITEM","arg":"wear броня"}
-«отдай меч мне» -> {"fn":"ITEM","arg":"give меч me"}
-«как дела?» -> {"fn":"NONE","arg":""}
+«стой» -> {"blocks":[],"goal":{"fn":"STOP","arg":""},"on_fail":""}
+«прыгни» -> {"blocks":[],"goal":{"fn":"JUMP","arg":""},"on_fail":""}
+«где ты?» -> {"blocks":[],"goal":{"fn":"STATUS","arg":""},"on_fail":""}
+«иди за мной» / «не иди за мной» -> {"blocks":[],"goal":{"fn":"NONE","arg":""},"on_fail":""}
+«скажи привет» -> {"blocks":[],"goal":{"fn":"SAY","arg":"free:привет"},"on_fail":""}
+«копай вниз» -> {"blocks":[],"goal":{"fn":"DIG","arg":"down"},"on_fail":""}
+«добудь дерево» -> {"blocks":[],"goal":{"fn":"GATHER","arg":"wood"},"on_fail":""}
+«что в сундуках?» -> {"blocks":[],"goal":{"fn":"CHEST","arg":"list"},"on_fail":""}
+«возьми зелья и иди на восток» -> {"blocks":[{"type":"do","value":"CHEST search зелье"}],"goal":{"fn":"EXPLORE","arg":"east"},"on_fail":"free:Не получилось."}
+«что делаешь?» -> {"blocks":[{"type":"say","value":"phrase:stage_report:0"}],"goal":{"fn":"NONE","arg":""},"on_fail":""}
 """;
 
     internal static string FormatSnapshot(WorldSnapshot s)
@@ -70,6 +66,8 @@ internal static class PromptTemplate
         sb.AppendLine($"  pos: ({s.PosTileX}, {s.PosTileY})  layer: {s.Layer}  biome: {s.Biome}  depth: {s.DepthTiles:0}t");
         sb.AppendLine($"  time: {(s.IsDay ? "day" : "night")}  blood_moon: {s.BloodMoon}  rain: {s.Raining}  hardmode: {s.HardMode}");
         sb.AppendLine($"  boss: {(s.BossAlive ? s.BossName : "none")}");
+        if (s.AvailableGoals.Count > 0)
+            sb.AppendLine("  AVAILABLE GOALS: " + string.Join(", ", s.AvailableGoals));
 
         if (s.PendingQuestion != null)
             sb.AppendLine($"  pending_question: \"{s.PendingQuestion.Text}\"");
@@ -108,10 +106,17 @@ internal static class PromptTemplate
         return sb.ToString();
     }
 
-    internal static string BuildUserMessage(WorldSnapshot snap, string speaker, string text, List<ChatMsg>? recentChat = null)
+    internal static string BuildUserMessage(WorldSnapshot snap, string speaker, string text, List<ChatMsg>? recentChat = null, string? wikiContext = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine(FormatSnapshot(snap));
+
+        if (!string.IsNullOrEmpty(wikiContext))
+        {
+            sb.AppendLine("WIKI CONTEXT (факты из вики Terraria):");
+            sb.AppendLine(wikiContext);
+            sb.AppendLine();
+        }
 
         if (recentChat != null && recentChat.Count > 0)
         {
@@ -123,6 +128,19 @@ internal static class PromptTemplate
         sb.AppendLine();
         sb.AppendLine($"NEW MESSAGE from {speaker}: \"{text}\"");
         sb.AppendLine("Respond with JSON only.");
+        return sb.ToString();
+    }
+
+    /// <summary>Задача 5: проактивный промпт (цель завершена/провалилась/простой).</summary>
+    internal static string BuildProactiveMessage(WorldSnapshot snap, string eventText)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine(FormatSnapshot(snap));
+        sb.AppendLine();
+        sb.AppendLine("PROACTIVE EVENT:");
+        sb.AppendLine("  " + eventText);
+        sb.AppendLine("Ответь JSON-планом: {\"blocks\":[],\"goal\":{\"fn\":\"...\",\"arg\":\"...\"},\"on_fail\":\"...\"}.");
+        sb.AppendLine("Выбери цель из AVAILABLE GOALS или NONE. Respond with JSON only.");
         return sb.ToString();
     }
 }

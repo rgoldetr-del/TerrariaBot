@@ -1,4 +1,4 @@
-﻿using Terraria;
+using Terraria;
 using Terraria.DataStructures;
 using Terraria.ID;
 using TShockAPI;
@@ -72,7 +72,7 @@ internal static class BtCmd
     {
         if (args.Parameters.Count == 0)
         {
-            Reply(args, "usage: bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index>");
+            Reply(args, "usage: bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index> | bt act <fn> [arg]");
             return;
         }
 
@@ -90,10 +90,97 @@ internal static class BtCmd
             case "status":
                 Status(args);
                 break;
+            case "act":
+                Act(args);
+                break;
+            case "plan":
+                Plan(args);
+                break;
+            case "wiki":
+                Wiki(args);
+                break;
+            case "proactive":
+            {
+                string res = BotBridge.ForceProactiveForTest();
+                Plugin.Log($"[bt] proactive -> {res}");
+                Reply(args, $"proactive {res}");
+                break;
+            }
             default:
-                Reply(args, "usage: bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index>");
+                Reply(args, "usage: bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index> | bt act <fn> [arg]");
                 break;
         }
+    }
+
+    private static void Act(CommandArgs args)
+    {
+        if (args.Parameters.Count < 2)
+        {
+            Reply(args, "usage: bt act <fn> [arg]");
+            return;
+        }
+        string fn = args.Parameters[1].Trim().ToUpperInvariant();
+        string arg = string.Join(" ", args.Parameters.Skip(2)).Trim();
+        string res = BotBridge.ExecuteForTest(fn, arg);
+        Reply(args, $"act {fn} '{arg}' -> {res}");
+        Plugin.Log($"[bt] act fn={fn} arg='{arg}' result={res}");
+    }
+
+    private static void Plan(CommandArgs args)
+    {
+        string json = string.Join(" ", args.Parameters.Skip(1)).Trim();
+        if (json.Length == 0)
+        {
+            Reply(args, "usage: bt plan <json|base64-json>");
+            return;
+        }
+        // TShock вырезает кавычки из аргументов команды, поэтому JSON можно передать в base64.
+        if (!json.StartsWith("{", StringComparison.Ordinal))
+        {
+            try
+            {
+                var b = json.Replace('-', '+').Replace('_', '/');
+                b = b.PadRight(b.Length + (4 - b.Length % 4) % 4, '=');
+                var raw = Convert.FromBase64String(b);
+                json = System.Text.Encoding.UTF8.GetString(raw).Trim();
+            }
+            catch (FormatException)
+            {
+                Reply(args, "plan invalid: not json/base64");
+                return;
+            }
+        }
+        var plan = PlanExecutor.Parse(json, out string err);
+        if (plan == null)
+        {
+            Plugin.Log($"[bt] plan invalid: {err}; json='{json}'");
+            Reply(args, $"plan invalid: {err}");
+            return;
+        }
+        plan.Speaker = args.Player;
+        plan.Text = "";
+        plan.Source = "bt-plan";
+        PlanExecutor.Enqueue(plan);
+        Plugin.Log($"[bt] plan enqueued blocks={plan.Blocks.Count} goal={plan.GoalFn} arg='{plan.GoalArg}' on_fail='{plan.OnFail}'");
+        Reply(args, $"plan enqueued blocks={plan.Blocks.Count} goal={plan.GoalFn} '{plan.GoalArg}'");
+    }
+
+    private static void Wiki(CommandArgs args)
+    {
+        string query = string.Join(" ", args.Parameters.Skip(1)).Trim();
+        if (query.Length == 0)
+        {
+            Reply(args, "usage: bt wiki <query>");
+            return;
+        }
+        string ctx = WikiRag.Search(query, 5);
+        string top = "";
+        foreach (var line in ctx.Split('\n'))
+        {
+            if (line.StartsWith("### ")) { top = line[4..].Trim(); break; }
+        }
+        Plugin.Log($"[bt] wiki query='{query}' chunks={WikiRag.ChunkCount} chars={ctx.Length} top='{top}'");
+        Reply(args, $"wiki chars={ctx.Length} top='{top}'");
     }
 
     private static void Status(CommandArgs args)
@@ -183,6 +270,14 @@ internal static class BtCmd
         {
             MyCmd.ApplyRole(fake, data.Items);
             fake.RoleTier = data.Tier;
+            fake.RoleLocked = true;
+            // 6c: сохраняем RoleLocked/RoleTier в FInfo — переживает реконнект/рестарт.
+            try
+            {
+                var fi = DummyInfo.Load(fake.TSPlayer?.Name ?? "");
+                if (fi != null) { fi.RoleLocked = true; fi.RoleTier = data.Tier; DummyInfo.Save(fi); }
+            }
+            catch (Exception ex) { Plugin.LogError("[bt] save RoleLocked failed", ex); }
             string sword = "(none)";
             var pl = fake.TSPlayer.TPlayer;
             if (pl.inventory != null && pl.inventory.Length > 0 && !pl.inventory[0].IsAir)

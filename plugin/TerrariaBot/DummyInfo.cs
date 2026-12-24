@@ -57,6 +57,31 @@ public class FInfo
     public TrColor PantsColor { get; set; }
     [JsonProperty("鞋子颜色", Order = 23)] 
     public TrColor ShoeColor { get; set; }
+    /// <summary>6c: роль закреплена вручную (/bt equip) — сохраняется при реконнекте и не перезаписывается OnNpcKilled.</summary>
+    [JsonProperty("RoleLocked", Order = 24)]
+    public bool RoleLocked { get; set; }
+    [JsonProperty("RoleTier", Order = 25)]
+    public int RoleTier { get; set; } = -1;
+
+    /// <summary>Скопировать внешность (причёску, цвета, стиль) из реального игрока — бот-копия игрока (п.3 ТЗ).</summary>
+    public void CopyLookFrom(Player p)
+    {
+        if (p == null) return;
+        Hair = (byte)Math.Clamp(p.hair, 0, 255);
+        HairDye = p.hairDye;
+        SkinVariant = (byte)Math.Clamp(p.skinVariant, 0, 255);
+        VoiceVariant = (byte)Math.Clamp(p.voiceVariant, 0, 255);
+        HideMisc = (byte)p.hideMisc;
+        HairColor = ToTr(p.hairColor);
+        SkinColor = ToTr(p.skinColor);
+        EyeColor = ToTr(p.eyeColor);
+        ShirtColor = ToTr(p.shirtColor);
+        UnderShirtColor = ToTr(p.underShirtColor);
+        PantsColor = ToTr(p.pantsColor);
+        ShoeColor = ToTr(p.shoeColor);
+    }
+
+    private static TrColor ToTr(Microsoft.Xna.Framework.Color c) => new() { R = c.R, G = c.G, B = c.B, A = c.A };
 
     public void SetRandom(int idx,string? name = null)
     {

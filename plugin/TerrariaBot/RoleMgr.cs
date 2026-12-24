@@ -133,6 +133,9 @@ internal static class RoleMgr
         }
 
         // 默认模板（通用）
+        // 6c: Tier=-1 у всех дефолтных шаблонов — они только для ручного /bt equip и не применяются
+        // авто-выбором в OnNpcKilled (иначе любой убитый босс затирал бы инвентарь бота шаблоном).
+        // Авто-роли: /f sv <имя> <tier> (см. docs/RUNBOOK.md).
         var def = new FakeRole();
         Put(def.Items, PlayerItemSlotID.Inventory0, ItemID.CopperShortsword);
         Put(def.Items, PlayerItemSlotID.Inventory0 + 1, ItemID.CopperPickaxe);

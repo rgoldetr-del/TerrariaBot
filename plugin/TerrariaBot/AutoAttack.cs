@@ -73,6 +73,7 @@ internal class ProjUpSt
     public DummyPlayer? fake;      // 所属假人
     public int Owner;              // 假人槽位
     public int Idx;                // 弹幕索引
+    public int Generation;         // поколение слота (защита от переиспользования)
     public int CurUp;              // 当前更新阶段索引
     public int Dmg;                // 存储的伤害值（碰撞用）
     public float Kb;               // 存储的击退值
@@ -171,7 +172,7 @@ public static class AutoAttack
         if (TryShoot(dp, npc, plr, wpn, vel, dmg, kb)) return;
 
         var slot = Projectile.NewProjectile(plr.GetProjectileSource_Item(wpn),
-            plr.Center, vel, type, dmg, kb, plr.whoAmI);
+                     plr.Center, vel, type, dmg, kb, Main.myPlayer);
 
         if (slot is not < 0 and not >= Main.maxProjectiles)
         {
@@ -185,6 +186,7 @@ public static class AutoAttack
                     fake = dp,
                     Owner = dp.PlayerSlot,
                     Idx = slot,
+                    Generation = Projectile.slotGenerations[slot],
                     Dmg = dmg,
                     Kb = kb,
                     UpList = null,
@@ -386,7 +388,7 @@ public static class AutoAttack
         {
             // 生成弹幕时伤害强制为0，避免原版造成伤害
             var slot = Projectile.NewProjectile(plr.GetProjectileSource_Item(plr.inventory[Math.Clamp(dp.WeaponSlot, 0, plr.inventory.Length - 1)]),
-                poses[i], vels[i], type, 0, kb, dp.PlayerSlot);
+                poses[i], vels[i], type, 0, kb, Main.myPlayer);
             if (slot < 0 || slot >= Main.maxProjectiles) continue;
 
             var proj = Main.projectile[slot];
@@ -417,6 +419,7 @@ public static class AutoAttack
                 fake = dp,
                 Owner = dp.PlayerSlot,
                 Idx = slot,
+                Generation = Projectile.slotGenerations[slot],
                 Dmg = dmg,
                 Kb = kb,
                 UpList = upList,
@@ -460,7 +463,9 @@ public static class AutoAttack
         MyProj.RemoveAll(rec => rec.Idx == proj.whoAmI && (rec.fake == null || !rec.fake.Active));
 
         // 查找对应的弹幕状态记录
-        var rec = MyProj.FirstOrDefault(p => p != null && p.Idx == proj.whoAmI && p.Owner == proj.owner);
+        var rec = MyProj.FirstOrDefault(p => p != null
+            && p.Idx == proj.whoAmI
+            && p.Generation == Projectile.slotGenerations[proj.whoAmI]);
         if (rec == null) return;
 
         // 弹幕已失效，直接清理记录

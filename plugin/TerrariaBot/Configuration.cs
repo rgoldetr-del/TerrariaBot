@@ -23,8 +23,10 @@ internal class Configuration
     public int DefTeam { get; set; } = 4;
     [JsonProperty("Version", Order = 5)] 
     public string Version { get; set; } = "Terraria329";
+    [JsonProperty("ConfigRev", Order = 54)]
+    public int ConfigRev { get; set; } = 0;
     [JsonProperty("AutoStart", Order = 55)]
-    public bool AutoStart { get; set; } = true;
+    public bool AutoStart { get; set; } = false;
     [JsonProperty("DebugPackets", Order = 56)]
     public bool DebugPackets { get; set; } = false;
     [JsonProperty("LlmEnabled", Order = 70)]
@@ -44,7 +46,7 @@ internal class Configuration
     [JsonProperty("BridgeReplies", Order = 77)]
     public bool BridgeReplies { get; set; } = true;
     [JsonProperty("AutoStartHold", Order = 78)]
-    public bool AutoStartHold { get; set; } = true;
+    public bool AutoStartHold { get; set; } = false;
     [JsonProperty("CommandWhitelist", Order = 79)]
     public List<string> CommandWhitelist { get; set; } = new();
     [JsonProperty("CommandCooldownMs", Order = 80)]
@@ -55,11 +57,7 @@ internal class Configuration
     public int StopDist { get; set; } = 2;
     [JsonProperty("MoveSpeed", Order = 8)]
     public float MoveSpeed { get; set; } = 12f;  // tiles per second
-    [JsonProperty("跟随玩家超距离传送格数", Order = 9)]
-    public int TpPlayer { get; set; } = 100;
-    [JsonProperty("传送秒数", Order = 10)]
-    public int TpCD { get; set; } = 3;
-
+   
     [JsonProperty("寻敌需要视线", Order = 11)]
     public bool CanSeeNpc { get; set; } = false;
     [JsonProperty("寻敌检查半径", Order = 12)]
@@ -129,20 +127,18 @@ internal class Configuration
     }
     public static Configuration Read()
     {
+        Configuration config;
         if (!File.Exists(CfgPath))
         {
-            var json = new Configuration();
-            json.SetDefault();
-            json.Write();
-            return json;
+            config = new Configuration();
+            config.SetDefault();
         }
         else
         {
             try
             {
                 string json = File.ReadAllText(CfgPath);
-                var config = JsonConvert.DeserializeObject<Configuration>(json)!;
-                return config;
+                config = JsonConvert.DeserializeObject<Configuration>(json)! ?? new Configuration();
             }
             catch (JsonReaderException ex)
             {
@@ -156,6 +152,31 @@ internal class Configuration
                                     $"路径: {FormatPath(ex.Path ?? string.Empty)}", ex);
             }
         }
+
+        // Миграция старого конфига (ConfigRev < 3): по ТЗ бот входит только через /bot add,
+        // а не автостартом; hold-по-умолчанию тоже выключаем.
+        // rev 2 успел сохранить AutoStart=true в некоторых установках, поэтому поднимаем порог.
+        // ВАЖНО: у отсутствующего в JSON поля остаётся инициализатор свойства, поэтому
+        // ConfigRev по умолчанию = 0, а актуальная версия проставляется здесь.
+        if (config.ConfigRev < 3)
+        {
+            config.AutoStart = false;
+            config.AutoStartHold = false;
+            config.ConfigRev = 3;
+        }
+
+        // Чистим дубликаты триггеров чата (старые версии дописывали "бот"/"bot" при каждом запуске).
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var clean = new List<string>();
+        foreach (var t in config.ChatTriggers ?? new List<string>())
+        {
+            var trig = (t ?? "").Trim();
+            if (trig.Length == 0 || !seen.Add(trig)) continue;
+            clean.Add(trig);
+        }
+        if (clean.Count == 0) { clean.Add("бот"); clean.Add("bot"); }
+        config.ChatTriggers = clean;
+        return config;
     }
 
     public static string FormatPath(string path)

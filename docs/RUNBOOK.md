@@ -95,8 +95,14 @@ python scripts\llm-smoke.py
 ```
 
 Ожидается `score 11/11`, скорость ~37–42 tok/s. Скрипт печатает итоговый счёт и проверенные действия
-(`JUMP`, `STATUS`, `SAY`, `FOLLOW`, `STOP`, `DIG`, `NONE`); ответы бота в чат: `Прыгаю!`,
-`Я на (2096, 237), HP 100/100.`, `привет` и т.п.
+(`JUMP`, `SAY`, `STOP`, `NONE`; запросы «иди за мной»/«следуй за мной» должны давать `NONE` —
+FOLLOW удалён по задаче 1); ответы бота в чат: `Прыгаю!`, `привет` и т.п.
+
+Надёжность LLM (задача 6a):
+- при таймауте/HTTP-ошибке плагин делает 1 повтор через 2 с; если и он не удался — детерминированный `Fallback`;
+- каждая реплика LLM пишется в `<WD>\tshock\TerrariaBot\logs\llm.jsonl`
+  (`ts`, `latency_ms`, `prompt_tokens`, `completion_tokens`, `source`: `llm`/`plan`/`fallback`/`invalid`/`error`, `answer`);
+- невалидный JSON/план → `Fallback` (если он что-то распознал) или `NONE` с `source=llm-invalid`/`llm-bad`.
 
 ## Команды `bt` (консоль/REST-safe)
 
@@ -109,6 +115,10 @@ bt equip <index> <role>      # надеть роль из 角色模板 на ак
 bt boss <name|id>            # заспавнить NPC рядом с ботом slot 0 (kingslime, eye, eoc, queen bee, moon lord, ... или числовой type)
 bt hold <index> <on|off>     # удержание позиции ботом
 bt status <index>            # HP, позиция, hold, предмет в слоте 0, dealt/taken/deaths/dodges, ближайшие NPC
+bt act <FN> [arg]            # выполнить действие в обход LLM (детерминированные тесты), напр. bt act GATHER wood
+bt plan <base64-json>        # выполнить план (задача 5): TShock вырезает кавычки, поэтому JSON передаётся в base64url
+bt wiki <query>              # поиск по RAG-вики (задача 6d): top-заголовок и размер контекста в логе [bt] wiki
+bt proactive                 # тестовый проактивный вызов LLM в обход гейта «реальный игрок онлайн»
 ```
 
 Примеры:
@@ -130,25 +140,109 @@ bt status 0
 Телеметрия боя идёт в лог с префиксом `[combat]`:
 `hit npc=... dmg=... totalDealt=...`, `hurt dmg=... totalTaken=...`, `died ...`, `dodge #...`.
 
-## Навык DIG (копать)
+## Навык DIG и копка (задача 3)
 
-Команда в чат (нужен префикс `бот`, говорит любой разрешённый игрок/бот):
+Команда в чат (нужен префикс `бот`):
 
 ```
-бот копай вниз       -> {"fn":"DIG","arg":"down"}   (один тайл под ногами бота)
-бот копай            -> {"fn":"DIG","arg":"front"}  (один тайл перед ботом)
-бот копай 2100,240   -> {"fn":"DIG","arg":"2100,240"} (конкретный тайл мира)
+бот копай вниз       -> DIG down   (колонка вниз от бота, dy=0,-1)
+бот копай            -> DIG front  (тайл перед ботом)
+бот копай 2100,240   -> DIG x,y    (конкретный тайл мира)
 ```
 
-- Работает через LLM (в схеме/enum и system prompt есть `DIG`), а при недоступной LLM — через
-  fallback-ключи: «копай», «копать», «копни», «dig» (+ «вниз»/«down» для `down`, иначе `front`;
-  `x,y` извлекается регуляркой).
-- На сервере удаляется **ровно один** активный тайл: `tile.active(false)` + `WorldGen.SquareTileFrame`
-  + `TSPlayer.All.SendTileSquareCentered(x, y, 3)`. Дропа предметов нет (предметы не создаются).
-- Проверки: `WorldGen.InWorld`, границы мира, кулдаун 30 тиков (~0.5 с).
-- Лог: `action [llm|fallback] '...' -> DIG 'down'` и
-  `[dig] Bot 00001 arg='down' removed tile=(x,y) oldType=2 oldWall=False stillActive=False`.
-  `stillActive=False` — подтверждение, что тайл реально удалён.
+- В плане LLM `DIG` — это **instant-блок** (`{"type":"do","value":"DIG down"}`); сам процесс копки идёт в
+  детерминированном слое (`TileDigger`), LLM не управляет тиками.
+- `TileDigger`: прогресс по тикам `total = max(8, ceil(hardness*60/power))`; инструмент выбирается
+  автоматически (топор — дерево/кактус/пальма/стволы, кирка — остальное); радиус начала ≤5.5 тайла,
+  удержания ≤7.0; лава запрещена; ошибки `no-pick`/`no-axe`/`too-far`/`lava`/`empty`.
+- По завершении тайл удаляется, из него выпадает предмет (`WorldGen.KillTile_GetItemDrops`, фолбэк для
+  дерева/базовых блоков, `Item.NewItem` + `SendData(PacketTypes.ItemDrop)` + `SendTileSquareCentered`),
+  бот подбирает дроп (`FinishGatherTile`: `ItemHandler.PickupNearby(dp, 8f, gainType)` + фолбэк без фильтра).
+- Логи: `[dig] start/cancel/broke tile=(x,y) drops=[...]`, `[goal] gather '<trade>': mined tile=(x,y) +N total=M`.
+- `bot-smoke.py`: `act_dig_down`, `act_gather_wood_start`, `act_gather_wood_progress` (реальный прогресс копки и дроп).
+
+## Умное движение (задача 2)
+
+- `PathFinder` — тайловый A*: тело 2 тайла (body+head), ходьба, прыжок вверх на 1–2 (`dy=-1,-2`),
+  падение вниз до 10 тайлов через свободные клетки, платформы/верёвки/открытые двери проходимы,
+  закрытые двери `CostDoor=2`, вода `+2`, лава непроходима, твёрдые тайлы копаемы (`CostDigSoft=8`),
+  радиус 120, лимит 20000 шагов. Общие предикаты — `TileUtil.cs`.
+- `PathExecutor`: пока `TileDigger.Active(dp)` — индекс пути не двигается; режимы ходьбы пишутся в лог
+  `[move] walk/jump/fall/door`.
+- Анти-застревание: `BlockedTimer > 20` без активной копки → `GoalStuckCount++`; при ≥6 — пересчёт A*;
+  после 3 событий — `Finish(..., "stuck")`. Поля `GoalStuckCount/GoalStuckEvents/LastMoveMode`.
+
+## Стройка BUILD и GOTO (задача 4)
+
+```
+BUILD pillar | bridge | wall | torch
+GOTO x,y
+```
+
+- `Builder.Start`: `pillar` — прыжок + блоки под ноги (до 10, выход из ямы); `bridge` — мост через пропасть
+  (до 24 блоков + переход); `wall` — стена 3 блока от врага; `torch` — до 3 факелов по поверхности.
+  `PlaceBlock`: проверка границ/лавы рядом/достижимости (≤5 тайлов)/наличия предмета, `WorldGen.PlaceTile`,
+  `InventoryUtil.Consume`, `SendTileSquareCentered`. Лог `[build] ...`.
+- `GOTO x,y` (`GoalKind="goto"`, `GoalDriver.DriveGoto`) — замена удалённой FOLLOW для «иди на точку»;
+  «иди за мной»/«следуй» → `NONE` (FOLLOW удалён, задача 1).
+- У `bot-smoke.py`: детерминированные проверки `act_build_*`, `act_goto_*` (если включены в прогон).
+
+## План LLM, проактивные цели и стадии (задача 5, 6b)
+
+LLM отвечает строго JSON-планом (strict json_schema `MenuBuilder.BuildPlanSchema()`):
+
+```json
+{"blocks":[{"type":"say|do|wait","value":"..."}],"goal":{"fn":"GATHER","arg":"wood"},"on_fail":"free:Не вышло"}
+```
+
+- `blocks` — 0–4 мгновенных блока: `say` (`free:<текст>` или `phrase:<cat>:<idx>`), `do` (только instant-функции:
+  `STOP, JUMP, STATUS, SAY, DIG, CHECK, CHEST, ITEM, CRAFT, REST, REMEMBER`), `wait` (0.1–10 с).
+- `goal` — одно главное действие (любая функция из `MenuBuilder.Functions`) или `NONE`.
+- `on_fail` — реплика при ошибке блока/goal (`phrase:...` или `free:<текст>`); необязательна.
+- Валидация в `PlanExecutor.Parse`; пустой план (`blocks=[]`, `goal.fn=NONE`) — валидный no-op.
+  Старый формат `{"fn","arg"}` ещё принимается (совместимость).
+- Логи: `[plan] queued source=... blocks=... goal=...`, `[plan] start ...`, `[plan] step i/n ... -> ...`,
+  `[plan] goal FN arg -> ...`, `[plan] wait done`, `[plan] abort: ...`, `[plan] on_fail '...'`, `[plan] done: blocks only`.
+- `STOP` сбрасывает очередь планов (`PlanExecutor.Reset()`) и `CurrentGoal`.
+- Проактив (`BotBridge.ProactiveTick`): события завершения/провала цели (`GoalDriver.Finish -> OnGoalFinished`),
+  смена стадии (`StageManager -> OnStageChanged`), простой 90 с; кулдаун 45 с. Вызывается только когда есть
+  реальный (не фейковый) игрок онлайн, нет активной цели/вопроса и не занят `PlanExecutor`; при `NONE` не спамит.
+- `WorldSnapshot.AvailableGoals` — 3–5 кандидатов (`GATHER wood/copper/iron/stone`, `FIGHT nearest|boss`,
+  `EXPLORE east/west/cave`, `BUILD torch`) → в промпте `AVAILABLE GOALS:`; порядок ресурсов зависит от стадии.
+- Стадии (`StageManager`, поле `BotState.CurrentStage`): `wood_age` → `copper_age` (медь/олово или кирка ≥35)
+  → `iron_age` (железо/свинец/серебро/золото/платина или кирка ≥40) → `hardmode`. Лог `[stage] bot: old -> new`,
+  запись в дневник `BotMemory.AddDiary(name, "stage", ...)`.
+
+## RAG-вики (задача 6d)
+
+- Сборка индекса: `python scripts\build-wiki.py --lang both --max 1200` (en — `terraria.wiki.gg`, все статьи
+  кроме версионных; ru — `terraria.fandom.com/ru`, до 1200 статей). Чанки ~300–500 токенов →
+  `<WD>\tshock\TerrariaBot\wiki\{en,ru}_chunks.jsonl` + `{en,ru}_meta.json`. Скрипт качает сам, повторяет
+  запросы при ошибках.
+- Поиск: `WikiRag.Search(query, topK=5)` — BM25 без внешних ML-зависимостей (стемминг ru/en, бонус за
+  совпадение заголовка), ищет по обоим языкам, контекст ≤ `MaxContextChars=1600` символов (~500–600 токенов, ≤800).
+  Индекс лениво грузится и перечитывается при изменении файлов; логи `[wiki] loaded ...`, `[wiki] index ready ...`,
+  `[wiki] query='...' tokens=... hits=... top='...' chars=...`.
+- Вставка в промпт: `PromptTemplate.BuildUserMessage(..., wikiContext)` → блок `WIKI CONTEXT` (для запросов
+  длиной ≥12 символов или с `?`); LLM отвечает `SAY` с фактом из контекста либо `NONE`.
+- Проверка: `python scripts\wiki-smoke.py` (файлы индекса, загрузка, 5 контрольных запросов, размер контекста);
+  `--live` — дополнительно через REST `/bt wiki <query>` на запущенном сервере.
+- Ограничение: общий промпт ≤ ~2000 токенов (system ~850 + snapshot/chat ~500 + RAG ≤ 600 + ответ 64); фактические `prompt_tokens` пишутся в `logs/llm.jsonl`.
+
+## Ревизия багов главной системы (задача 6c)
+
+- `LoadConfig`: `Config = Configuration.Read(); Config.Write();` теперь **до** `DummyInfo.Init/SetDefault`.
+- `RoleLocked`/`RoleTier` сохраняются в `FInfo` (`/bt equip`), восстанавливаются при создании `DummyPlayer`.
+- `OnNpcKilled`: `Utils.CheckConds(x.role.Limit, botWho)` — проверка условий от имени бота.
+- Дефолтные роли (`RoleMgr.SetDefaultRoles`) имеют `Tier = -1` — только ручной `/bt equip`, авто-выбором
+  в `OnNpcKilled` не применяются (иначе любой убитый босс затирал бы инвентарь бота). Для авто-ролей:
+  `/f sv <имя> <tier>`.
+- `VerifyEquipTicks`: выставляется (30 тиков) в `MyCmd.ApplyRole`, отложенная проверка `[bt] equip-verify` в `DummyWork.DoWork`.
+- `PlayerHurtV2`: дедуп с `RegisterHurt` (`LastHurtTick`, окно 3 тика) — нет двойного счёта урона.
+- `PxUtil.GetRngFloat/GetRngVec`: формула `min + rnd*(max-min)` корректна и при перепутанных min/max (свап не нужен).
+- `ActiveNPCs`: чистка `!active || life<=0` в `AddActiveNPC` + лимит 50; `MyProj`: чистка по `active/owner/generation`
+  в `ClearProj`/`UpdateProj`; `OnLeave` чистит `MyProj` и `Fakes`.
+- `bot-smoke.py` восстанавливает `config.json` и `tshock.sqlite` в `finally` (try/except).
 
 ## Ручная процедура теста
 
@@ -179,12 +273,14 @@ python scripts\bot-smoke.py [путь к summary.json]
   `smoke-<hex>` в `Settings.ApplicationRestTokens`, добавляет группе `owner` права
   `tshock.rest.command`, `tshock.rest.maintenance`, `fake.use`;
 - запускает сервер, ждёт `[Bot 00001] StartPlaying`, дергает через rawcmd
-  `f status` / `f add` / `f chat 1 бот ...` (jump/status/say/stop/follow);
-- проверяет наличие `action [(llm|fallback)] -> FN` и ответов в чате;
+  `f status` / `f add` / `f chat 1 бот ...` (jump/status/say/stop; «иди за мной»/«не иди за мной» → NONE);
+  детерминированные `/bt act`, `/bt plan`, `/bt wiki`, `/bt proactive`;
+- проверяет наличие `action [(llm|fallback)] -> FN`, ответов в чате, планов (`[plan] ...`), RAG (`[bt] wiki`)
+  и событий движения/копки/целей (`[goal]`, `[dig]`, `[move]`);
 - останавливает сервер через REST rawcmd `/exit`, восстанавливает `config.json` и `tshock.sqlite`
   байт-в-байт, пишет итоговый JSON (по умолчанию `%TEMP%\bot-smoke-summary.json`).
 
-Ожидаемый результат: `PASS 11/11 steps`, код выхода 0.
+Ожидаемый результат: `RESULT: PASS (41/41 steps)`, код выхода 0 (число шагов может расти с новыми проверками).
 
 ### Ручная REST-процедура (для `bt`, боевых тестов и DIG)
 
@@ -214,7 +310,15 @@ python scripts\bot-smoke.py [путь к summary.json]
 - `[TerrariaBot] chat rejected: not in whitelist` / `chat rejected: cooldown` — отказ по правилам безопасности.
 - `[TerrariaBot] [bt] ...` — выполнение консольных/REST-команд `bt`.
 - `[TerrariaBot] [combat] ...` — телеметрия боя (удары по NPC, полученный урон, смерть, уклонение).
-- `[TerrariaBot] [dig] ...` — удаление тайла навыком DIG.
+- `[TerrariaBot] [dig] ...` — копка (`start/cancel/broke`, дроп).
+- `[TerrariaBot] [move] ...` — режимы пути (`walk/jump/fall/door`).
+- `[TerrariaBot] [goal] ...` — цели (`gather/fight/explore/goto/build`) и события (`mined`, `finished`, `stuck`).
+- `[TerrariaBot] [build] ...` — стройка (`pillar/bridge/wall/torch`).
+- `[TerrariaBot] [plan] ...` — исполнение плана LLM (`queued/start/step/goal/wait/abort/on_fail/done`, `proactive trigger`).
+- `[TerrariaBot] [wiki] ...` / `[bt] wiki ...` — RAG-поиск.
+- `[TerrariaBot] [stage] ...` — смена стадии развития.
+- `[TerrariaBot] [plan] invalid ...` / `LLM raw: '...'` — сырой ответ LLM и причины отказа от плана.
+- Файл `<WD>\tshock\TerrariaBot\logs\llm.jsonl` — метрики каждого вызова LLM (latency, tokens, source, error).
 
 ## Известные косметические проблемы
 

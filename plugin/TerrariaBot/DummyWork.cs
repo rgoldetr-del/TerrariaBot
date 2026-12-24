@@ -21,6 +21,7 @@ using Point16 = TrAlias.Terraria.DataStructures.Point16;
 using Vector2 = Microsoft.Xna.Framework.Vector2;
 
 namespace FakePlayer;
+using static FakePlayer.TileUtil;
 
 /// <summary>
 /// 假人行动逻辑（移动、攻击、图格交互、排斥等）
@@ -59,23 +60,30 @@ internal static class DummyWork
             dp.VerifyEquipRole = null;
         }
 
-        // 获取假人跟随的目标玩家（可能为 null）
+        // Копка инструментом (задача 3): прогресс/завершение тайла (дроп спавнится в TileDigger).
+        TileDigger.Tick(dp, plr);
+
+        // Получить цель следования (может быть null)
         var plr2 = dp.Follow;
+
+        // Если Follow нет — сбрасываем путь (он был для follow), но не трогаем путь автономной цели.
+        if (plr2 == null && !GoalDriver.IsActive(dp) && PathExecutor.HasActivePath(dp))
+            PathExecutor.ClearPath(dp);
 
         // 1. 确定移动目标点和攻击目标 NPC
         Vector2 tarPos; NPC? npc;
         GetTaget(dp, plr, plr2, out tarPos, out npc);
 
-        // Режим удержания позиции: стоим на месте, не роумим и не идём к целям.
+        // Режим удержания позиции: стоим на месте, но отбиваемся от врагов.
         bool hold = dp.HoldPosition;
         if (hold)
         {
             tarPos = plr.position;
-            npc = null;
+            // npc НЕ обнуляем — бот должен защищаться, даже стоя на месте.
+            if (PathExecutor.HasActivePath(dp)) PathExecutor.ClearPath(dp);
         }
 
-        // 超距离传送（如果传送，则跳过本帧的移动和攻击包）
-        if (TpMax(dp, plr, hold ? null : plr2, npc, plr.position)) return;
+        
 
         // Явный прыжок по команде (JUMP): удерживаем прыжок несколько вызовов.
         bool jumpNow = dp.JumpFrames > 0;
@@ -110,9 +118,34 @@ internal static class DummyWork
         }
 
 
-        // 攻击分支（存在敌对 NPC 且可以攻击）
-        byte SelSlot = (byte)Math.Clamp(dp.WeaponSlot, 0, plr.inventory.Length - 1);
-        if (npc != null && AutoAttack.TryAtk(dp, npc))
+        // 攻击分支（存在敌对 NPC 且可以攻击） / копка (задача 3): анимация и запрет движения.
+        bool digging = TileDigger.Active(dp);
+        byte SelSlot = (byte)Math.Clamp(digging && dp.DigToolSlot >= 0 ? dp.DigToolSlot : dp.WeaponSlot, 0, plr.inventory.Length - 1);
+        if (digging)
+        {
+            // Во время копки стоим на месте и «машем» инструментом в сторону тайла.
+            ctrl.ControlLeft = ctrl.ControlRight = false;
+            ctrl.ControlJump = ctrl.ControlUp = false;
+            dp.BlockedTimer = 0;
+            bool faceRight = (dp.DigX * 16 + 8) > plr.Center.X;
+            ctrl.FaceDirection = faceRight;
+            plr.ChangeDir(faceRight ? 1 : -1);
+            Vector2 aim = new Vector2(dp.DigX * 16 + 8, dp.DigY * 16 + 8) - plr.Center;
+            plr.itemRotation = (float)Math.Atan2(aim.Y * plr.direction, aim.X * plr.direction);
+            plr.itemAnimation = 20;
+            plr.itemTime = 14;
+            ctrl.IsUsingItem = true;
+            misc3.AutoReuseAllWeapons = true;
+            misc3.LastItemUseAttemptSuccess = true;
+            dp.SendPacket(new ItemAnimation
+            {
+                PlayerSlot = dp.PlayerSlot,
+                Animation = (short)plr.itemAnimation,
+                Rotation = plr.itemRotation
+            });
+            dp.SendPacket(new ItemUseSound { PlayerSlot = dp.PlayerSlot });
+        }
+        else if (npc != null && AutoAttack.TryAtk(dp, npc))
         {
             // 设置使用物品标志
             ctrl.IsUsingItem = true;
@@ -161,9 +194,38 @@ internal static class DummyWork
     #region GetTaget - 获取行动目标
     private static void GetTaget(DummyPlayer dp, Player p, TSPlayer? p2, out Vector2 tarPos, out NPC? npc)
     {
+        // Автономная цель (GATHER / FIGHT / EXPLORE) имеет приоритет над follow/roam.
+        if (GoalDriver.IsActive(dp))
+        {
+            tarPos = p.Center;
+            npc = null;
+            GoalDriver.Drive(dp, p, ref tarPos, ref npc);
+            return;
+        }
+
         // ----- 移动目标 -----
-        npc = p2 != null ? AutoAttack.FindTar(p2.TPlayer, Config.NpcRange * 16f) :
-               (Config.RoamAttack ? AutoAttack.FindTar(p, Config.NpcRange * 16f) : null);
+        // Если идём за игроком:
+        //   - далеко от него (> 12 тайлов) — сначала догоняем, мобов игнорируем
+        //   - близко — можно отбиваться, но только в радиусе ~16 тайлов от бота
+        NPC? candidate = null;
+        if (p2?.TPlayer != null)
+        {
+            float distToP2 = Vector2.Distance(p.Center, p2.TPlayer.Center) / 16f;
+            if (distToP2 > Math.Max(12f, Config.StopDist * 2f))
+            {
+                candidate = null;
+            }
+            else
+            {
+                float combatRangePx = Math.Min(Math.Max(Config.NpcRange, 8), 16) * 16f;
+                candidate = AutoAttack.FindTar(p, combatRangePx);
+            }
+        }
+        else
+        {
+            candidate = Config.RoamAttack ? AutoAttack.FindTar(p, Config.NpcRange * 16f) : null;
+        }
+        npc = candidate;
 
         if (npc != null && npc.active)
         {
@@ -189,8 +251,48 @@ internal static class DummyWork
         }
         else if (p2 != null)
         {
-            // 跟随玩家：保持 2 格距离（32 像素），避免贴脸
-            tarPos = BoxEdge(p2.TPlayer, p.Center, Config.StopDist);
+            var tPlayer = p2.TPlayer;
+            int tx = (int)(tPlayer.Center.X / 16f);
+            int ty = (int)(tPlayer.Center.Y / 16f);
+            var targetPt = new Point(tx, ty);
+
+            bool targetMoved = Math.Abs(dp.PathTargetPoint.X - tx) > 3 || Math.Abs(dp.PathTargetPoint.Y - ty) > 3;
+            bool needRecalc = !PathExecutor.HasActivePath(dp)
+                              || targetMoved
+                              || Plugin.Tick - dp.PathStartedTick > 90;
+
+            if (needRecalc && Plugin.Tick - dp.PathStartedTick > 15)
+            {
+                var path = PathFinder.FindPath(p, tx, ty);
+                if (path != null)
+                {
+                    PathExecutor.SetPath(dp, path);
+                    dp.PathTargetPoint = targetPt;
+                    Plugin.Log($"[path] follow recalc: {path.Count} steps to ({tx},{ty})");
+                }
+                else
+                {
+                    // путь не найден — сбрасываем, чтобы не крутить A* каждый тик
+                    PathExecutor.ClearPath(dp);
+                    dp.PathStartedTick = Plugin.Tick;
+                    Plugin.Log($"[path] follow: no path to ({tx},{ty})");
+                }
+            }
+
+            PathExecutor.Tick(dp, p);
+            var nextPt = PathExecutor.CurrentTarget(dp);
+            if (nextPt.HasValue)
+            {
+                tarPos = nextPt.Value;
+                npc = null;   // идём по пути, врагов игнорируем
+            }
+            else
+            {
+                // путь завершён (или не найден) — идём прямо к игроку
+                tarPos = BoxEdge(tPlayer, p.Center, Config.StopDist);
+                if (Config.RoamAttack)
+                    npc = AutoAttack.FindTar(p, Math.Min(Math.Max(Config.NpcRange, 8), 16) * 16f);
+            }
         }
         else
         {
@@ -215,8 +317,10 @@ internal static class DummyWork
     #region Stuck - 处理移动时被卡住位置方法（重构）
     private static bool Stuck(DummyPlayer dp, Player plr, TSPlayer? plr2, NPC? npc, ref Vector2 tarPos)
     {
-        // 受阻超过 3 帧且处于漫游模式（无跟随玩家、无攻击目标）时，重新生成漫游点
-        if (!dp.HoldPosition && dp.BlockedTimer > 3 && dp.Follow == null && npc == null)
+        // 受阻 >3 帧 в режиме漫游 (без follow/цели) — перегенерировать точку漫游.
+        // Важно: при активной автономной цели (GATHER/FIGHT/EXPLORE) tarPos — это путь/цель,
+        // его нельзя подменять на RoamPos, иначе бот топчется на месте и никогда не доходит.
+        if (!dp.HoldPosition && dp.BlockedTimer > 3 && dp.Follow == null && npc == null && !GoalDriver.IsActive(dp))
         {
             ResetRoam(dp, plr);
             dp.BlockedTimer = 0;
@@ -230,43 +334,7 @@ internal static class DummyWork
             return true; // 已到达目标，无需处理卡住
         }
 
-        // 获取当前玩家所在的 tile 坐标
-        Point curr = new Point((int)(plr.Center.X / 16), (int)(plr.Center.Y / 16));
-
-        // 检查当前 tile 是否已被标记为坏点
-        if (BadSpots.Contains(curr) && Tick - dp.LastTP > Config.TpCD * 60)
-        {
-            // 传送脱困
-            int w = dp.TSPlayer.TPlayer.width;
-            int h = dp.TSPlayer.TPlayer.height;
-
-            // 获取传送目标点
-            Vector2 tp = (plr2?.TPlayer != null) ?
-                          BoxEdge(plr2.TPlayer, plr.position, Config.StopDist) :
-                        ((npc != null && npc.active && !IsSky(npc) && !IsBanNpc(npc)) ?
-                          BoxEdge(npc, plr.position, Config.StopDist) :
-                          new Vector2(Main.spawnTileX * 16, Main.spawnTileY * 16));
-
-            bool TryTp(Vector2 center)
-            {
-                Vector2 pos = center;
-                pos.Y -= 48f;
-                Vector2 topLeft = pos - new Vector2(w / 2, h / 2);
-                return !Collision.SolidCollision(topLeft, w, h) && dp.TSPlayer.Teleport(pos.X, pos.Y);
-            }
-
-            if (TryTp(tp))
-            {
-                // 传送成功后从坏点列表中移除该点
-                BadSpots.Remove(curr);
-                dp.RoamPos = Vector2.Zero;
-                dp.NextRoamTime = DateTime.UtcNow;
-                dp.DodgeCD = 0;
-                dp.LastTP = Tick;
-                return false; // 跳过本次移动
-            }
-        }
-
+        // Телепорт полностью удалён. Если застряли — просто продолжаем попытки движения/прыжков.
         return true;
     }
     #endregion
@@ -276,11 +344,28 @@ internal static class DummyWork
     private static void ApplyMove(DummyPlayer dp, Player plr, Vector2 tarPos,
         ref Vector2 vel, ref PlayerControlData ctrl, ref PlayerMiscData1 misc1, ref PlayerMiscData2 misc2)
     {
+        // Задача 3: пока идёт копка — стоим и не дёргаемся.
+        if (TileDigger.Active(dp))
+        {
+            ctrl.ControlLeft = ctrl.ControlRight = false;
+            ctrl.ControlJump = ctrl.ControlUp = false;
+            return;
+        }
+
         // 每帧更新 doorHelper（自动处理开门和关门）
         plr.doorHelper.Update(plr);
         plr.doorHelper.AllowOpeningDoorsByVelocityAloneForATime(20); // 允许用速度开门的时间
 
         Vector2 myPos = plr.position;
+        // [move] диагностика режима: jump / fall / door / walk
+        int myTx = (int)(plr.Center.X / 16f), myTy = (int)(plr.Center.Y / 16f);
+        int tarTx = (int)(tarPos.X / 16f), tarTy = (int)(tarPos.Y / 16f);
+        string mode = "walk";
+        if (tarTy < myTy) mode = "jump";
+        else if (tarTy > myTy + 1) mode = "fall";
+        else if (WorldGen.InWorld(tarTx, tarTy, 1) && Main.tile[tarTx, tarTy] != null && TileID.Sets.ForAdvancedCollision.ClosedDoors[Main.tile[tarTx, tarTy].type])
+            mode = "door";
+        PathExecutor.LogMode(dp, mode, tarPos);
         ctrl.FaceDirection = tarPos.X > myPos.X;
         float dif = tarPos.Y - myPos.Y;
         float hopeX = (ctrl.FaceDirection ? 1f : -1f) * Speed;
@@ -301,10 +386,16 @@ internal static class DummyWork
         {
             Point badTile = new Point((int)(plr.Center.X / 16), (int)(plr.Center.Y / 16));
             AddBadSpot(badTile);
+
+            // Авто-копка: упёрлись >8 вызовов DoWork (~0.5 с) — копаем блок по направлению
+            if (dp.BlockedTimer > 8 && TryDigBlockingTile(dp, plr, tarPos))
+                dp.BlockedTimer = 0;
         }
 
-        // ---- 垂直移动（仅在未受阻时处理跳跃/下落） ----
-        if (blocked || (dif < -32 && !plr.controlJump && CanJump(dp)))
+        // ---- 垂直移动 ----
+        // Держим прыжок, пока цель выше (>1 тайла) или упёрлись.
+        // Убрали !plr.controlJump и CanJump: они обрывали прыжок через 4 тика.
+        if (blocked || dif < -16)
         {
             Jump(plr, ref ctrl, ref misc2);
         }
@@ -317,56 +408,7 @@ internal static class DummyWork
     }
     #endregion
 
-    #region TpMax - 超距离传送（选最远目标）
-    private static bool TpMax(DummyPlayer dp, Player plr, TSPlayer? tarPlr, NPC? npc, Vector2 myPos)
-    {
-        Entity? tar = null;
-        float maxD = -1f;
 
-        // 检查玩家
-        if (tarPlr?.TPlayer != null)
-        {
-            float d = myPos.Distance(tarPlr.TPlayer.Center);
-            if (d > Config.TpPlayer * 16 || (plr.AnyWet && !tarPlr.TPlayer.AnyWet))
-            {
-                tar = tarPlr.TPlayer;
-                maxD = d;
-            }
-        }
-
-        // 检查 NPC（非boss、非天空、非黑名单）
-        if (npc != null && npc.active && !npc.boss && !IsSky(npc) && !IsBanNpc(npc))
-        {
-            float d = myPos.Distance(npc.Center);
-            if (d > Config.NpcRange * 16 || (plr.AnyWet && !npc.AnyWet))
-            {
-                if (d > maxD) // 选更远的
-                {
-                    tar = npc;
-                    maxD = d;
-                }
-            }
-        }
-
-        // 传送执行
-        if (tar != null && Tick - dp.LastTP > Config.TpCD * 60)
-        {
-            Vector2 tppos = BoxEdge(tar, myPos, Config.StopDist);
-            tppos = ClampToWorld(tppos, 64f);
-            tppos.Y -= 32f;
-            int w = dp.TSPlayer.TPlayer.width;
-            int h = dp.TSPlayer.TPlayer.height;
-            Vector2 topLeft = tppos - new Vector2(w / 2, h / 2);
-            if (!Collision.SolidCollision(topLeft, w, h))
-            {
-                dp.TSPlayer.Teleport(tppos.X, tppos.Y);
-                dp.LastTP = Tick;
-                return true;
-            }
-        }
-        return false;
-    }
-    #endregion
 
     #region Jump - 跳跃
     private static void Jump(Player plr,
@@ -604,7 +646,7 @@ internal static class DummyWork
     #endregion
 
     #region BoxEdge - 判断碰撞箱边缘
-    private static Vector2 BoxEdge(Entity e, Vector2 from, float range)
+    internal static Vector2 BoxEdge(Entity e, Vector2 from, float range)
     {
         Rectangle box = e.Hitbox;
         float cx = Math.Clamp(from.X, box.Left, box.Right);
@@ -831,6 +873,10 @@ internal static class DummyWork
 
     private static void HandleDead(DummyPlayer dp, Player plr)
     {
+        // 6b: смерть во время цели — сбрасываем цель («не могу продолжить»), LLM получит
+        // проактивное событие failed/dead (OnGoalFinished) и решит, что делать дальше.
+        if (GoalDriver.IsActive(dp))
+            GoalDriver.Finish(dp, "Погиб — цель сброшена.", "dead");
         if (!BossAlive()) { RespawnNow(dp, plr, false); return; }
         if (dp.RespawnWaitTicks <= 0) dp.RespawnWaitTicks = 900; // 15 с при боссе
         dp.RespawnWaitTicks -= Math.Max(1, Config.UpdateTime);
@@ -843,13 +889,73 @@ internal static class DummyWork
         plr.dead = false;
         plr.statLife = plr.statLifeMax;
         plr.respawnTimer = 0;
+
+        // Кровать (SpawnX/SpawnY) — int, если не поставлена = -1 → world spawn.
+        int sx = plr.SpawnX;
+        int sy = plr.SpawnY;
+        if (sx < 0 || sy < 0)
+        {
+            sx = Main.spawnTileX;
+            sy = Main.spawnTileY;
+        }
+
         dp.SendPacket(new PlayerHealth { StatLife = (short)plr.statLifeMax, StatLifeMax = (short)plr.statLifeMax });
-    dp.SendPacket(new PlayerHealth { StatLife = (short)plr.statLife, StatLifeMax = (short)plr.statLifeMax });
-    // spawn уже синхронизируется dp.Spawn ниже
-        dp.Spawn((short)plr.SpawnX, (short)plr.SpawnY);
-        Plugin.Log($"[combat] {dp.TSPlayer?.Name} respawned tile=({plr.SpawnX},{plr.SpawnY}) afterTimer={afterTimer}");
+        dp.SendPacket(new PlayerHealth { StatLife = (short)plr.statLife, StatLifeMax = (short)plr.statLifeMax });
+        dp.Spawn((short)sx, (short)sy);
+
+        // Grace 2 секунды после респавна, чтобы не умереть в тот же тик.
+        plr.immune = true;
+        plr.immuneTime = 120;
+
+        Plugin.Log($"[combat] {dp.TSPlayer?.Name} respawned tile=({sx},{sy}) afterTimer={afterTimer}");
+    }
+        public static Color GetColor(TrColor c) => new Color(r: c.R, g: c.G, b: c.B, a: c.A);
+        #endregion
+    #region TryDigBlockingTile - авто-копка при застревании (задача 3: через TileDigger с прогрессом и дропом)
+
+    private static bool TryDigBlockingTile(DummyPlayer dp, Player plr, Vector2 tarPos)
+    {
+        if (dp.HoldPosition) return false;
+        if (TileDigger.Active(dp)) return true;
+
+        int cx = (int)(plr.Center.X / 16f);
+        int cy = (int)(plr.Center.Y / 16f);
+        int dir = tarPos.X > plr.Center.X ? 1 : -1;
+
+        // Кандидаты в порядке приоритета:
+        // 1. блок на уровне ног впереди (основной случай холма/ступеньки)
+        // 2. блок на уровне корпуса впереди (стена)
+        // 3. блок над корпусом впереди
+        // 4. низкий потолок над головой
+        // Center игрока — примерно середина тела; ноги на cy+1, голова на cy-1.
+        (int x, int y)[] candidates =
+        {
+            (cx + dir, cy + 1),
+            (cx + dir, cy),
+            (cx + dir, cy - 1),
+            (cx + dir, cy - 2),
+            (cx, cy - 2),
+        };
+
+        foreach (var (tx, ty) in candidates)
+        {
+            if (!WorldGen.InWorld(tx, ty, 1)) continue;
+            var t = Main.tile[tx, ty];
+            if (t == null || !t.active()) continue;
+            if (t.liquid > 8 && t.liquidType() == 1) continue; // лава — не трогаем
+            if (TileID.Sets.ForAdvancedCollision.ClosedDoors[t.type]) continue;      // двери открываются сами
+            if (!Main.tileSolid[t.type] || Main.tileSolidTop[t.type]) continue; // платформы/верёвки не копаем
+
+            if (TileDigger.Start(dp, plr, tx, ty, out string err))
+            {
+                Plugin.Log($"[path] auto-dig start ({tx},{ty}) oldType={t.type} dir={dir}");
+                return true;
+            }
+            Plugin.Log($"[path] auto-dig denied ({tx},{ty}) oldType={t.type} err={err}");
+            return false;
+        }
+        return false;
     }
 
-    public static Color GetColor(TrColor c) => new Color(r: c.R, g: c.G, b: c.B, a: c.A);
     #endregion
 }

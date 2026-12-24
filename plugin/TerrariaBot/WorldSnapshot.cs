@@ -88,6 +88,7 @@ public class WorldSnapshot
     public string CurrentStage { get; set; } = "none";
     public string CurrentGoal { get; set; } = "";
     public float GoalProgress { get; set; }
+    public List<string> AvailableGoals { get; set; } = new();   // задача 5: 3–5 кандидатов для проактивного выбора
     public PendingQuestion? PendingQuestion { get; set; }
     public Dictionary<string, int> Trust { get; set; } = new();
 
@@ -249,10 +250,61 @@ public class WorldSnapshot
             s.RecentDiary = state.Diary.TakeLast(10).ToList();
         }
 
+        s.AvailableGoals = ComputeAvailableGoals(plr, s);
+
         if (recentChat != null)
             s.RecentChat = recentChat.TakeLast(10).ToList();
 
         return s;
+    }
+
+    /// <summary>3–5 доступных целей по окружению (ресурсы/враги/направления/стройка).</summary>
+    private static List<string> ComputeAvailableGoals(Player plr, WorldSnapshot s)
+    {
+        var list = new List<string>();
+        int cx = s.PosTileX, cy = s.PosTileY;
+        int wood = 0, stone = 0, copper = 0, iron = 0;
+        const int rx = 28, ry = 16;
+        int x0 = Math.Max(1, cx - rx), x1 = Math.Min(Main.maxTilesX - 2, cx + rx);
+        int y0 = Math.Max(1, cy - ry), y1 = Math.Min(Main.maxTilesY - 2, cy + ry);
+        for (int x = x0; x <= x1; x++)
+        {
+            for (int y = y0; y <= y1; y++)
+            {
+                var t = Main.tile[x, y];
+                if (t == null || !t.active()) continue;
+                int tp = t.type;
+                if (tp == TileID.Trees || TileID.Sets.IsATreeTrunk[tp]) wood++;
+                else if (tp == TileID.Stone) stone++;
+                else if (tp == TileID.Copper) copper++;
+                else if (tp == TileID.Iron) iron++;
+            }
+        }
+
+        bool hasBoss = s.NearbyEnemies.Any(e => e.IsBoss);
+        if (hasBoss) list.Add("FIGHT boss");
+        else if (s.NearbyEnemies.Count > 0) list.Add("FIGHT nearest");
+
+        int res = 0;
+        // Порядок ресурсов зависит от стадии (6b): на меди — сначала медь, на железе — железо.
+        string[] order = s.CurrentStage == "copper_age" ? new[] { "copper", "iron", "wood", "stone" }
+                       : s.CurrentStage == "iron_age" ? new[] { "iron", "copper", "wood", "stone" }
+                       : new[] { "wood", "copper", "iron", "stone" };
+        foreach (var name in order)
+        {
+            if (res >= 2) break;
+            int cnt = name switch { "wood" => wood, "copper" => copper, "iron" => iron, _ => stone };
+            if (cnt > 0) { list.Add("GATHER " + name); res++; }
+        }
+
+        bool hasTorch = s.Inventory.Any(i => i.Type == ItemID.Torch && i.Stack > 0);
+        if (hasTorch && list.Count < 4) list.Add("BUILD torch");
+
+        if (list.Count < 5) list.Add("EXPLORE east");
+        if (list.Count < 5) list.Add("EXPLORE west");
+        if (list.Count < 5) list.Add(s.Layer is "cavern" or "underground" ? "EXPLORE cave" : "EXPLORE cave");
+
+        return list.Take(5).ToList();
     }
 
     private static string SafeItemName(Item it)

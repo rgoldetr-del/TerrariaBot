@@ -1,4 +1,4 @@
-﻿extern alias TrAlias;
+extern alias TrAlias;
 
 using System.Runtime.Intrinsics.Arm;
 using System.Text;
@@ -83,7 +83,9 @@ internal class MyCmd
                 if (args.Parameters.Count >= 3 && int.TryParse(args.Parameters[1], out int ci) &&
                     ci >= 0 && ci < Fakes.Length && Fakes[ci] != null)
                 {
-                    Fakes[ci]!.ChatText(string.Join(" ", args.Parameters.Skip(2)));
+                    string text = string.Join(" ", args.Parameters.Skip(2));
+                    Fakes[ci]!.ChatText(text);
+                    BotBridge.SubmitSyntheticChat(Fakes[ci]!.TSPlayer, text);
                 }
                 else SendMess(plr, $"用法: /{cmd} chat [索引] [文本]");
                 break;
@@ -389,7 +391,7 @@ internal class MyCmd
     #endregion
 
     #region 创建单个假人
-    public static void CreateOne()
+    public static void CreateOne(TSPlayer? lookAt = null)
     {
         // 获取下一个未使用的假人配置（按顺序第一个未被使用的假人名称）
         var all = DummyInfo.LoadAll();
@@ -415,8 +417,15 @@ internal class MyCmd
             // 所有假人配置都已在线，动态生成一个临时假人
             newInfo = new FInfo();
             newInfo.SetRandom(all.Count + 1);
-            DummyInfo.Save(newInfo);
         }
+
+        // п.3 ТЗ: бот — копия игрока (внешность). Копируем look у игрока, вызвавшего /bot add.
+        if (lookAt?.TPlayer != null)
+        {
+            newInfo.CopyLookFrom(lookAt.TPlayer);
+            Plugin.Log($"[bot] appearance copied from '{lookAt.Name}' to '{newInfo.Name}'");
+        }
+        DummyInfo.Save(newInfo);
 
         AddDummy(newInfo);
     }
@@ -450,14 +459,15 @@ internal class MyCmd
         var dp = new DummyPlayer(syncPlayer, f.UUID, f.Password, f.Team)
         {
             HoldPosition = Config.AutoStartHold,
+            RoleLocked = f.RoleLocked,
+            RoleTier = f.RoleLocked ? f.RoleTier : -1,
         };
         dp.GameLoop("127.0.0.1", Netplay.ListenPort, TShock.Config.Settings.ServerPassword);
 
         dp.On<StartPlaying>(_ =>
         {
-            var defaultRole = RoleMgr.Load("默认");
-            if (defaultRole != null)
-                ApplyRole(dp, defaultRole.Items);
+            // п.2 ТЗ: только стартовый набор (медный меч, кирка, топор), без ролевых 18 предметов.
+            StartingKit.Apply(dp);
             RepelFake(dp);
         });
 
@@ -766,8 +776,11 @@ internal class MyCmd
             });
         }
 
-        SetNoPick(dp); // 设置负重石
+        // п.12 ТЗ: никакого负重石 — подбор предметов решается через ITEM pickup, а не блокировкой.
         dp.WeaponSlot = PickBestWeaponSlot(items);
+        // 6c: отложенная проверка применения роли (см. [bt] equip-verify в DummyWork.DoWork).
+        dp.VerifyEquipTicks = 30;
+        dp.VerifyEquipRole = "role";
     }
 
     /// <summary>

@@ -44,6 +44,7 @@ TSHOCK_DB = os.path.join(WD, "tshock", "tshock.sqlite")
 WORLD = r"worlds\TerrariaBotTest.wld"
 REST_PORT = 7878
 TOKEN = "smoke-" + secrets.token_hex(8)
+TOKEN_LOW = "smokelow-" + secrets.token_hex(8)
 LOG_PATH = os.path.join(tempfile.gettempdir(), "bot-smoke-server.log")
 
 if len(sys.argv) > 1:
@@ -74,17 +75,29 @@ def enable_rest():
     s = data["Settings"]
     s["RestApiEnabled"] = True
     s["RestApiPort"] = REST_PORT
-    s["ApplicationRestTokens"] = {TOKEN: {"Username": "smoke", "UserGroupName": "owner"}}
+    s["ApplicationRestTokens"] = {
+        TOKEN: {"Username": "smoke", "UserGroupName": "owner"},
+        TOKEN_LOW: {"Username": "smokelow", "UserGroupName": "default"},
+    }
     with open(TSHOCK_CFG, "w", encoding="utf-8", newline="\n") as f:
         json.dump(data, f, indent=4, ensure_ascii=False)
 
     con = sqlite3.connect(TSHOCK_DB)
-    row = con.execute("select Commands from GroupList where GroupName='owner'").fetchone()
-    parts = [p for p in (row[0] if row and row[0] else "").split(",") if p]
-    for perm in ("tshock.rest.command", "tshock.rest.maintenance", "fake.use"):
-        if perm not in parts:
-            parts.append(perm)
-    con.execute("update GroupList set Commands=? where GroupName='owner'", (",".join(parts),))
+    for group, perms in (
+        ("owner", ("tshock.rest.command", "tshock.rest.maintenance", "fake.use", "fake.admin", "tshock.npc.butcher")),
+        # низкопривилегированный токен: REST и fake.use есть, fake.admin (нужного для /bot add) нет
+        ("default", ("tshock.rest.command", "tshock.rest.maintenance", "fake.use")),
+    ):
+        row = con.execute("select Commands from GroupList where GroupName=?", (group,)).fetchone()
+        if row is None:
+            con.execute("insert into GroupList (GroupName, Commands) values (?, ?)", (group, ""))
+            # на случай другой схемы колонок просто добавим группу не критично: тест ниже пропустится
+            row = ("",)
+        parts = [p for p in (row[0] if row[0] else "").split(",") if p]
+        for perm in perms:
+            if perm not in parts:
+                parts.append(perm)
+        con.execute("update GroupList set Commands=? where GroupName=?", (",".join(parts), group))
     con.commit()
     con.close()
 
@@ -120,9 +133,9 @@ class Server:
             time.sleep(0.25)
         return None
 
-    def rawcmd(self, cmd):
+    def rawcmd(self, cmd, token=None):
         url = f"http://127.0.0.1:{REST_PORT}/v3/server/rawcmd?" + urllib.parse.urlencode(
-            {"token": TOKEN, "cmd": cmd}
+            {"token": token or TOKEN, "cmd": cmd}
         )
         req = urllib.request.Request(url, data=b"", method="POST")
         try:
@@ -179,14 +192,31 @@ def main():
     try:
         enable_rest()
         srv.start()
-        m = srv.wait_log(r"\[Bot 00001\] StartPlaying", 120)
-        record("server_start_bot1_joined", bool(m), "AutoStart Bot 00001" if m else "timeout waiting StartPlaying")
+        # п.1 ТЗ: AutoStart по умолчанию выключен — бот заходит только по /bot add (админ).
+        ok_rest, body = srv.wait_rest(90)
+        record("rest_api_ready", ok_rest, "" if ok_rest else f"rawcmd failed: {body[:200]}")
+        # REST поднимается раньше загрузки мира; ждём первый игровой тик, иначе /bot add
+        # пытается подключиться к ещё не открытому порту 7777 (SocketException connection refused).
+        wready = srv.wait_log(r"\[TerrariaBot\] tick=1 world=", 90, start=0)
+        record("world_loaded", bool(wready), "first tick logged" if wready else "no tick=1 log within 90s")
+        time.sleep(1)
+        no_auto = "[Bot 00001] StartPlaying" not in srv.log() and "[Bot 00001] starting kit" not in srv.log()
+        record("no_autostart_by_default", no_auto, "no bot before /bot add" if no_auto else "bot auto-started!")
+
+        base = len(srv.log())
+        code, body = srv.rawcmd("/bot add")
+        m = srv.wait_log(r"\[Bot 00001\] StartPlaying", 60, start=base)
+        kit = srv.wait_log(r"\[kit\] Bot 00001 starting kit applied", 20, start=base) if m else None
+        record("bot_add_creates_bot1", code == 200 and bool(m), f"HTTP {code}" + (", Bot 00001 joined" if m else f", timeout; body={body[:200]!r}"))
+        record("starting_kit_bot1", bool(kit), "copper shortsword/pickaxe/axe slots=0..2" if kit else "no [kit] log")
         if not m:
             print(srv.log()[-3000:])
             return
+        time.sleep(2)
 
-        ok_rest, body = srv.wait_rest(30)
-        record("rest_api_ready", ok_rest, "" if ok_rest else f"rawcmd failed: {body[:200]}")
+        # clear enemies before chat tests (stable world)
+        srv.rawcmd("/butcher")
+        time.sleep(2)
 
         # 1. f status
         base = len(srv.log())
@@ -194,11 +224,33 @@ def main():
         m = srv.wait_log(r"\[TerrariaBot\] status slot=0 ", 10, start=base)
         record("f_status", code == 200 and bool(m), f"HTTP {code}" + (f", {m.group(0).strip()}" if m else ""))
 
-        # 2. f add
+        # 2. /bot add (админ) — второй бот для синтетического чата через /f chat 1
         base = len(srv.log())
-        code, body = srv.rawcmd("/f add")
-        m = srv.wait_log(r"\[Bot 00002\] StartPlaying", 40, start=base)
-        record("f_add_bot2", code == 200 and bool(m), f"HTTP {code}" + (", Bot 00002 joined" if m else ", Bot 00002 not joined"))
+        code, body = srv.rawcmd("/bot add")
+        m2 = srv.wait_log(r"\[Bot 00002\] StartPlaying", 40, start=base)
+        kit2 = srv.wait_log(r"\[kit\] Bot 00002 starting kit applied", 20, start=base) if m2 else None
+        record("bot_add_creates_bot2", code == 200 and bool(m2) and bool(kit2),
+               f"HTTP {code}" + (", Bot 00002 joined with kit" if m2 and kit2 else f", bot2={bool(m2)} kit={bool(kit2)}"))
+        time.sleep(2)
+
+        # 3. /bot add без fake.admin (группа default) — отклоняется, новых ботов нет
+        base = len(srv.log())
+        low_code, low_body = srv.rawcmd("/bot add", token=TOKEN_LOW)
+        time.sleep(2.5)
+        denied = "[Bot 00003] StartPlaying" not in srv.log()[base:] and "[bot] add requested" not in srv.log()[base:]
+        record("bot_add_denied_without_admin", denied,
+               f"HTTP {low_code}; no Bot 00003 created" if denied else f"HTTP {low_code}; body={low_body[:160]!r} tail={srv.log()[base:][-200:]!r}")
+
+        # 4. /bot remove 1 (админ) и повторный /bot add возвращает Bot 00002
+        base = len(srv.log())
+        rc, rb = srv.rawcmd("/bot remove 1")
+        rm = srv.wait_log(r"\[bot\] remove slot=1 name='Bot 00002'", 10, start=base)
+        record("bot_remove_slot1", rc == 200 and bool(rm), f"HTTP {rc}" + (", removed" if rm else f", body={rb[:120]!r}"))
+        time.sleep(1.5)
+        base = len(srv.log())
+        rc, rb = srv.rawcmd("/bot add")
+        re2 = srv.wait_log(r"\[Bot 00002\] StartPlaying", 40, start=base)
+        record("bot_add_after_remove", rc == 200 and bool(re2), f"HTTP {rc}" + (", Bot 00002 joined" if re2 else ", timeout"))
         time.sleep(2)
 
         def chat_case(name, text, fn, reply_pattern):
@@ -225,7 +277,150 @@ def main():
         chat_case("chat_status", "бот где ты?", "STATUS", r"\[TerrariaBot\] -> \[Bot 00001\] chat: Я на \(\d+, \d+\), HP \d+/\d+\.")
         chat_case("chat_say", "бот скажи привет", "SAY", r"\[TerrariaBot\] -> \[Bot 00001\] chat: привет")
         chat_case("chat_stop", "бот стой", "STOP", r"\[TerrariaBot\] -> \[Bot 00001\] chat: Стою\.")
-        chat_case("chat_follow", "бот иди за мной", "FOLLOW", r"\[TerrariaBot\] -> \[Bot 00001\] chat: Иду за ")
+        # Задача 1: FOLLOW удалён. «иди за мной» и отрицание → NONE, в логе не должно быть -> FOLLOW.
+        for nm, phrase in (("chat_follow_removed", "бот иди за мной"),
+                           ("chat_negated_follow_none", "бот не иди за мной")):
+            base = len(srv.log())
+            code, body = srv.rawcmd("/f chat 1 " + phrase)
+            act = srv.wait_log(r"\[TerrariaBot\] action \[(llm|fallback)\] .* -> NONE\b", 25, start=base)
+            segment = srv.log()[base:]
+            no_follow = "-> FOLLOW" not in segment
+            detail = f"HTTP {code}; action=NONE={'yes' if act else 'no'}; follow={'absent' if no_follow else 'PRESENT'}"
+            if not act:
+                detail += f"; last={segment[-260:]!r}"
+            record(nm, code == 200 and bool(act) and no_follow, detail)
+            time.sleep(1.5)
+
+        # ---- детерминированные проверки новых handlers в обход LLM (/bt act) ----
+        def act_case(name, fn, arg, result_pattern, reply_pattern=None, extra_pattern=None, timeout=20):
+            base = len(srv.log())
+            cmd = f"/bt act {fn} {arg}".strip()
+            code, body = srv.rawcmd(cmd)
+            res_re = result_pattern.lstrip("^")
+            line = srv.wait_log(r"\[bt\] act fn=" + re.escape(fn) + r" arg=.* result=" + res_re, timeout, start=base)
+            reply = srv.wait_log(reply_pattern, timeout, start=base) if reply_pattern else True
+            extra = srv.wait_log(extra_pattern, timeout, start=base) if extra_pattern else True
+            segment = srv.log()[base:]
+            ok = code == 200 and bool(line) and bool(reply) and bool(extra)
+            detail = f"HTTP {code}; result={'yes' if line else 'no'}; reply={'yes' if reply else 'no'}"
+            if not ok:
+                detail += f"; tail={segment[-400:]!r}"
+            record(name, ok, detail)
+            time.sleep(0.8)
+            return segment
+
+        act_case("act_stop", "STOP", "", r"^ok\b", r"\[TerrariaBot\] -> \[Bot 00001\] chat: Стою\.")
+        act_case("act_check_inventory", "CHECK", "inventory", r"^check-inv\b",
+                 r"\[TerrariaBot\] -> \[Bot 00001\] chat: В сумке: Медный короткий меч x1, Медная кирка x1, Медный топор x1\.")
+        act_case("act_remember_home", "REMEMBER", "home", r"^remember-ok\b",
+                 r"\[TerrariaBot\] -> \[Bot 00001\] chat: Запомнил: home \(\d+, \d+\)\.")
+        # зелье в стартовый набор не входит: при полном HP — "Я здоров", при уроне — "Нет лечебных зелий"
+        act_case("act_rest_heal_full", "REST", "heal", r"^(rest-heal-full|rest-heal-no-potion)\b",
+                 r"\[TerrariaBot\] -> \[Bot 00001\] chat: (Я здоров\.|Нет лечебных зелий в сумке\.)")
+        # чистим врагов непосредственно перед FIGHT, чтобы детерминированно проверить no-target
+        srv.rawcmd("/butcher")
+        time.sleep(1.2)
+        # FIGHT nearest: результат — либо цель взята в бой (target ...), либо сразу finished (no-target/killed).
+        base = len(srv.log())
+        code, body = srv.rawcmd("/bt act FIGHT nearest")
+        fres = srv.wait_log(r"\[bt\] act fn=FIGHT arg='nearest' result=goal-fight", 10, start=base)
+        freply = srv.wait_log(r"\[TerrariaBot\] -> \[Bot 00001\] chat: (Атакую\.|Иду на босса\.|Не вижу подходящей цели\.)", 10, start=base)
+        fgoal = srv.wait_log(r"\[goal\] (fight 'nearest': target |Bot 00001 fight 'nearest' finished:)", 20, start=base)
+        record("act_fight_nearest", code == 200 and bool(fres) and bool(freply) and bool(fgoal),
+               f"HTTP {code}; result={'yes' if fres else 'no'}; reply={'yes' if freply else 'no'}; goal={'yes' if fgoal else 'no'}"
+               + (f" ({fgoal.group(0).strip()[:120]})" if fgoal else ""))
+        srv.rawcmd("/bt act STOP")
+        time.sleep(0.8)
+        act_case("act_chest_list", "CHEST", "list", r"^(ok-list:\d+|no-chests)\b",
+                 r"\[TerrariaBot\] -> \[Bot 00001\] chat: (Вижу: |Сундуков рядом не вижу\.)")
+        act_case("act_craft_torch_missing", "CRAFT", "Факел", r"^missing-items\b",
+                 r"\[TerrariaBot\] -> \[Bot 00001\] chat: Не хватает: .*")
+        act_case("act_item_drop_axe", "ITEM", "drop Медный топор", r"^ok\b|^not-found\b")
+        act_case("act_item_pickup_axe", "ITEM", "pickup Медный топор", r"^ok\b")
+        act_case("act_check_inventory_after_pickup", "CHECK", "inventory", r"^check-inv\b",
+                 r"\[TerrariaBot\] -> \[Bot 00001\] chat: В сумке: .*Медный топор")
+        # EXPLORE: ставит цель, строит A*-путь к waypoint; затем STOP снимает цель.
+        act_case("act_explore_east_start", "EXPLORE", "east", r"^goal-explore\b",
+                 r"\[TerrariaBot\] -> \[Bot 00001\] chat: Иду исследовать: east\.")
+        explore = srv.wait_log(r"\[goal\] explore 'east':", 20)
+        record("act_explore_east_path", bool(explore), explore.group(0).strip() if explore else "no [goal] explore log")
+        act_case("act_explore_stop", "STOP", "", r"^ok\b", r"\[TerrariaBot\] -> \[Bot 00001\] chat: Стою\.")
+        # GATHER wood: ищем дерево, идём/копаем; ждём реального события mined/finished.
+        # чистим врагов перед GATHER, чтобы зомби не отвлекали бота от копки (флак smoke).
+        srv.rawcmd("/butcher")
+        time.sleep(1.2)
+        base = len(srv.log())
+        code, body = srv.rawcmd("/bt act GATHER wood")
+        gstart = srv.wait_log(r"\[bt\] act fn=GATHER arg='wood' result=goal-gather", 15, start=base)
+        greet = srv.wait_log(r"\[TerrariaBot\] -> \[Bot 00001\] chat: Добываю: wood\.", 15, start=base)
+        record("act_gather_wood_start", code == 200 and bool(gstart) and bool(greet),
+               f"HTTP {code}; result={'yes' if gstart else 'no'}; reply={'yes' if greet else 'no'}")
+        gather = srv.wait_log(
+            r"\[goal\] gather 'wood': mined tile=|\[goal\] Bot 00001 gather 'wood' finished:",
+            75, start=base)
+        record("act_gather_wood_progress", bool(gather), gather.group(0).strip()[:180] if gather else "no mined/finished log within 60s")
+        srv.rawcmd("/bt act STOP")
+        time.sleep(0.8)
+
+        # CHECK ground/nearby — просто smoke, что handlers отвечают
+        act_case("act_check_ground", "CHECK", "ground", r"^check-ground\b",
+                 r"\[TerrariaBot\] -> \[Bot 00001\] chat: (На земле: |На земле пусто\.)")
+        act_case("act_check_nearby", "CHECK", "nearby", r"^check-nearby\b",
+                 r"\[TerrariaBot\] -> \[Bot 00001\] chat: (Враги: |Никого рядом\.)")
+
+        # ---- задача 5/6: план (blocks+wait+goal), on_fail, RAG-вики, проактив ----
+        import base64 as _b64
+        def _plan_cmd(js):
+            return "/bt plan " + _b64.urlsafe_b64encode(js.encode("utf-8")).decode("ascii").rstrip("=")
+
+        base = len(srv.log())
+        plan_json = '{"blocks":[{"type":"say","value":"free:план ок"},{"type":"wait","value":"0.3"},{"type":"do","value":"STATUS"}],"goal":{"fn":"NONE","arg":""},"on_fail":""}'
+        code, body = srv.rawcmd(_plan_cmd(plan_json))
+        p_done = srv.wait_log(r"\[plan\] done: blocks only", 15, start=base)
+        p_say = srv.wait_log(r"\[TerrariaBot\] -> \[Bot 00001\] chat: план ок", 15, start=base)
+        seg = srv.log()[base:]
+        p_steps = ("[plan] step 1/3 say" in seg) and ("[plan] wait done" in seg) and ("[plan] step 3/3 do" in seg)
+        record("plan_blocks_say_wait_do", code == 200 and bool(p_done) and bool(p_say) and p_steps,
+               f"HTTP {code}; done={'yes' if p_done else 'no'}; say={'yes' if p_say else 'no'}; steps={'yes' if p_steps else 'no'}")
+
+        base = len(srv.log())
+        fail_json = '{"blocks":[{"type":"do","value":"ITEM drop Diamond"}],"goal":{"fn":"NONE","arg":""},"on_fail":"free:Не вышло"}'
+        code, body = srv.rawcmd(_plan_cmd(fail_json))
+        p_abort = srv.wait_log(r"\[plan\] abort: block 1/1 do", 15, start=base)
+        p_fail_say = srv.wait_log(r"\[TerrariaBot\] -> \[Bot 00001\] chat: Не вышло", 15, start=base)
+        p_onfail = srv.wait_log(r"\[plan\] on_fail 'free:Не вышло'", 15, start=base)
+        record("plan_on_fail", code == 200 and bool(p_abort) and bool(p_fail_say) and bool(p_onfail),
+               f"HTTP {code}; abort={'yes' if p_abort else 'no'}; on_fail={'yes' if p_onfail else 'no'}; say={'yes' if p_fail_say else 'no'}")
+
+        base = len(srv.log())
+        goal_json = '{"blocks":[],"goal":{"fn":"JUMP","arg":""},"on_fail":""}'
+        code, body = srv.rawcmd(_plan_cmd(goal_json))
+        p_goal = srv.wait_log(r"\[plan\] goal JUMP -> ok", 15, start=base)
+        record("plan_goal_jump", code == 200 and bool(p_goal), f"HTTP {code}; goal={'yes' if p_goal else 'no'}")
+
+        base = len(srv.log())
+        bad_json = '{"blocks":[{"type":"do","value":"GATHER wood"}],"goal":{"fn":"NONE","arg":""},"on_fail":""}'
+        code, body = srv.rawcmd(_plan_cmd(bad_json))
+        p_inv = srv.wait_log(r"\[bt\] plan invalid: block\[0\]:do-not-instant:GATHER", 10, start=base)
+        record("plan_invalid_do_rejected", code == 200 and bool(p_inv), f"HTTP {code}; invalid={'yes' if p_inv else 'no'}")
+
+        base = len(srv.log())
+        code, body = srv.rawcmd("/bt wiki король слизней")
+        w_hit = srv.wait_log(r"\[bt\] wiki query='король слизней' chunks=\d+ chars=[1-9]\d* top='", 20, start=base)
+        w_log = srv.log()[base:]
+        w_pos = w_log.find("[bt] wiki query=")
+        w_top = bool(w_hit) and w_pos >= 0 and ("Король слизней" in w_log[w_pos:w_pos + 400])
+        record("wiki_rag_query_ru", code == 200 and bool(w_hit) and w_top,
+               (w_hit.group(0).strip()[:160] if w_hit else "no [bt] wiki log"))
+
+        base = len(srv.log())
+        code, body = srv.rawcmd("/bt proactive")
+        pr = srv.wait_log(r"\[plan\] proactive trigger:", 10, start=base)
+        pr_ans = srv.wait_log(r"\[plan\] (queued|start) source=llm|action \[(llm|fallback|plan|llm-invalid|llm-bad)\] 'Бот простаивает", 45, start=base)
+        record("proactive_llm_choice", code == 200 and bool(pr) and bool(pr_ans),
+               f"HTTP {code}; trigger={'yes' if pr else 'no'}; answer={'yes' if pr_ans else 'no'}")
+        srv.rawcmd("/bt act STOP")
+        time.sleep(0.8)
 
         all_ok = all(x["status"] == "PASS" for x in steps)
         summary["passed"] = all_ok
@@ -248,7 +443,8 @@ def main():
     summary["log_excerpt"] = [
         line for line in srv.log().splitlines()
         if any(k in line for k in ("[TerrariaBot] action", "[TerrariaBot] chat [", "chat rejected",
-                                   "StartPlaying", "status slot=", "-> [Bot 00001] chat:"))
+                                   "StartPlaying", "status slot=", "-> [Bot 00001] chat:",
+                                   "[goal]", "[kit]", "[bt] act", "[craft]", "[chest]", "[path]", "[plan]", "[wiki]", "[stage]", "[bt] plan"))
     ][-80:]
     with open(SUMMARY_PATH, "w", encoding="utf-8") as f:
         json.dump(summary, f, ensure_ascii=False, indent=2)

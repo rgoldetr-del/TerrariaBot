@@ -36,6 +36,7 @@ using Vector2 = Microsoft.Xna.Framework.Vector2;
 using WorldData = TrAlias.TrProtocol.NetPackets.WorldData;
 using TrVector2 = TrAlias.Microsoft.Xna.Framework.Vector2;
 using BitsByte = TrAlias.Terraria.BitsByte;
+using Point = Microsoft.Xna.Framework.Point;
 
 namespace FakePlayer;
 
@@ -96,13 +97,64 @@ internal class DummyPlayer
     public int DamageTakenTotal { get; private set; }
     public int HitsDealt { get; private set; }
     public int HitsTaken { get; private set; }
+    /// <summary>6c: тик последнего RegisterHurt — защита от двойного счёта с PlayerHurtV2.</summary>
+    public long LastHurtTick { get; set; } = -10;
     public int DeathCount { get; private set; }
     public int DodgeCount { get; set; }
     
 
     // жидание респауна при активном боссе (в тиках).
     public int RespawnWaitTicks { get; set; }
-    internal void RegisterHurt(int dmg) { DamageTakenTotal += dmg; HitsTaken++; }
+
+    // === Pathfinding (шаг 5) ===
+    public List<Point>? CurrentPath { get; set; }
+    public int PathIndex { get; set; }
+    public long PathStartedTick { get; set; }
+    public Point PathTargetPoint { get; set; } = new Point(-1, -1);
+
+    // === Автономные цели (GATHER / FIGHT / EXPLORE): GoalDriver ===
+    public string? GoalKind { get; set; }
+    public string? GoalArg { get; set; }
+    public int GoalOriginX { get; set; }
+    public int GoalOriginY { get; set; }
+    public int GoalCount { get; set; }
+    public bool GoalHadTarget { get; set; }
+    public int GoalTargetX { get; set; } = -1;
+    public int GoalTargetY { get; set; } = -1;
+    public long GoalNextSearchTick { get; set; }
+    public long GoalLastPlanTick { get; set; }
+    public int GoalDirX { get; set; }
+    public int GoalDirY { get; set; }
+    public int GoalBudget { get; set; }
+    // Анти-застревание автономной цели (задача 2): сколько раз подряд бот был blocked на пути.
+    public int GoalStuckCount { get; set; }
+    public int GoalStuckEvents { get; set; }
+    public string LastMoveMode { get; set; } = "";
+
+    // === Копка инструментом (задача 3): TileDigger ===
+    public int DigX { get; set; } = -1;
+    public int DigY { get; set; } = -1;
+    public float DigRemaining { get; set; }
+    public int DigTotal { get; set; }
+    public int DigPower { get; set; }
+    public int DigToolSlot { get; set; } = -1;
+    public bool DigWood { get; set; }
+    public long DigLastTick { get; set; }
+    public int DigLastDoneX { get; set; } = -1;
+    public int DigLastDoneY { get; set; } = -1;
+    public long DigLastDoneTick { get; set; } = -1000;
+
+    // === Стройка (задача 4): Builder (цель GoalKind="build") ===
+    public string? BuildKind { get; set; }
+    public int BuildStage { get; set; }
+    public int BuildTries { get; set; }
+    public int BuildCount { get; set; }
+    public int BuildGroundY { get; set; }
+    public int BuildDir { get; set; } = 1;
+    public int BuildTargetX { get; set; } = -1;
+    public int BuildTargetY { get; set; } = -1;
+
+    internal void RegisterHurt(int dmg) { DamageTakenTotal += dmg; HitsTaken++; LastHurtTick = Plugin.Tick; }
     internal void RegisterDeath() { DeathCount++; }
 
     private readonly string UUID;     // 假人设备ID
@@ -277,24 +329,20 @@ internal class DummyPlayer
         {
             Plugin.Log($"<- [{PlayerInfo.Name}] StartPlaying");
             SendPacket(new RequestWorldInfo());
-            DummyWork.SetNoPick(this);
+            // Подбор предметов не блокируем (п.12 ТЗ): EncumberingStone больше не выдаём.
         });
 
-        // 忽略拾取相关的入站包
-        this.On<ItemOwner>(p =>
-        {
-            SendPacket(new SyncItemDespawn()
-            {
-                ItemSlot = p.ItemSlot
-            });
-        });
+        // ItemOwner (сервер назначил владельца предмета) НЕ трогаем: раньше здесь отправлялся
+        // SyncItemDespawn, из-за чего любой выпавший рядом предмет (в т.ч. после ITEM drop) тут же
+        // исчезал с земли, и подобрать его через ITEM было невозможно (п.12 ТЗ).
 
         // Боевая телеметрия: полученный урон и смерть.
         this.On<PlayerHurtV2>(h =>
         {
             if (h.OtherPlayerSlot != this.PlayerSlot) return;
-            DamageTakenTotal += h.Damage;
-            HitsTaken++;
+            // 6c: тот же удар уже учтён через RegisterHurt (SimulateIncomingDamage) — не считаем дважды.
+            bool already = Plugin.Tick - LastHurtTick <= 3;
+            if (!already) { DamageTakenTotal += h.Damage; HitsTaken++; }
             Plugin.Log($"[combat] {PlayerInfo.Name} hurt dmg={h.Damage} totalTaken={DamageTakenTotal} hp={TSPlayer?.TPlayer?.statLife}/{TSPlayer?.TPlayer?.statLifeMax}");
         });
         this.On<PlayerDeathV2>(d =>

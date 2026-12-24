@@ -36,6 +36,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         ServerApi.Hooks.ProjectileAIUpdate.Register(this, AutoAttack.UpdateProj);
         Commands.ChatCommands.Add(new Command(MyCmd.prem, MyCmd.MainCmd, MyCmd.cmd, "f"));
         Commands.ChatCommands.Add(new Command(MyCmd.prem, BtCmd.MainCmd, BtCmd.cmd));
+        Commands.ChatCommands.Add(new Command(BotCmd.Perm, BotCmd.MainCmd, BotCmd.cmd));
         BotBridge.Init();
     }
 
@@ -50,7 +51,8 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             ServerApi.Hooks.NpcSpawn.Deregister(this, OnNpcSpawn);
             ServerApi.Hooks.NpcKilled.Deregister(this, OnNpcKilled);
             ServerApi.Hooks.ProjectileAIUpdate.Deregister(this, AutoAttack.UpdateProj);
-            Commands.ChatCommands.RemoveAll(static x => x.CommandDelegate == MyCmd.MainCmd || x.CommandDelegate == BtCmd.MainCmd);
+            Commands.ChatCommands.RemoveAll(static x =>
+                x.CommandDelegate == MyCmd.MainCmd || x.CommandDelegate == BtCmd.MainCmd || x.CommandDelegate == BotCmd.MainCmd);
             BotBridge.Shutdown();
 
             // 1. 断开所有假人连接并清空数组
@@ -93,11 +95,12 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             AutoAttack.Reload();   // 清空缓存，重新加载绑定（不重复创建文件）
             RoleMgr.SetDefaultRoles();
             RoleMgr.SaveAll();
+            // 6c: Config.Read() ДО DummyInfo.SetDefault() (шаблоны зависят от конфига).
+            Config = Configuration.Read();
+            Config.Write();
             DummyInfo.Init();
             DummyInfo.SetDefault();
             DummyInfo.SaveAll();
-            Config = Configuration.Read();
-            Config.Write();
         }
         catch (Exception ex)
         {
@@ -175,7 +178,6 @@ public class Plugin(Main game) : TerrariaPlugin(game)
                 if (f.Follow?.Index == args.Who)
                 {
                     f.Follow = null;
-                    f.TSPlayer.TeleportToWorldSpawn();
                 }
             }
         }
@@ -208,7 +210,9 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             }
 
             // 2. 筛选进度条件满足的模板，并按 Tier 降序排序
-            var matched = allRoles.Where(x => Utils.CheckConds(x.role.Limit)).
+            // 6c: CheckConds с игроком (бот) — проверки прогресса/биома от имени бота.
+            var botWho = Fakes.FirstOrDefault(f => f != null && f.Active && f.TSPlayer?.TPlayer != null)?.TSPlayer?.TPlayer;
+            var matched = allRoles.Where(x => Utils.CheckConds(x.role.Limit, botWho)).
                           OrderByDescending(x => x.role.Tier).ToList();
 
             if (matched.Count == 0) return;
@@ -288,6 +292,23 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             // 躲避冷却
             if (dp.DodgeCD > 0) dp.DodgeCD--;
 
+            // 6b: стадия развития (wood_age → copper_age → iron_age → hardmode).
+            if (Tick % 30 == 0)
+            {
+                try
+                {
+                    var pl = dp.TSPlayer.TPlayer;
+                    var st = BotMemory.Get(dp.TSPlayer.Name);
+                    if (StageManager.UpdateState(st, pl))
+                    {
+                        BotMemory.AddDiary(dp.TSPlayer.Name, "stage", $"{st.CurrentStage} ({StageManager.StageTitle(st.CurrentStage)})");
+                        BotMemory.Save(dp.TSPlayer.Name);
+                        BotBridge.OnStageChanged(st.CurrentStage);
+                    }
+                }
+                catch (Exception ex) { Plugin.LogError("[stage] update failed", ex); }
+            }
+
             // 防抖：控制更新频率
             if (Tick - dp.LastAction < Config.UpdateTime) continue;
 
@@ -317,6 +338,8 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
     public static void AddActiveNPC(NPC npc)
     {
+        // 6c: чистка протухших записей (мертвые/неактивные NPC).
+        ActiveNPCs.RemoveAll(n => n == null || !n.active || n.life <= 0);
         // 避免重复添加
         if (ActiveNPCs.Contains(npc)) return;
         ActiveNPCs.Add(npc);
@@ -337,8 +360,8 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
             // 弹幕不存在、不活跃、或所有者不匹配 -> 清理
             if (proj == null || !proj.active || proj.owner != rec.Owner) return true;
-            // 假人已断开也不保留
-            if (rec.fake == null || !rec.fake.Active) return true;
+            // 弹幕不存在、不活跃, или слот переиспользован (generation) -> 清理
+            if (proj == null || !proj.active || rec.Generation != Projectile.slotGenerations[rec.Idx]) return true;
 
             return false;
         });

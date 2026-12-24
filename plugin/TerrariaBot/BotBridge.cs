@@ -1,3 +1,4 @@
+extern alias TrAlias;
 using System.Collections.Concurrent;
 using System.Net.Http;
 using System.Text;
@@ -7,6 +8,7 @@ using Newtonsoft.Json.Linq;
 using Terraria;
 using TShockAPI;
 using TShockAPI.Hooks;
+using PlayerHealth = TrAlias.TrProtocol.NetPackets.PlayerHealth;
 using static FakePlayer.Plugin;
 
 namespace FakePlayer;
@@ -20,8 +22,8 @@ namespace FakePlayer;
 /// </summary>
 internal static class BotBridge
 {
-    private sealed record BotRequest(TSPlayer Speaker, string Text);
-    private sealed record BotAction(TSPlayer Speaker, string Fn, string Arg, string Text, string Source);
+    private sealed record BotRequest(TSPlayer? Speaker, string Text, bool Proactive = false);
+    internal sealed record BotAction(TSPlayer? Speaker, string Fn, string Arg, string Text, string Source, BotPlan? Plan = null);
 
     private static BlockingCollection<BotRequest>? _requests;
     private static readonly ConcurrentQueue<BotAction> Actions = new();
@@ -38,6 +40,18 @@ internal static class BotBridge
     // decision log
     private static readonly object LogGate = new();
     private static string? _decisionLogPath;
+
+    // Задача 5: проактивные цели (LLM сама выбирает следующую цель после завершения/простоя).
+    private static readonly ConcurrentQueue<(string Kind, string Arg, string Result)> GoalEvents = new();
+    private const int ProactiveCooldownTicks = 45 * 60;   // 45 с между проактивными вызовами
+    private const int IdleTriggerTicks = 90 * 60;         // простой 90 с — триггер idle
+    private const int StartupGraceTicks = 30 * 60;        // не спамим сразу после старта
+    private static long _proactiveInitTick;
+    private static long _nextProactiveTick;
+    private static long _lastGoalEventTick;
+    private static long _proactiveSentTick;
+    private static int _proactiveInFlight;
+    private static volatile string? _stageEvent;
 
     #region Запуск / остановка
 
@@ -69,6 +83,8 @@ internal static class BotBridge
         _cts?.Dispose();
         _cts = null;
         while (Actions.TryDequeue(out _)) { }
+        PlanExecutor.Reset();
+        while (GoalEvents.TryDequeue(out _)) { }
         BotMemory.SaveAll();
     }
 
@@ -94,13 +110,33 @@ internal static class BotBridge
             var speaker = e.Player;
             if (speaker == null || !speaker.Active || speaker.TPlayer == null) return;
 
+            // Реплики ботов (в т.ч. SAY) не должны запускать LLM-цикл.
+            if (IsFake(speaker)) return;
+
             var raw = e.RawText?.Trim() ?? "";
             if (raw.Length == 0) return;
+            ProcessChatMessage(speaker, raw);
+        }
+        catch (Exception ex) { Plugin.LogError("OnPlayerChat failed", ex); }
+    }
 
+    /// <summary>Синтетическое сообщение от имени (фейк-)игрока: только для /f chat (smoke/отладка).</summary>
+    internal static void SubmitSyntheticChat(TSPlayer? speaker, string raw)
+    {
+        if (speaker == null || speaker.TPlayer == null) return;
+        raw = (raw ?? "").Trim();
+        if (raw.Length == 0) return;
+        try { ProcessChatMessage(speaker, raw); }
+        catch (Exception ex) { Plugin.LogError("SubmitSyntheticChat failed", ex); }
+    }
+
+    private static void ProcessChatMessage(TSPlayer speaker, string raw)
+    {
+        try
+        {
             AppendHistory(speaker.Name, raw);
 
             if (!Config.LlmEnabled) return;
-            if (IsFake(speaker)) return;
 
             var bot = FindBot();
             if (bot == null) return;
@@ -150,7 +186,7 @@ internal static class BotBridge
                 Plugin.Log($"chat [{speaker.Name}] -> '{request}'");
             }
         }
-        catch (Exception ex) { Plugin.LogError("OnPlayerChat failed", ex); }
+        catch (Exception ex) { Plugin.LogError("ProcessChatMessage failed", ex); }
     }
 
     private static bool CheckWhitelist(TSPlayer speaker)
@@ -209,10 +245,17 @@ internal static class BotBridge
         return null;
     }
 
-    private static bool IsFake(TSPlayer p)
+    internal static bool IsFake(TSPlayer p)
     {
-        var bot = FindBot();
-        return bot != null && ReferenceEquals(bot.TSPlayer, p);
+        if (p == null) return false;
+        var fakes = Plugin.Fakes;
+        if (fakes == null) return false;
+        for (int i = 0; i < fakes.Length; i++)
+        {
+            var f = fakes[i];
+            if (f != null && ReferenceEquals(f.TSPlayer, p)) return true;
+        }
+        return false;
     }
 
     #endregion
@@ -229,8 +272,10 @@ internal static class BotBridge
                 try { act = await AskLlmAsync(req, token).ConfigureAwait(false); }
                 catch (Exception ex) when (!token.IsCancellationRequested)
                 {
-                    Plugin.Log($"LLM unavailable ({ex.GetType().Name}: {Truncate(ex.Message, 160)}); using fallback");
-                    act = Fallback(req);
+                    Plugin.Log($"LLM unavailable ({ex.GetType().Name}: {Truncate(ex.Message, 160)}); using {(req.Proactive ? "NONE (proactive)" : "fallback")}");
+                    act = req.Proactive
+                        ? new BotAction(req.Speaker, "NONE", "", req.Text, "llm-bad")
+                        : Fallback(req);
                 }
                 Actions.Enqueue(act);
             }
@@ -253,7 +298,24 @@ internal static class BotBridge
         var hist = SnapshotHistory();
         var snapshot = WorldSnapshot.Collect(bot, state, hist);
 
-        var userMsg = PromptTemplate.BuildUserMessage(snapshot, req.Speaker?.Name ?? "?", req.Text, hist);
+        string userMsg;
+        if (req.Proactive)
+        {
+            userMsg = PromptTemplate.BuildProactiveMessage(snapshot, req.Text);
+        }
+        else
+        {
+            // 6d: RAG-контекст только для вопросов/длинных фраз (команды не засоряем).
+            string rag = "";
+            try
+            {
+                var qt = req.Text.Trim();
+                if (qt.Length >= 12 || qt.EndsWith("?"))
+                    rag = WikiRag.Search(qt, 5);
+            }
+            catch (Exception ex) { Plugin.LogError("[wiki] search failed", ex); }
+            userMsg = PromptTemplate.BuildUserMessage(snapshot, req.Speaker?.Name ?? "?", req.Text, hist, rag.Length > 0 ? rag : null);
+        }
 
         var body = new JObject
         {
@@ -270,28 +332,135 @@ internal static class BotBridge
                 ["type"] = "json_schema",
                 ["json_schema"] = new JObject
                 {
-                    ["name"] = "bot_action",
+                    ["name"] = "bot_plan",
                     ["strict"] = true,
-                    ["schema"] = MenuBuilder.BuildSchema(),
+                    ["schema"] = MenuBuilder.BuildPlanSchema(),
                 },
             },
         };
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(Math.Max(2000, Config.LlmTimeoutMs));
-        using var content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
-        using var resp = await http.PostAsync(Config.LlmUrl, content, timeout.Token).ConfigureAwait(false);
-        var json = await resp.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode)
-            throw new HttpRequestException($"HTTP {(int)resp.StatusCode}: {Truncate(json, 200)}");
+        // 6a: один retry при таймауте/HTTP-ошибке (пауза 2 с).
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        string answer = "";
+        string? lastErr = null;
+        int promptTok = 0, completionTok = 0;
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(Math.Max(2000, Config.LlmTimeoutMs));
+                using var content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
+                using var resp = await http.PostAsync(Config.LlmUrl, content, timeout.Token).ConfigureAwait(false);
+                var json = await resp.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                    throw new HttpRequestException($"HTTP {(int)resp.StatusCode}: {Truncate(json, 200)}");
+                var jo = JObject.Parse(json);
+                answer = jo["choices"]?[0]?["message"]?["content"]?.ToString() ?? "";
+                var usage = jo["usage"];
+                if (usage != null)
+                {
+                    int.TryParse(usage["prompt_tokens"]?.ToString() ?? "0", out promptTok);
+                    int.TryParse(usage["completion_tokens"]?.ToString() ?? "0", out completionTok);
+                }
+                lastErr = null;
+                break;
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested && attempt == 0)
+            {
+                lastErr = $"{ex.GetType().Name}: {Truncate(ex.Message, 120)}";
+                Plugin.Log($"LLM attempt 1 failed ({lastErr}); retry in 2s");
+                try { await Task.Delay(2000, token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { throw; }
+            }
+        }
+        sw.Stop();
+        if (lastErr != null)
+        {
+            LogLlmMetric(sw.ElapsedMilliseconds, "error", answer, promptTok, completionTok, lastErr);
+            throw new InvalidOperationException(lastErr);
+        }
 
-        var answer = JObject.Parse(json)["choices"]?[0]?["message"]?["content"]?.ToString() ?? "";
         Plugin.Log($"LLM raw: '{Truncate(answer, 200)}'");
+        BotAction act;
+        string credit = "llm";
+
+        if (PlanExecutor.LooksLikePlan(answer))
+        {
+            var plan = PlanExecutor.Parse(answer, out string perr);
+            if (plan != null)
+            {
+                plan.Speaker = req.Speaker;
+                plan.Text = req.Text;
+                plan.Source = "llm";
+                act = new BotAction(req.Speaker, "PLAN", "", req.Text, "llm", plan);
+                credit = "plan";
+            }
+            else
+            {
+                Plugin.Log($"[plan] invalid: {perr}; answer='{Truncate(answer, 200)}'");
+                credit = "invalid";
+                act = req.Proactive ? new BotAction(req.Speaker, "NONE", "", req.Text, "llm-invalid") : ResolveInvalid(req);
+            }
+        }
+        else
+        {
+            act = ParseLegacy(req, answer, snapshot, ref credit);
+        }
+
+        LogLlmMetric(sw.ElapsedMilliseconds, credit, answer, promptTok, completionTok, null);
+        return act;
+    }
+
+    private static string? _llmLogPath;
+
+    private static void LogLlmMetric(long latencyMs, string source, string answer, int promptTok, int completionTok, string? error)
+    {
+        try
+        {
+            if (_llmLogPath == null)
+            {
+                var dir = Path.Combine(TShock.SavePath, PluginName, "logs");
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                _llmLogPath = Path.Combine(dir, "llm.jsonl");
+            }
+            var line = JsonConvert.SerializeObject(new
+            {
+                ts = DateTime.UtcNow.ToString("o"),
+                latency_ms = latencyMs,
+                prompt_tokens = promptTok,
+                completion_tokens = completionTok,
+                source,
+                error = error ?? "",
+                answer = Truncate(answer, 300),
+            });
+            lock (LogGate) File.AppendAllText(_llmLogPath, line + "\n");
+        }
+        catch { }
+    }
+
+    /// <summary>Невалидный план: пробуем детерминированный Fallback; иначе NONE (source=llm-invalid).</summary>
+    private static BotAction ResolveInvalid(BotRequest req)
+    {
+        var fb = Fallback(req);
+        if (fb.Fn != "NONE")
+        {
+            Plugin.Log($"invalid plan -> fallback {fb.Fn} '{fb.Arg}'");
+            return fb;
+        }
+        return new BotAction(req.Speaker, "NONE", "", req.Text, "llm-invalid");
+    }
+
+    /// <summary>Старый формат {"fn","arg"} — поддержка совместимости.</summary>
+    private static BotAction ParseLegacy(BotRequest req, string answer, WorldSnapshot snapshot, ref string credit)
+    {
         var parsed = MenuBuilder.Parse(answer);
+        credit = "llm";
 
         if (!string.IsNullOrEmpty(parsed.Error))
         {
             Plugin.Log($"LLM parse error: {parsed.Error}; answer='{Truncate(answer, 200)}'");
+            credit = "bad";
             return new BotAction(req.Speaker, "NONE", "", req.Text, "llm-bad");
         }
 
@@ -306,16 +475,8 @@ internal static class BotBridge
             else
             {
                 Plugin.Log($"LLM validate failed: {err}; fn={parsed.Fn} arg='{parsed.Arg}'");
-
-                // Восстановление: если LLM выдала невалидный SAY (например, phrase:chat:0),
-                // пробуем вытащить текст из исходного сообщения через Fallback.
-                var fb = Fallback(req);
-                if (fb.Fn != "NONE")
-                {
-                    Plugin.Log($"validate failed -> fallback {fb.Fn} '{fb.Arg}'");
-                    return fb;
-                }
-                return new BotAction(req.Speaker, "NONE", "", req.Text, "llm-invalid");
+                credit = "invalid";
+                return ResolveInvalid(req);
             }
         }
 
@@ -326,8 +487,27 @@ internal static class BotBridge
             if (fb.Fn != "NONE")
             {
                 Plugin.Log($"LLM NONE -> fallback {fb.Fn} '{fb.Arg}'");
+                credit = "fallback";
                 return fb;
             }
+        }
+
+        // Hard override: 3B путает "ты где" и не понимает отрицание.
+        // FOLLOW удалён (задача 1): «не иди за мной»/«не следуй» — это NONE, а не STOP.
+        var lowText = req.Text.ToLowerInvariant();
+        if (HasNegation(lowText) && ContainsAny(lowText, "иди за", "следуй", "за мной", "ко мне", "подойди", "иди сюда", "иди ко", "follow"))
+        {
+            if (parsed.Fn != "NONE")
+                Plugin.Log($"negation override -> NONE (was {parsed.Fn})");
+            credit = "fallback";
+            return new BotAction(req.Speaker, "NONE", "", req.Text, "fallback");
+        }
+        if (ContainsAny(lowText, "где ты", "ты где", "где находишься"))
+        {
+            if (parsed.Fn != "STATUS")
+                Plugin.Log($"status override -> STATUS (was {parsed.Fn})");
+            credit = "fallback";
+            return new BotAction(req.Speaker, "STATUS", "", req.Text, "fallback");
         }
 
         return new BotAction(req.Speaker, parsed.Fn, parsed.Arg, req.Text, "llm");
@@ -343,10 +523,16 @@ internal static class BotBridge
         var low = text.ToLowerInvariant();
         string fn = "NONE", arg = "";
 
-        if (ContainsAny(low, "где ты", "статус", "координаты", "что с тобой")) fn = "STATUS";
-        else if (ContainsAny(low, "прыг", "прыж", "jump")) fn = "JUMP";
-        else if (ContainsAny(low, "стой", "стоп", "останов", "хватит", "замри", "stop", "wait")) fn = "STOP";
-        else if (ContainsAny(low, "иди за", "следуй", "за мной", "ко мне", "подойди", "иди сюда", "иди ко", "follow")) fn = "FOLLOW";
+        if (ContainsAny(low, "где ты", "ты где", "статус", "координаты", "что с тобой", "где находишься"))
+            fn = "STATUS";
+        else if (ContainsAny(low, "прыг", "прыж", "jump"))
+            fn = "JUMP";
+        else if (ContainsAny(low, "стой", "стоп", "останов", "хватит", "замри", "stop", "wait"))
+            fn = "STOP";
+        else if (HasNegation(low) && ContainsAny(low, "иди за", "следуй", "за мной", "ко мне", "подойди", "иди сюда", "иди ко", "follow"))
+            fn = "NONE"; // FOLLOW удалён: отказ "не иди за мной" — это NONE (задача 1)
+        else if (ContainsAny(low, "иди за", "следуй", "за мной", "ко мне", "подойди", "иди сюда", "иди ко", "follow"))
+            fn = "NONE"; // FOLLOW удалён (задача 1): просьбы "иди за мной" не выполняются
         else if (ContainsAny(low, "копай", "копать", "копни", "dig"))
         {
             fn = "DIG";
@@ -354,6 +540,98 @@ internal static class BotBridge
             if (cm.Success) arg = $"{cm.Groups[1].Value},{cm.Groups[2].Value}";
             else if (ContainsAny(low, "вниз", "down", "в пол", "под себя")) arg = "down";
             else arg = "front";
+        }
+        else if (ContainsAny(low, "добудь", "добывай", "накопай", "собери", "майни", "gather"))
+        {
+            fn = "GATHER";
+            if (ContainsAny(low, "дерев", "wood")) arg = "wood";
+            else if (ContainsAny(low, "камен", "stone")) arg = "stone";
+            else if (ContainsAny(low, "мед", "copper")) arg = "copper";
+            else if (ContainsAny(low, "желез", "iron")) arg = "iron";
+            else if (ContainsAny(low, "серебр", "silver")) arg = "silver";
+            else if (ContainsAny(low, "золот", "gold")) arg = "gold";
+            else arg = "wood";
+        }
+        else if (ContainsAny(low, "исследуй", "разведай", "explore"))
+        {
+            fn = "EXPLORE";
+            if (ContainsAny(low, "пещер", "cave")) arg = "cave";
+            else if (ContainsAny(low, "восток", "east")) arg = "east";
+            else if (ContainsAny(low, "запад", "west")) arg = "west";
+            else if (ContainsAny(low, "север", "north")) arg = "north";
+            else if (ContainsAny(low, "юг", "south")) arg = "south";
+            else if (ContainsAny(low, "джунгл", "jungle")) arg = "jungle";
+            else if (ContainsAny(low, "пустын", "desert")) arg = "desert";
+            else if (ContainsAny(low, "снег", "snow")) arg = "snow";
+            else if (ContainsAny(low, "океан", "ocean")) arg = "ocean";
+            else if (ContainsAny(low, "подземел", "данж", "dungeon")) arg = "dungeon";
+            else if (ContainsAny(low, "порч", "corruption")) arg = "corruption";
+            else if (ContainsAny(low, "багр", "crimson")) arg = "crimson";
+            else if (ContainsAny(low, "ад", "underworld")) arg = "underworld";
+            else if (ContainsAny(low, "неб", "sky")) arg = "sky";
+            else arg = "cave";
+        }
+        else if (ContainsAny(low, "построй", "построить", "строй", "мост", "стену", "стена", "факел", "заберись", "выберись", "вылез", "build"))
+        {
+            fn = "BUILD";
+            if (ContainsAny(low, "мост", "bridge")) arg = "bridge";
+            else if (ContainsAny(low, "стен", "wall", "загород")) arg = "wall";
+            else if (ContainsAny(low, "факел", "torch", "свет")) arg = "torch";
+            else if (ContainsAny(low, "забер", "выбер", "вылез", "pillar", "столб", "наверх")) arg = "pillar";
+            else arg = "pillar";
+        }
+        else if (ContainsAny(low, "иди к", "иди на", "иди в точку", "goto", "go to"))
+        {
+            var cm = Regex.Match(text, @"(-?\d+)\s*[,; ]\s*(-?\d+)");
+            if (cm.Success) { fn = "GOTO"; arg = $"{cm.Groups[1].Value},{cm.Groups[2].Value}"; }
+        }
+        else if (ContainsAny(low, "атакуй", "убей", "напади", "fight", "босс"))
+        {
+            fn = "FIGHT";
+            arg = ContainsAny(low, "босс", "boss") ? "boss" : "nearest";
+        }
+        else if (ContainsAny(low, "лечись", "полечись", "выпей", "heal"))
+        {
+            fn = "REST"; arg = "heal";
+        }
+        else if (ContainsAny(low, "отступ", "retreat"))
+        {
+            fn = "REST"; arg = "retreat";
+        }
+        else if (ContainsAny(low, "запомни", "remember"))
+        {
+            arg = ExtractAfterAny(text, low, "запомни", "remember").Trim(' ', '"', '«', '»', '\'', '.');
+            if (arg.Length > 0) fn = "REMEMBER";
+        }
+        else if (ContainsAny(low, "инвентар", "в сумке", "что у тебя есть"))
+        {
+            fn = "CHECK"; arg = "inventory";
+        }
+        else if (ContainsAny(low, "что на земле", "на земле", "ground"))
+        {
+            fn = "CHECK"; arg = "ground";
+        }
+        else if (ContainsAny(low, "кто рядом", "враги рядом", "nearby"))
+        {
+            fn = "CHECK"; arg = "nearby";
+        }
+        else if (ContainsAny(low, "сундук", "chest"))
+        {
+            fn = "CHEST";
+            arg = ContainsAny(low, "поиск", "найди", "search") ? "search"
+                : ContainsAny(low, "возьми", "забери", "take") ? "take"
+                : ContainsAny(low, "положи", "store") ? "store" : "list";
+        }
+        else if (ContainsAny(low, "подбери", "подними", "pickup"))
+        {
+            fn = "ITEM";
+            var what = ExtractAfterAny(text, low, "подбери", "подними", "pickup").Trim(' ', '"', '.');
+            arg = "pickup " + (what.Length > 0 ? what : "all");
+        }
+        else if (ContainsAny(low, "скрафт", "смастер", "craft"))
+        {
+            var what = ExtractAfterAny(text, low, "скрафти", "скрафт", "смастер", "craft").Trim(' ', '"', '.');
+            if (what.Length > 0) { fn = "CRAFT"; arg = what; }
         }
         else
         {
@@ -372,6 +650,26 @@ internal static class BotBridge
         return new BotAction(req.Speaker, fn, arg, req.Text, "fallback");
     }
 
+    private static bool HasNegation(string text)
+    {
+        foreach (var w in text.Split(new[] { ' ', ',', '.', '!', '?', ':', ';', '-', '—' }, StringSplitOptions.RemoveEmptyEntries))
+            if (w == "не" || w == "нет" || w == "no" || w == "not")
+                return true;
+        return false;
+    }
+
+    private static string ExtractAfterAny(string text, string low, params string[] keys)
+    {
+        int best = -1, len = 0;
+        foreach (var k in keys)
+        {
+            int idx = low.IndexOf(k, StringComparison.Ordinal);
+            if (idx >= 0 && (best < 0 || idx < best)) { best = idx; len = k.Length; }
+        }
+        if (best < 0) return "";
+        return text[(best + len)..].Trim();
+    }
+
     private static bool ContainsAny(string text, params string[] keys)
     {
         foreach (var k in keys) if (text.Contains(k, StringComparison.Ordinal)) return true;
@@ -384,17 +682,169 @@ internal static class BotBridge
 
     internal static void Update()
     {
+        ProactiveTick();
+        PlanExecutor.Tick();
         while (Actions.TryDequeue(out var act))
         {
-            try { Apply(act); }
+            try
+            {
+                if (act.Plan != null)
+                {
+                    if (act.Source == "llm" || act.Source == "llm-proactive")
+                        Interlocked.Exchange(ref _proactiveInFlight, 0);
+                    Plugin.Log($"[plan] queued source={act.Source} blocks={act.Plan.Blocks.Count} goal={act.Plan.GoalFn} '{act.Plan.GoalArg}'");
+                    PlanExecutor.Enqueue(act.Plan);
+                    continue;
+                }
+                if (act.Source == "llm" || act.Source == "llm-bad" || act.Source == "llm-invalid" || act.Source == "fallback" || act.Source == "llm-proactive")
+                    Interlocked.Exchange(ref _proactiveInFlight, 0);
+                Apply(act);
+            }
             catch (Exception ex) { Plugin.LogError($"apply {act.Fn} failed", ex); }
         }
     }
 
-    private static void Apply(BotAction act)
+    // ===== Задача 5: проактивные цели =====
+
+    /// <summary>Вызывается из GoalDriver.Finish при завершении/провале автономной цели.</summary>
+    internal static void OnGoalFinished(string kind, string arg, string result)
+    {
+        _lastGoalEventTick = Plugin.Tick;
+        if (!Config.LlmEnabled) return;
+        GoalEvents.Enqueue((kind ?? "", arg ?? "", result ?? ""));
+    }
+
+    internal static void OnStageChanged(string stage)
+    {
+        _lastGoalEventTick = Plugin.Tick;
+        _stageEvent = stage;
+    }
+
+    internal static string FindActiveBotName() => FindBot()?.TSPlayer?.Name ?? "";
+
+    /// <summary>Тестовый хук (/bt proactive): проактивный вызов в обход гейта «реальный игрок онлайн».</summary>
+    internal static string ForceProactiveForTest()
+    {
+        if (!Config.LlmEnabled) return "llm-disabled";
+        var queue = _requests;
+        if (queue == null) return "no-queue";
+        if (FindBot() == null) return "no-bot";
+        if (Interlocked.CompareExchange(ref _proactiveInFlight, 1, 0) != 0) return "busy";
+        string text = "Бот простаивает: активной цели нет. Выбери следующее действие или NONE.";
+        if (queue.TryAdd(new BotRequest(null, text, true)))
+        {
+            _proactiveSentTick = Plugin.Tick;
+            _nextProactiveTick = Plugin.Tick + ProactiveCooldownTicks;
+            _lastGoalEventTick = Plugin.Tick;
+            Plugin.Log($"[plan] proactive trigger: {text}");
+            return "queued";
+        }
+        Interlocked.Exchange(ref _proactiveInFlight, 0);
+        return "queue-failed";
+    }
+
+    internal static string ApplyPlanAction(string fn, string arg, TSPlayer? speaker, string text, string source)
+    {
+        return Apply(new BotAction(speaker, fn, arg, text, source));
+    }
+
+    private static bool HasRealPlayerOnline()
+    {
+        var players = TShock.Players;
+        if (players == null) return false;
+        for (int i = 0; i < players.Length; i++)
+        {
+            var p = players[i];
+            if (p == null || !p.Active || p.TPlayer == null) continue;
+            if (IsFake(p)) continue;
+            int who = p.TPlayer.whoAmI;
+            if (who >= 0 && who < 255) return true;
+        }
+        return false;
+    }
+
+    private static void ProactiveTick()
+    {
+        try
+        {
+            if (_proactiveInitTick == 0)
+            {
+                _proactiveInitTick = Math.Max(1, Plugin.Tick);
+                _nextProactiveTick = _proactiveInitTick + StartupGraceTicks;
+                _lastGoalEventTick = _proactiveInitTick;
+            }
+            if (!Config.LlmEnabled) return;
+            // страховка от зависшего флага (воркер не ответил за 40 с)
+            if (_proactiveInFlight != 0 && Plugin.Tick - _proactiveSentTick > 40 * 60)
+                Interlocked.Exchange(ref _proactiveInFlight, 0);
+            if (Plugin.Tick < _nextProactiveTick) return;
+            if (PlanExecutor.Busy) return;
+            if (Interlocked.CompareExchange(ref _proactiveInFlight, 1, 0) != 0) return;
+
+            bool sent = false;
+            (string Kind, string Arg, string Result) ev = default;
+            bool haveEv = false;
+            try
+            {
+                var queue = _requests;
+                if (queue == null) return;
+                var bot = FindBot();
+                if (bot == null) return;
+                var plr = bot.TSPlayer?.TPlayer;
+                if (plr == null || plr.dead) return;
+                if (GoalDriver.IsActive(bot)) return;
+                if (!HasRealPlayerOnline()) return;
+                var state = BotMemory.Get(bot.TSPlayer?.Name ?? "");
+                if (state.PendingQuestion != null) return;
+
+                string? text = null;
+                if (_stageEvent != null)
+                {
+                    var stg = _stageEvent;
+                    _stageEvent = null;
+                    text = $"Стадия развития сменилась на {stg} ({StageManager.StageTitle(stg)}). Выбери следующее действие или NONE.";
+                }
+                else if (GoalEvents.TryDequeue(out ev))
+                {
+                    haveEv = true;
+                    string verb = ev.Result.StartsWith("done") || ev.Result == "reached" || ev.Result == "built" ? "завершена" : "провалилась";
+                    text = $"Цель {ev.Kind} '{ev.Arg}' {verb} (result={ev.Result}, count={bot.GoalCount}). Выбери следующее действие или NONE.";
+                }
+                else if (Plugin.Tick - _lastGoalEventTick >= IdleTriggerTicks)
+                {
+                    text = "Бот простаивает: активной цели нет. Выбери следующее действие или NONE.";
+                }
+                if (text == null) return;
+
+                if (queue.TryAdd(new BotRequest(null, text, true)))
+                {
+                    sent = true;
+                    _nextProactiveTick = Plugin.Tick + ProactiveCooldownTicks;
+                    _lastGoalEventTick = Plugin.Tick;
+                    _proactiveSentTick = Plugin.Tick;
+                    Plugin.Log($"[plan] proactive trigger: {text}");
+                }
+            }
+            finally
+            {
+                if (!sent)
+                {
+                    if (haveEv) GoalEvents.Enqueue(ev);
+                    Interlocked.Exchange(ref _proactiveInFlight, 0);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Interlocked.Exchange(ref _proactiveInFlight, 0);
+            Plugin.LogError("ProactiveTick failed", ex);
+        }
+    }
+
+    private static string Apply(BotAction act)
     {
         var dummy = FindBot();
-        if (dummy == null) { Plugin.Log($"no active bot to apply {act.Fn}"); return; }
+        if (dummy == null) { Plugin.Log($"no active bot to apply {act.Fn}"); return "no-bot"; }
 
         var botName = dummy.TSPlayer?.Name ?? "";
         var state = BotMemory.Get(botName);
@@ -404,18 +854,13 @@ internal static class BotBridge
         string result = "ok";
         switch (act.Fn)
         {
-            // ---- legacy 6: не менять поведение ----
-            case "FOLLOW":
-            {
-                var target = ResolveFollowTarget(act);
-                if (target == null) { Reply(dummy, "Не вижу, за кем идти."); result = "no-target"; break; }
-                dummy.Follow = target;
-                dummy.HoldPosition = false;
-                dummy.JumpFrames = 0;
-                Reply(dummy, $"Иду за {target.Name}");
-                break;
-            }
+            // ---- legacy: STOP/JUMP/STATUS/SAY/DIG ----
+            // FOLLOW удалён (задача 1); состояние DummyPlayer.Follow оставлено reserved для будущих целей.
             case "STOP":
+                GoalDriver.Clear(dummy);
+                PlanExecutor.Reset();
+                state.CurrentGoal = "";
+                state.GoalProgress = 0f;
                 dummy.Follow = null;
                 dummy.HoldPosition = true;
                 dummy.JumpFrames = 0;
@@ -435,12 +880,15 @@ internal static class BotBridge
                 result = HandleSay(dummy, state, act.Arg);
                 break;
             case "DIG":
-                Dig(dummy, act.Arg);
+                result = Dig(dummy, act.Arg);
                 break;
 
             // ---- новые: настоящие handlers ----
             case "ITEM":
                 result = ItemHandler.Run(dummy, act.Speaker, act.Arg);
+                break;
+            case "CHEST":
+                result = ChestHandler.Run(dummy, act.Arg);
                 break;
             case "CHECK":
                 result = HandleCheck(dummy, state, act.Arg);
@@ -463,7 +911,13 @@ internal static class BotBridge
                 result = HandleExplore(dummy, state, act.Arg);
                 break;
             case "CRAFT":
-                result = HandleCraft(dummy, state, act.Arg);
+                result = CraftHandler.Run(dummy, act.Arg);
+                break;
+            case "BUILD":
+                result = Builder.Start(dummy, state, act.Arg);
+                break;
+            case "GOTO":
+                result = HandleGoto(dummy, state, act.Arg);
                 break;
 
             case "NONE":
@@ -477,7 +931,19 @@ internal static class BotBridge
 
         // decision log (только для llm/fallback путей)
         var snap = WorldSnapshot.Collect(dummy, state, null);
+        BotMemory.Save(botName);
         WriteDecision(act, state, snap, result);
+        return result;
+    }
+
+    /// <summary>Прямое выполнение действия в обход LLM (для /bt act и детерминированных smoke-тестов).</summary>
+    internal static string ExecuteForTest(string fn, string arg, string source = "bt-act")
+    {
+        var dummy = FindBot();
+        if (dummy == null) return "no-bot";
+        var normFn = (fn ?? "").Trim().ToUpperInvariant();
+        if (!MenuBuilder.Functions.Contains(normFn)) return $"unknown-fn:{normFn}";
+        return Apply(new BotAction(null!, normFn, (arg ?? "").Trim(), "", source));
     }
 
     private static void WriteDecision(BotAction act, BotState state, WorldSnapshot snap, string result)
@@ -518,9 +984,9 @@ internal static class BotBridge
         if (arg.StartsWith("phrase:", StringComparison.OrdinalIgnoreCase))
         {
             var key = arg["phrase:".Length..].Trim();
-            var (cat, _, lines) = Phrases.Lookup(key);
+            var (cat, idx, lines) = Phrases.Lookup(key);
             if (lines.Length == 0) { Plugin.Log($"unknown phrase: {key}"); return $"unknown-phrase:{cat}"; }
-            text = Phrases.Fill(lines[0], WorldSnapshot.Collect(dummy, state, null));
+            text = Phrases.Fill(lines[Math.Clamp(idx, 0, lines.Length - 1)], WorldSnapshot.Collect(dummy, state, null));
         }
         else if (arg.StartsWith("free:", StringComparison.OrdinalIgnoreCase))
         {
@@ -580,15 +1046,46 @@ internal static class BotBridge
         {
             case "retreat":
             case "afk":
+                GoalDriver.Clear(dummy);
+                state.CurrentGoal = "";
                 dummy.Follow = null;
                 dummy.HoldPosition = true;
                 dummy.JumpFrames = 0;
                 Reply(dummy, arg == "retreat" ? "Отступаю." : "Жду.");
                 return $"rest-{arg}";
             case "heal":
-                Reply(dummy, "Лечусь.");
-                Plugin.Log("[todo] REST heal — potion use in step 4");
-                return "todo-heal";
+            {
+                var plr = dummy.TSPlayer?.TPlayer;
+                if (plr == null) return "no-player";
+                if (plr.statLife >= plr.statLifeMax)
+                {
+                    Reply(dummy, "Я здоров.");
+                    return "rest-heal-full";
+                }
+                int slot = -1, heal = 0;
+                for (int i = 0; i < 58 && plr.inventory != null && i < plr.inventory.Length; i++)
+                {
+                    var it = plr.inventory[i];
+                    if (it == null || it.IsAir || it.stack <= 0 || it.healLife <= 0) continue;
+                    slot = i; heal = it.healLife; break;
+                }
+                if (slot < 0)
+                {
+                    Reply(dummy, "Нет лечебных зелий в сумке.");
+                    return "rest-heal-no-potion";
+                }
+                if (!InventoryUtil.ConsumeOne(dummy, plr, slot))
+                {
+                    Reply(dummy, "Не смог выпить зелье.");
+                    return "rest-heal-fail";
+                }
+                int before = plr.statLife;
+                plr.statLife = Math.Min(plr.statLifeMax, plr.statLife + heal);
+                dummy.SendPacket(new PlayerHealth { StatLife = (short)plr.statLife, StatLifeMax = (short)plr.statLifeMax });
+                BotMemory.AddDiary(GetBotName(dummy), "rest", $"heal potion +{heal} hp {before}->{plr.statLife}/{plr.statLifeMax}");
+                Reply(dummy, $"Выпил зелье: HP {before}->{plr.statLife}/{plr.statLifeMax}.");
+                return "rest-heal";
+            }
             default:
                 return "rest-unknown";
         }
@@ -610,75 +1107,74 @@ internal static class BotBridge
 
     #endregion
 
-    #region Handlers: заглушки для шага 4
+    #region Handlers: автономные цели GATHER / FIGHT / EXPLORE (GoalDriver)
 
     private static string HandleGather(DummyPlayer dummy, BotState state, string arg)
     {
         var name = GetBotName(dummy);
-        state.CurrentGoal = $"gather:{arg}";
+        string? trade = GoalDriver.NormalizeTrade(arg);
+        if (trade == null)
+        {
+            Reply(dummy, $"Не понял, что добывать '{arg}'. Могу: дерево, камень, медь, железо, серебро, золото.");
+            return $"gather-unknown:{arg}";
+        }
+        state.CurrentGoal = $"gather:{trade}";
         state.GoalProgress = 0f;
-        BotMemory.AddDiary(name, "goal", $"gather:{arg}");
+        GoalDriver.Set(dummy, "gather", trade);
+        BotMemory.AddDiary(name, "goal", $"gather:{trade} (asked: {arg})");
         BotMemory.Save(name);
-        Plugin.Log($"[todo] GATHER '{arg}' — goal set, real handler in step 4");
-        Reply(dummy, $"Добываю {arg}.");
-        return "todo-gather";
+        Reply(dummy, $"Добываю: {trade}.");
+        return "goal-gather";
     }
 
     private static string HandleFight(DummyPlayer dummy, BotState state, string arg)
     {
         var name = GetBotName(dummy);
-        state.CurrentGoal = $"fight:{arg}";
+        string target = string.IsNullOrWhiteSpace(arg) ? "nearest" : arg.Trim();
+        state.CurrentGoal = $"fight:{target}";
         state.GoalProgress = 0f;
-        BotMemory.AddDiary(name, "goal", $"fight:{arg}");
+        GoalDriver.Set(dummy, "fight", target);
+        BotMemory.AddDiary(name, "goal", $"fight:{target}");
         BotMemory.Save(name);
-        Plugin.Log($"[todo] FIGHT '{arg}' — goal set, real handler in step 4");
-        Reply(dummy, arg == "boss" ? "Иду на босса." : "Атакую.");
-        return "todo-fight";
+        Reply(dummy, target == "boss" ? "Иду на босса." : "Атакую.");
+        return "goal-fight";
+    }
+
+    private static string HandleGoto(DummyPlayer dummy, BotState state, string arg)
+    {
+        var name = GetBotName(dummy);
+        var m = Regex.Match(arg ?? "", @"(-?\d+)\s*,\s*(-?\d+)");
+        if (!m.Success)
+        {
+            Reply(dummy, "Формат: GOTO x,y (координаты тайла).");
+            return $"goto-bad-arg:{arg}";
+        }
+        int gx = int.Parse(m.Groups[1].Value), gy = int.Parse(m.Groups[2].Value);
+        if (!WorldGen.InWorld(gx, gy, 2))
+        {
+            Reply(dummy, $"Вне мира: ({gx},{gy}).");
+            return "goto-out-of-world";
+        }
+        state.CurrentGoal = $"goto:{gx},{gy}";
+        state.GoalProgress = 0f;
+        GoalDriver.Set(dummy, "goto", $"{gx},{gy}");
+        BotMemory.AddDiary(name, "goal", $"goto ({gx},{gy})");
+        BotMemory.Save(name);
+        Reply(dummy, $"Иду к ({gx},{gy}).");
+        return "goal-goto";
     }
 
     private static string HandleExplore(DummyPlayer dummy, BotState state, string arg)
     {
         var name = GetBotName(dummy);
-        state.CurrentGoal = $"explore:{arg}";
+        string dir = string.IsNullOrWhiteSpace(arg) ? "cave" : arg.Trim().ToLowerInvariant();
+        state.CurrentGoal = $"explore:{dir}";
         state.GoalProgress = 0f;
-        BotMemory.AddDiary(name, "goal", $"explore:{arg}");
+        GoalDriver.Set(dummy, "explore", dir);
+        BotMemory.AddDiary(name, "goal", $"explore:{dir}");
         BotMemory.Save(name);
-        Plugin.Log($"[todo] EXPLORE '{arg}' — goal set, real handler in step 4");
-        Reply(dummy, $"Иду исследовать: {arg}.");
-        return "todo-explore";
-    }
-
-    private static string HandleCraft(DummyPlayer dummy, BotState state, string arg)
-    {
-        var itemName = arg.Trim();
-        bool anyRecipe = false;
-        try
-        {
-            foreach (var r in Main.recipe)
-            {
-                if (r == null) continue;
-                var n = Lang.GetItemNameValue(r.createItem.type);
-                if (!string.IsNullOrEmpty(n) && n.Equals(itemName, StringComparison.OrdinalIgnoreCase))
-                { anyRecipe = true; break; }
-            }
-        }
-        catch { }
-
-        if (!anyRecipe)
-        {
-            Reply(dummy, $"Не знаю рецепта «{itemName}».");
-            Plugin.Log($"[todo] CRAFT '{arg}' — no recipe found");
-            return "no-recipe";
-        }
-
-        var name = GetBotName(dummy);
-        state.CurrentGoal = $"craft:{itemName}";
-        state.GoalProgress = 0f;
-        BotMemory.AddDiary(name, "goal", $"craft:{itemName}");
-        BotMemory.Save(name);
-        Plugin.Log($"[todo] CRAFT '{arg}' — recipe found, real handler in step 4");
-        Reply(dummy, $"Крафчу {itemName}.");
-        return "todo-craft";
+        Reply(dummy, $"Иду исследовать: {dir}.");
+        return "goal-explore";
     }
 
     #endregion
@@ -686,19 +1182,20 @@ internal static class BotBridge
     #region DIG + helpers
 
     private static long _lastDigTick = -10000;
-    private const int DigCooldownTicks = 30;
+    private const int DigCooldownTicks = 15;
 
-    private static void Dig(DummyPlayer dummy, string arg)
+    /// <summary>Задача 3: DIG запускает копку с прогрессом (TileDigger), а не мгновенное удаление.</summary>
+    private static string Dig(DummyPlayer dummy, string arg)
     {
         var pl = dummy.TSPlayer?.TPlayer;
-        if (pl == null) return;
+        if (pl == null) return "no-player";
 
         long now = Plugin.Tick;
         if (now - _lastDigTick < DigCooldownTicks)
         {
             Plugin.Log($"[dig] skip cooldown ({now - _lastDigTick} < {DigCooldownTicks} ticks)");
             Reply(dummy, "Кулдаун копания, подожди.");
-            return;
+            return "dig-cooldown";
         }
 
         string mode = (arg ?? "").Trim().ToLowerInvariant();
@@ -745,17 +1242,17 @@ internal static class BotBridge
             {
                 Plugin.Log($"[dig] invalid arg '{arg}' (expected down|front|x,y)");
                 Reply(dummy, "Формат: down, front или x,y.");
-                return;
+                return "dig-bad-arg";
             }
         }
 
-        if (!resolved) { Plugin.Log($"[dig] target not resolved for arg '{arg}'"); return; }
+        if (!resolved) { Plugin.Log($"[dig] target not resolved for arg '{arg}'"); return "dig-unresolved"; }
 
         if (tx < 0 || ty < 0 || tx >= Main.maxTilesX || ty >= Main.maxTilesY || !WorldGen.InWorld(tx, ty, 1))
         {
             Plugin.Log($"[dig] out of bounds ({tx},{ty})");
             Reply(dummy, $"Вне границ мира: ({tx},{ty}).");
-            return;
+            return "dig-out-of-bounds";
         }
 
         var tile = Main.tile[tx, ty];
@@ -763,22 +1260,17 @@ internal static class BotBridge
         {
             Plugin.Log($"[dig] {dummy.TSPlayer?.Name} arg='{arg}' tile=({tx},{ty}) already empty");
             Reply(dummy, $"Тут уже пусто: ({tx},{ty}).");
-            return;
+            return "dig-empty";
         }
 
-        int oldType = tile.type;
-        bool wasWall = tile.wall > 0;
-
-        tile.active(false);
-        tile.type = 0;
-        tile.halfBrick(false);
-        tile.slope(0);
-        WorldGen.SquareTileFrame(tx, ty, true);
-        bool stillActive = Main.tile[tx, ty] != null && Main.tile[tx, ty].active();
-        TSPlayer.All.SendTileSquareCentered(tx, ty, 3);
-
+        if (!TileDigger.Start(dummy, pl, tx, ty, out string err))
+        {
+            Reply(dummy, TileDigger.ErrorReply(err));
+            return $"dig-failed:{err}";
+        }
         _lastDigTick = now;
-        Plugin.Log($"[dig] {dummy.TSPlayer?.Name} arg='{arg}' removed tile=({tx},{ty}) oldType={oldType} oldWall={wasWall} stillActive={stillActive}");
+        Reply(dummy, $"Копаю ({tx},{ty})...");
+        return "dig-started";
     }
 
     private static DummyPlayer? FindBot()
@@ -794,29 +1286,9 @@ internal static class BotBridge
         return null;
     }
 
-    private static TSPlayer? ResolveFollowTarget(BotAction act)
-    {
-        var speaker = act.Speaker;
-        var arg = (act.Arg ?? "").Trim();
-        var pronoun = arg.Length == 0 || ContainsAny(arg.ToLowerInvariant(), "мной", "меня", "мне", "собой", "me", "я");
-        if (pronoun && IsValidTarget(speaker)) return speaker;
-        if (arg.Length == 0) return null;
+    // FOLLOW удалён (задача 1): ResolveFollowTarget/IsValidTarget больше не используются.
 
-        foreach (var p in TShock.Players)
-            if (IsValidTarget(p) && string.Equals(p!.Name, arg, StringComparison.OrdinalIgnoreCase))
-                return p;
-
-        foreach (var p in TShock.Players)
-            if (IsValidTarget(p) && p!.Name.Contains(arg, StringComparison.OrdinalIgnoreCase))
-                return p;
-
-        return IsValidTarget(speaker) ? speaker : null;
-    }
-
-    private static bool IsValidTarget(TSPlayer? p) =>
-        p != null && p.Active && p.TPlayer != null && !IsFake(p);
-
-    private static void Reply(DummyPlayer dummy, string text)
+    internal static void Reply(DummyPlayer dummy, string text)
     {
         if (!Config.BridgeReplies) return;
         dummy.ChatText(text);

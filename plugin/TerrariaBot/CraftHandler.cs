@@ -1,0 +1,255 @@
+extern alias TrAlias;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using Terraria;
+using Terraria.ID;
+using TShockAPI;
+using static FakePlayer.Plugin;
+using SyncEquipment = TrAlias.TrProtocol.NetPackets.SyncEquipment;
+
+namespace FakePlayer;
+
+/// <summary>
+/// Крафтинг (п.11 ТЗ): находит рецепт в Main.recipe[] по имени,
+/// проверяет ингредиенты в plr.inventory и станции в plr.adjTile[],
+/// удаляет ингредиенты и кладёт результат через SyncEquipment.
+/// Без пакета ItemCraft (TShock), но эффект эквивалентен.
+/// </summary>
+internal static class CraftHandler
+{
+    internal static string Run(DummyPlayer dp, string arg)
+    {
+        var plr = dp.TSPlayer?.TPlayer;
+        if (plr == null) return "no-player";
+        if (string.IsNullOrWhiteSpace(arg)) return "empty-arg";
+
+        string query = arg.Trim();
+
+        // 1) найти рецепт
+        var found = FindRecipe(plr, query, out int recipeIdx, out string recipeName);
+        if (recipeIdx < 0 || found == null)
+        {
+            BotBridge.Reply(dp, $"Не знаю рецепта «{query}».");
+            Plugin.Log($"[craft] no recipe for '{query}'");
+            return "no-recipe";
+        }
+
+        var recipe = found;
+
+        // 2) проверка станций (в 1.4.4+ Recipe.requiredTile — int, не int[])
+        if (recipe.requiredTile > 0)
+        {
+            int tile = recipe.requiredTile;
+            if (tile >= TileID.Count)
+            {
+                Plugin.Log($"[craft] '{recipeName}' invalid requiredTile {tile}");
+                return "bad-recipe";
+            }
+            if (!plr.adjTile[tile])
+            {
+                string tileName = "";
+                try { tileName = TileID.Search.GetName(tile); } catch { }
+                if (string.IsNullOrEmpty(tileName)) tileName = $"tile#{tile}";
+                BotBridge.Reply(dp, $"Нужна станция: {tileName} (рядом нет).");
+                Plugin.Log($"[craft] '{recipeName}' needs tile {tile} (adjTile=false)");
+                return "missing-tile";
+            }
+        }
+
+        // 3) проверка ингредиентов
+        var missing = new List<string>();
+        var neededByType = new Dictionary<int, int>();
+        if (recipe.requiredItem != null)
+        {
+            foreach (var req in recipe.requiredItem)
+            {
+                if (req == null || req.IsAir || req.stack <= 0) continue;
+                if (!neededByType.ContainsKey(req.type)) neededByType[req.type] = 0;
+                neededByType[req.type] += req.stack;
+            }
+        }
+        foreach (var kv in neededByType)
+        {
+            int have = CountInInventory(plr, kv.Key);
+            if (have < kv.Value)
+            {
+                var nm = Lang.GetItemNameValue(kv.Key) ?? $"#{kv.Key}";
+                missing.Add($"{nm} x{kv.Value} (есть {have})");
+            }
+        }
+        if (missing.Count > 0)
+        {
+            BotBridge.Reply(dp, "Не хватает: " + string.Join(", ", missing));
+            Plugin.Log($"[craft] '{recipeName}' missing: {string.Join("; ", missing)}");
+            return "missing-items";
+        }
+
+        // 4) удалить ингредиенты
+        foreach (var kv in neededByType)
+            ConsumeFromInventory(dp, plr, kv.Key, kv.Value);
+
+        // 5) положить результат
+        int resultType = recipe.createItem.type;
+        int resultStack = recipe.createItem.stack;
+        if (resultStack <= 0) resultStack = 1;
+        if (!AddToInventory(dp, plr, resultType, resultStack, (byte)recipe.createItem.prefix))
+        {
+            BotBridge.Reply(dp, "Инвентарь полон — не могу положить результат.");
+            Plugin.Log($"[craft] inventory full, result {resultType} x{resultStack} lost");
+            return "inventory-full";
+        }
+
+        string resultName = Lang.GetItemNameValue(resultType) ?? $"#{resultType}";
+        BotMemory.AddDiary(dp.TSPlayer!.Name, "craft", $"crafted {resultName} x{resultStack}");
+        BotBridge.Reply(dp, $"Скрафтил {resultName} x{resultStack}.");
+        Plugin.Log($"[craft] {dp.TSPlayer?.Name} crafted '{resultName}' x{resultStack} (recipe #{recipeIdx})");
+        return "ok";
+    }
+
+    // ===== helpers =====
+
+    private static Recipe? FindRecipe(Player plr, string query, out int idx, out string name)
+    {
+        idx = -1;
+        name = "";
+        Recipe? best = null;
+        int bestScore = int.MaxValue;
+
+        for (int i = 0; i < Main.recipe.Length; i++)
+        {
+            var r = Main.recipe[i];
+            if (r == null) continue;
+            if (r.createItem == null || r.createItem.type <= 0) continue;
+            if (r.needWater || r.needHoney || r.needLava) continue; // MVP: skip liquid recipes
+
+            string nm = Lang.GetItemNameValue(r.createItem.type) ?? "";
+            if (string.IsNullOrEmpty(nm)) continue;
+
+            bool match = nm.Equals(query, StringComparison.OrdinalIgnoreCase)
+                      || nm.Contains(query, StringComparison.OrdinalIgnoreCase)
+                      || query.Contains(nm, StringComparison.OrdinalIgnoreCase);
+            if (!match) continue;
+
+            // если рецепт доступен (все ингредиенты в инвентаре) — отдаём приоритет
+            bool ready = AreIngredientsPresent(plr, r);
+            int score = (ready ? 0 : 1000) + Math.Abs(nm.Length - query.Length);
+            if (score < bestScore) { bestScore = score; best = r; idx = i; name = nm; }
+        }
+        return best;
+    }
+
+    private static bool AreIngredientsPresent(Player plr, Recipe r)
+    {
+        if (r.requiredItem == null) return true;
+        var need = new Dictionary<int, int>();
+        foreach (var req in r.requiredItem)
+        {
+            if (req == null || req.IsAir || req.stack <= 0) continue;
+            if (!need.ContainsKey(req.type)) need[req.type] = 0;
+            need[req.type] += req.stack;
+        }
+        foreach (var kv in need)
+            if (CountInInventory(plr, kv.Key) < kv.Value) return false;
+        return true;
+    }
+
+    private static int CountInInventory(Player plr, int type)
+    {
+        int total = 0;
+        for (int i = 0; i < 58; i++)
+        {
+            var it = plr.inventory[i];
+            if (it == null || it.IsAir) continue;
+            if (it.type == type) total += it.stack;
+        }
+        return total;
+    }
+
+    private static void ConsumeFromInventory(DummyPlayer dp, Player plr, int type, int count)
+    {
+        for (int i = 0; i < 58 && count > 0; i++)
+        {
+            var it = plr.inventory[i];
+            if (it == null || it.IsAir) continue;
+            if (it.type != type) continue;
+
+            int take = Math.Min(it.stack, count);
+            int remaining = it.stack - take;
+
+            if (remaining <= 0)
+            {
+                it.TurnToAir();
+                dp.SendPacket(new SyncEquipment
+                {
+                    PlayerSlot = dp.PlayerSlot,
+                    ItemSlot = (byte)i,
+                    Stack = 0,
+                    Prefix = 0,
+                    ItemType = 0,
+                });
+            }
+            else
+            {
+                it.stack = remaining;
+                dp.SendPacket(new SyncEquipment
+                {
+                    PlayerSlot = dp.PlayerSlot,
+                    ItemSlot = (byte)i,
+                    Stack = (short)remaining,
+                    Prefix = it.prefix,
+                    ItemType = (short)it.type,
+                });
+            }
+            count -= take;
+        }
+    }
+
+    private static bool AddToInventory(DummyPlayer dp, Player plr, int type, int stack, byte prefix)
+    {
+        // Попробовать существующий стек с тем же типом (если maxStack > 1)
+        for (int i = 0; i < 58; i++)
+        {
+            var it = plr.inventory[i];
+            if (it == null || it.IsAir) continue;
+            if (it.type != type) continue;
+            int max = it.maxStack;
+            if (it.stack >= max) continue;
+            int add = Math.Min(max - it.stack, stack);
+            if (add <= 0) continue;
+            it.stack += add;
+            dp.SendPacket(new SyncEquipment
+            {
+                PlayerSlot = dp.PlayerSlot,
+                ItemSlot = (byte)i,
+                Stack = (short)it.stack,
+                Prefix = it.prefix,
+                ItemType = (short)it.type,
+            });
+            stack -= add;
+            if (stack <= 0) return true;
+        }
+
+        // Найти свободный слот
+        for (int i = 0; i < 58; i++)
+        {
+            var it = plr.inventory[i];
+            if (it is null) continue;
+            if (!it.IsAir && it.stack > 0) continue;
+            it.SetDefaults(type);
+            it.stack = stack;
+            it.prefix = prefix;
+            dp.SendPacket(new SyncEquipment
+            {
+                PlayerSlot = dp.PlayerSlot,
+                ItemSlot = (byte)i,
+                Stack = (short)stack,
+                Prefix = prefix,
+                ItemType = (short)type,
+            });
+            return true;
+        }
+        return false;
+    }
+}
