@@ -6,24 +6,24 @@ using static FakePlayer.Plugin;
 
 namespace FakePlayer;
 
-#region 角色文件物品
+#region juesewenjianwupin
 public class FakeRole
 {
-    [JsonProperty("进度参考", Order = -100)]
+    [JsonProperty("jinducankao", Order = -100)]
     public List<string> Reference { get; set; } = new List<string>();
-    [JsonProperty("阶段值", Order = 0)]   // 数值越大越高级，肉前<肉后<花后等
+    [JsonProperty("jieduanzhi", Order = 0)]   // shuzhiyuedayuegaoji，rouqian<rouhou<huahoudeng
     public int Tier { get; set; } = -1;
-    [JsonProperty("进度限制", Order = 1)]
+    [JsonProperty("jinduxianzhi", Order = 1)]
     public List<string> Limit { get; set; } = new();
-    [JsonProperty("物品数组", Order = 2)]
+    [JsonProperty("wupinshuzu", Order = 2)]
     public NetItem[] Items { get; set; } = new NetItem[99];
 }
 #endregion
 
 internal static class RoleMgr
 {
-    #region 创建目录
-    private static readonly string RoleDir = Path.Combine(TShock.SavePath, PluginName, "角色模板");
+    #region chuangjianmulu
+    private static readonly string RoleDir = Path.Combine(TShock.SavePath, PluginName, "juesemuban");
     public static string GetPath(string name) => Path.Combine(RoleDir, $"{name}.json");
     public static void Init()
     {
@@ -32,7 +32,7 @@ internal static class RoleMgr
     }
     #endregion
 
-    #region 保存角色文件
+    #region baocunjuesewenjian
     public static bool Save(string name, FakeRole data)
     {
         try
@@ -41,18 +41,18 @@ internal static class RoleMgr
             data.Reference.Clear();
             data.Reference =
             [ 
-                "0 无 | 1 克眼 | 2 史王 | 3 世吞 | 4 克脑 | 5 世吞或克脑 | 6 巨鹿 | 7 蜂王 | 8 骷髅王前 | 9 骷髅王后",
-                "10 肉前 | 11 肉后 | 12 毁灭者 | 13 双子魔眼 | 14 机械骷髅王 | 15 世花 | 16 石巨人 | 17 史后 | 18 光女 | 19 猪鲨",
-                "20 拜月 | 21 月总 | 22 哀木 | 23 南瓜王 | 24 尖叫怪 | 25 冰雪女王 | 26 圣诞坦克 | 27 火星飞碟 | 28 小丑",
-                "29 日耀柱 | 30 星旋柱 | 31 星云柱 | 32 星尘柱 | 33 一王后 | 34 三王后 | 35 一柱后 | 36 四柱后",
-                "37 哥布林 | 38 海盗 | 39 霜月 | 40 血月 | 41 雨天 | 42 白天 | 43 夜晚 | 44 大风天 | 45 万圣节 | 46 圣诞节 | 47 派对",
-                "48 旧日一 | 49 旧日二 | 50 旧日三 | 51 醉酒种子 | 52 十周年 | 53 ftw种子 | 54 蜜蜂种子 | 55 饥荒种子",
-                "56 颠倒种子 | 57 陷阱种子 | 58 天顶种子",
-                "59 森林 | 60 丛林 | 61 沙漠 | 62 雪原 | 63 洞穴 | 64 海洋 | 65 地表 | 66 太空 | 67 地狱 | 68 神圣 | 69 蘑菇",
-                "70 腐化 | 71 猩红 | 72 邪恶 | 73 地牢 | 74 墓地 | 75 蜂巢 | 76 神庙 | 77 沙尘暴 | 78 天空 | 79 微光",
-                "80 满月 | 81 亏凸月 | 82 下弦月 | 83 残月 | 84 新月 | 85 娥眉月 | 86 上弦月 | 87 盈凸月",
-                "阶段值:越大越高级,花后80>肉后79>骷髅王78,确保不会被低级角色覆盖高级角色",
-                "可通过/f sv 角色名 将自己当前背包保存为角色文件",
+                "0 wu | 1 keyan | 2 shiwang | 3 shitun | 4 kenao | 5 shitunhuokenao | 6 julu | 7 fengwang | 8 kulouwangqian | 9 kulouwanghou",
+                "10 rouqian | 11 rouhou | 12 huimiezhe | 13 shuangzimoyan | 14 jixiekulouwang | 15 shihua | 16 shijuren | 17 shihou | 18 guangnv | 19 zhusha",
+                "20 baiyue | 21 yuezong | 22 aimu | 23 nanguawang | 24 jianjiaoguai | 25 bingxuenvwang | 26 shengdantanke | 27 huoxingfeidie | 28 xiaochou",
+                "29 riyaozhu | 30 xingxuanzhu | 31 xingyunzhu | 32 xingchenzhu | 33 yiwanghou | 34 sanwanghou | 35 yizhuhou | 36 sizhuhou",
+                "37 gebulin | 38 haidao | 39 shuangyue | 40 xueyue | 41 yutian | 42 baitian | 43 yewan | 44 dafengtian | 45 wanshengjie | 46 shengdanjie | 47 paidui",
+                "48 jiuriyi | 49 jiurier | 50 jiurisan | 51 zuijiuzhongzi | 52 shizhounian | 53 ftwzhongzi | 54 mifengzhongzi | 55 jihuangzhongzi",
+                "56 diandaozhongzi | 57 xianjingzhongzi | 58 tiandingzhongzi",
+                "59 senlin | 60 conglin | 61 shamo | 62 xueyuan | 63 dongxue | 64 haiyang | 65 dibiao | 66 taikong | 67 diyu | 68 shensheng | 69 mogu",
+                "70 fuhua | 71 xinghong | 72 xiee | 73 dilao | 74 mudi | 75 fengchao | 76 shenmiao | 77 shachenbao | 78 tiankong | 79 weiguang",
+                "80 manyue | 81 kuituyue | 82 xiaxianyue | 83 canyue | 84 xinyue | 85 emeiyue | 86 shangxianyue | 87 yingtuyue",
+                "jieduanzhi:yuedayuegaoji,huahou80>rouhou79>kulouwang78,quebaobuhuibeidijijuesefugaigaojijuese",
+                "ketongguo/f sv jueseming jiangzijidangqianbeibaobaocunweijuesewenjian",
             ];
 
             string json = JsonConvert.SerializeObject(data, Formatting.Indented);
@@ -61,13 +61,13 @@ internal static class RoleMgr
         }
         catch (Exception ex)
         {
-            TShock.Log.ConsoleError($"保存角色模板失败: {ex.Message}");
+            TShock.Log.ConsoleError($"baocunjuesemubanshibai: {ex.Message}");
             return false;
         }
     }
     #endregion
 
-    #region 保存所有文件
+    #region baocunsuoyouwenjian
     public static void SaveAll()
     {
         foreach (var name in ListNames())
@@ -81,7 +81,7 @@ internal static class RoleMgr
     }
     #endregion
 
-    #region 读取角色文件
+    #region duqujuesewenjian
     public static FakeRole? Load(string name)
     {
         string path = GetPath(name);
@@ -93,13 +93,13 @@ internal static class RoleMgr
         }
         catch (Exception ex)
         {
-            TShock.Log.ConsoleError($"加载角色模板失败: {ex.Message}");
+            TShock.Log.ConsoleError($"jiazaijuesemubanshibai: {ex.Message}");
             return null;
         }
     }
     #endregion
 
-    #region 删除角色文件
+    #region shanchujuesewenjian
     public static bool Delete(string name)
     {
         string path = GetPath(name);
@@ -109,7 +109,7 @@ internal static class RoleMgr
     }
     #endregion
 
-    #region 列出角色文件
+    #region liechujuesewenjian
     public static List<string> ListNames()
     {
         Init();
@@ -121,7 +121,7 @@ internal static class RoleMgr
     }
     #endregion
 
-    #region 创建预设模板（使用原版槽位）
+    #region chuangjianyushemuban（shiyongyuanbancaowei）
     public static void SetDefaultRoles()
     {
         if (Directory.GetFiles(RoleDir, "*.json").Length > 0) return;
@@ -132,7 +132,7 @@ internal static class RoleMgr
                 items[slot] = new NetItem(type, stack, prefix, favorited);
         }
 
-        // 默认模板（通用）
+        // morenmuban（tongyong）
         // 6c: Tier=-1 у всех дефолтных шаблонов — они только для ручного /bt equip и не применяются
         // авто-выбором в OnNpcKilled (иначе любой убитый босс затирал бы инвентарь бота шаблоном).
         // Авто-роли: /f sv <имя> <tier> (см. docs/RUNBOOK.md).
@@ -154,9 +154,9 @@ internal static class RoleMgr
         Put(def.Items, PlayerItemSlotID.Armor0 + 1, ItemID.RobotShirt);
         Put(def.Items, PlayerItemSlotID.Armor0 + 2, ItemID.RobotPants);
         Put(def.Items, PlayerItemSlotID.Armor0 + 3, ItemID.Magiluminescence);
-        Save("默认", def);
+        Save("moren", def);
 
-        // 战士
+        // zhanshi
         var war = new FakeRole();
         Put(war.Items, PlayerItemSlotID.Inventory0, ItemID.WoodenSword);
         Put(war.Items, PlayerItemSlotID.Inventory0 + 1, ItemID.CopperPickaxe);
@@ -175,9 +175,9 @@ internal static class RoleMgr
         Put(war.Items, PlayerItemSlotID.Armor0 + 1, ItemID.RobotShirt);
         Put(war.Items, PlayerItemSlotID.Armor0 + 2, ItemID.RobotPants);
         Put(war.Items, PlayerItemSlotID.Armor0 + 3, ItemID.Magiluminescence);
-        Save("战士", war);
+        Save("zhanshi", war);
 
-        // 射手
+        // sheshou
         var rng = new FakeRole();
         Put(rng.Items, PlayerItemSlotID.Inventory0, ItemID.IronBow);
         Put(rng.Items, PlayerItemSlotID.Inventory0 + 1, ItemID.CopperPickaxe);
@@ -197,9 +197,9 @@ internal static class RoleMgr
         Put(rng.Items, PlayerItemSlotID.Armor0 + 1, ItemID.RobotShirt);
         Put(rng.Items, PlayerItemSlotID.Armor0 + 2, ItemID.RobotPants);
         Put(rng.Items, PlayerItemSlotID.Armor0 + 3, ItemID.Magiluminescence);
-        Save("射手", rng);
+        Save("sheshou", rng);
 
-        // 法师
+        // fashi
         var mag = new FakeRole();
         Put(mag.Items, PlayerItemSlotID.Inventory0, ItemID.WandofSparking);
         Put(mag.Items, PlayerItemSlotID.Inventory0 + 1, ItemID.CopperPickaxe);
@@ -218,9 +218,9 @@ internal static class RoleMgr
         Put(mag.Items, PlayerItemSlotID.Armor0 + 1, ItemID.RobotShirt);
         Put(mag.Items, PlayerItemSlotID.Armor0 + 2, ItemID.RobotPants);
         Put(mag.Items, PlayerItemSlotID.Armor0 + 3, ItemID.Magiluminescence);
-        Save("法师", mag);
+        Save("fashi", mag);
 
-        // 召唤师
+        // zhaohuanshi
         var sum = new FakeRole();
         Put(sum.Items, PlayerItemSlotID.Inventory0, ItemID.ThornWhip);
         Put(sum.Items, PlayerItemSlotID.Inventory0 + 1, ItemID.CopperPickaxe);
@@ -239,7 +239,7 @@ internal static class RoleMgr
         Put(sum.Items, PlayerItemSlotID.Armor0 + 1, ItemID.RobotShirt);
         Put(sum.Items, PlayerItemSlotID.Armor0 + 2, ItemID.RobotPants);
         Put(sum.Items, PlayerItemSlotID.Armor0 + 3, ItemID.Magiluminescence);
-        Save("召唤", sum);
+        Save("zhaohuan", sum);
     }
     #endregion
 }

@@ -41,43 +41,43 @@ using Point = Microsoft.Xna.Framework.Point;
 namespace FakePlayer;
 
 /// <summary>
-/// 假人玩家，模拟真实玩家的网络行为
+/// jiarenwanjia，monizhenshiwanjiadewangluoxingwei
 /// </summary>
 internal class DummyPlayer
 {
-    // 假人占用的槽位（0~255）
+    // jiarenzhanyongdecaowei（0~255）
     public byte PlayerSlot { get; private set; }
-    // 客户端版本标识，需与服务器匹配
+    // kehuduanbanbenbiaoshi，xuyufuwuqipipei
     public string CurRelease = Config.Version;
 
-    // 是否已进入世界
+    // shifouyijinrushijie
     public bool IsPlaying { get; private set; }
-    // 假人是否活跃（已连接且未关闭）
+    // jiarenshifouhuoyue（yilianjieqieweiguanbi）
     public bool Active { get; private set; }
 
-    // TShock 假人玩家对象
+    // TShock jiarenwanjiaduixiang
     public TSPlayer TSPlayer => TShock.Players[this.PlayerSlot];
-    // 跟随的目标玩家
+    // gensuidemubiaowanjia
     public TSPlayer? Follow { get; set; }
 
-    public byte Team;                     // 假人队伍
-    public long LastTP;                   // 上次超距离传送帧
-    public long LastJump;                 // 上次跳跃
-    public long LastAction;               // 行动间隔帧
+    public byte Team;                     // jiarenduiwu
+    public long LastTP;                   // shangcichaojulichuansongzhen
+    public long LastJump;                 // shangcitiaoyue
+    public long LastAction;               // xingdongjiangezhen
 
-    public Vector2 RoamPos { get; set; } = Vector2.Zero;  // 漫游坐标
-    public DateTime NextRoamTime { get; set; } = DateTime.MinValue; // 漫游时间
+    public Vector2 RoamPos { get; set; } = Vector2.Zero;  // manyouzuobiao
+    public DateTime NextRoamTime { get; set; } = DateTime.MinValue; // manyoushijian
 
-    public long DodgeCD = 0;           // 躲避弹幕冷却剩余帧数
+    public long DodgeCD = 0;           // duobidanmulengqueshengyuzhenshu
 
-    public int BlockedTimer;            // 连续受阻帧数
-    public Vector2 StuckPos;            // 上次记录的位置
+    public int BlockedTimer;            // lianxushouzuzhenshu
+    public Vector2 StuckPos;            // shangcijiludeweizhi
 
-    public int UseTime { get; set; }      // 武器使用冷却剩余帧数
-    public Dictionary<int, int> ProjCycleIdx { get; set; }     // 弹幕循环索引
+    public int UseTime { get; set; }      // wuqishiyonglengqueshengyuzhenshu
+    public Dictionary<int, int> ProjCycleIdx { get; set; }     // danmuxunhuansuoyin
 
     public int RoleTier { get; set; } = -1;
-    public bool RoleLocked { get; set; }  // -1 表示未加载任何角色
+    public bool RoleLocked { get; set; }  // -1 biaoshiweijiazairenhejuese
 
     // Осознанно выбранный слот оружия (горячая панель 0..9): из него бьёт TryAtk и его же
     // шлём в PlayerControls.SelectedItem. Выбирается ApplyRole по лучшему урону.
@@ -157,9 +157,9 @@ internal class DummyPlayer
     internal void RegisterHurt(int dmg) { DamageTakenTotal += dmg; HitsTaken++; LastHurtTick = Plugin.Tick; }
     internal void RegisterDeath() { DeathCount++; }
 
-    private readonly string UUID;     // 假人设备ID
-    private readonly string Password;     // 假人密码
-    private readonly SyncPlayer PlayerInfo;    // 假人外观
+    private readonly string UUID;     // jiarenshebeiID
+    private readonly string Password;     // jiarenmima
+    private readonly SyncPlayer PlayerInfo;    // jiarenwaiguan
     private readonly Dictionary<Type, Action<object>> handlers = [];
     private readonly TrClient client;
     private Timer timer = null!;
@@ -174,7 +174,7 @@ internal class DummyPlayer
         this.UUID = uuid;
         this.Password = password;
         this.client = new TrClient();
-        this.InternalOn(); // 注册包处理器
+        this.InternalOn(); // zhucebaochuliqi
 
         this.Team = team;
 
@@ -184,7 +184,7 @@ internal class DummyPlayer
         this.ProjCycleIdx = new Dictionary<int, int>();
     }
 
-    #region 发送网络包（自动填充玩家索引）
+    #region fasongwangluobao（zidongtianchongwanjiasuoyin）
     public void SendPacket(INetPacket packet)
     {
         if (packet is IPlayerSlot ips)
@@ -193,7 +193,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region 关闭假人连接并释放资源
+    #region guanbijiarenlianjiebingshifangziyuan
     public void Close()
     {
         if (!this.Active && this.timer == null) return;
@@ -207,12 +207,12 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region 连接与断连
+    #region lianjieyuduanlian
     public void Hello(string m) => this.SendPacket(new ClientHello { Version = m });
     public void KillServer() => this.client?.KillServer();
     #endregion
 
-    #region 请求加载指定区域的地图数据
+    #region qingqiujiazaizhidingquyudeditushuju
     public void TileGetSection(int x, int y)
     {
         SendPacket(new RequestTileData
@@ -222,7 +222,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region 生成假人（指定坐标）
+    #region shengchengjiaren（zhidingzuobiao）
     public void Spawn(short x, short y, TrPlayerSpawnContext context = TrPlayerSpawnContext.SpawningIntoWorld)
     {
         this.SendPacket(new SpawnPlayer
@@ -234,7 +234,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region 发送玩家数据（UUID、外观、生命值、空背包等）
+    #region fasongwanjiashuju（UUID、waiguan、shengmingzhi、kongbeibaodeng）
     public void SendPlayer(string uuid)
     {
         this.SendPacket(new ClientUUID() { UUID = uuid });
@@ -247,7 +247,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region 发送聊天消息（支持命令）
+    #region fasongliaotianxiaoxi（zhichimingling）
     public void ChatText(string message)
     {
         var packet = new NetTextModule
@@ -263,7 +263,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region 发送心跳包,通知服务器假人仍活跃
+    #region fasongxintiaobao,tongzhifuwuqijiarenrenghuoyue
     private void OnFrame(object? state)
     {
         try
@@ -279,7 +279,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region 注册指定类型包的处理器
+    #region zhucezhidingleixingbaodechuliqi
     public void On<T>(Action<T> handler)
     {
         void Handler(object p)
@@ -294,7 +294,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region 监听所有包处理器
+    #region jiantingsuoyoubaochuliqi
     public void InternalOn()
     {
         this.On<StatusText>(s => { Plugin.Log($"<- [{PlayerInfo.Name}] StatusText: {s.Text}"); OnChat?.Invoke(this, s.Text, new TrColor()); });
@@ -324,7 +324,7 @@ internal class DummyPlayer
             }
         });
 
-        // 已登录发送请求世界信息
+        // yidenglufasongqingqiushijiexinxi
         this.On<StartPlaying>(_ =>
         {
             Plugin.Log($"<- [{PlayerInfo.Name}] StartPlaying");
@@ -354,7 +354,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region 启动主循环（TCP 连接 + 接收线程）
+    #region qidongzhuxunhuan（TCP lianjie + jieshouxiancheng）
     public void GameLoop(string host, int port, string password)
     {
         this.client.Connect(host, port);
@@ -367,7 +367,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region 发送握手、处理密码请求、启动接收线程
+    #region fasongwoshou、chulimimaqingqiu、qidongjieshouxiancheng
     private void GameLoopInternal(string password)
     {
         this.Hello(this.CurRelease);
@@ -406,25 +406,25 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region 获取假人状态信息
+    #region huoqujiarenzhuangtaixinxi
     /// <summary>
-    /// 获取假人当前状态（跟随、工作、战斗、漫游、空闲）
+    /// huoqujiarendangqianzhuangtai（gensui、gongzuo、zhandou、manyou、kongxian）
     /// </summary>
     public string GetStatus()
     {
         if (!Active)
-            return "未连接";
-        if (UseTime > 0)  // 武器冷却中，表示最近攻击过
-            return "战斗";
+            return "weilianjie";
+        if (UseTime > 0)  // wuqilengquezhong，biaoshizuijingongjiguo
+            return "zhandou";
         if (RoamPos != Vector2.Zero && NextRoamTime > DateTime.UtcNow)
-            return "漫游";
+            return "manyou";
         if (Follow != null)
-            return "跟随";
-        return "空闲";
+            return "gensui";
+        return "kongxian";
     }
     #endregion
 
-    #region 发送同步弹幕包
+    #region fasongtongbudanmubao
     internal void SyncProj(short whoAmI, Vector2 pos, Vector2 vel, int type, int dmg = 0, float kb = 0)
     {
         this.SendPacket(new SyncProjectile
@@ -440,7 +440,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region 发送移除弹幕包
+    #region fasongyichudanmubao
     internal void KillProj(short whoAmI)
     {
         this.SendPacket(new KillProjectile
@@ -451,7 +451,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region 发送伤害Npc包
+    #region fasongshanghaiNpcbao
     /// <summary>Описание текущего оружия бота (для логов удара): слот + предмет + урон.</summary>
     internal string WeaponDesc()
     {

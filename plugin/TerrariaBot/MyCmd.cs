@@ -15,7 +15,7 @@ namespace FakePlayer;
 
 internal class MyCmd
 {
-    #region 指令参数
+    #region zhilingcanshu
     public static string cmd => "fake";
     public static string prem => $"{cmd}.use";
     public static bool IsAdmin(TSPlayer plr) => plr.HasPermission($"{cmd}.admin");
@@ -24,39 +24,39 @@ internal class MyCmd
     {
         if (!plr.RealPlayer)
         {
-            plr.SendMessage($"请进入游戏后再使用{PluginName}的{cmd}指令", 240, 250, 150);
+            plr.SendMessage($"qingjinruyouxihouzaishiyong{PluginName}de{cmd}zhiling", 240, 250, 150);
             return false;
         }
         return true;
     }
     #endregion
 
-    #region 菜单指令
+    #region caidanzhiling
     private static void Help(TSPlayer plr)
     {
         var sb = new StringBuilder();
         if (!plr.RealPlayer)
             sb.AppendLine($"\n《{PluginName}》");
         else
-            sb.AppendLine($"\n{ItemIcon(ItemID.NebulaPickup3)}[c/AD89D5:假][c/D68ACA:人][c/DF909A:插][c/E5A894:件]{ItemIcon(ItemID.NebulaPickup2)} {ItemIcon(ItemID.FragmentVortex)}[c/F2F2C7:开发] [c/BFDFEA:by] [c/00FFFF:少司命、羽学] {ItemIcon(ItemID.FragmentStardust)}");
+            sb.AppendLine($"\n{ItemIcon(ItemID.NebulaPickup3)}[c/AD89D5:jia][c/D68ACA:ren][c/DF909A:cha][c/E5A894:jian]{ItemIcon(ItemID.NebulaPickup2)} {ItemIcon(ItemID.FragmentVortex)}[c/F2F2C7:kaifa] [c/BFDFEA:by] [c/00FFFF:shaosiming、yuxue] {ItemIcon(ItemID.FragmentStardust)}");
 
-        sb.AppendLine($"/{cmd} add [索引/all] --创建重连(re)");
-        sb.AppendLine($"/{cmd} del [索引/all] --移除假人(rm)");
-        sb.AppendLine($"/{cmd} me [索引/all] --跟随自己(fm)");
-        sb.AppendLine($"/{cmd} list --假人列表(ls)");
-        sb.AppendLine($"/{cmd} item [索引] --查询背包(i)");
-        sb.AppendLine($"/{cmd} set [索引] --修改背包(s)");
-        sb.AppendLine($"/{cmd} save --将自己保存角色(sv)");
-        sb.AppendLine($"/{cmd} load --将角色设给假人(ap)");
-        sb.AppendLine($"/{cmd} role --列出所有角色(rl)");
+        sb.AppendLine($"/{cmd} add [suoyin/all] --chuangjianzhonglian(re)");
+        sb.AppendLine($"/{cmd} del [suoyin/all] --yichujiaren(rm)");
+        sb.AppendLine($"/{cmd} me [suoyin/all] --gensuiziji(fm)");
+        sb.AppendLine($"/{cmd} list --jiarenliebiao(ls)");
+        sb.AppendLine($"/{cmd} item [suoyin] --chaxunbeibao(i)");
+        sb.AppendLine($"/{cmd} set [suoyin] --xiugaibeibao(s)");
+        sb.AppendLine($"/{cmd} save --jiangzijibaocunjuese(sv)");
+        sb.AppendLine($"/{cmd} load --jiangjueseshegeijiaren(ap)");
+        sb.AppendLine($"/{cmd} role --liechusuoyoujuese(rl)");
         if (IsAdmin(plr))
-            sb.AppendLine($"/{cmd} reset --重置所有假人数据和角色模板");
+            sb.AppendLine($"/{cmd} reset --zhongzhisuoyoujiarenshujuhejuesemuban");
 
         SendMess(plr, sb.ToString());
     }
     #endregion
 
-    #region 主指令
+    #region zhuzhiling
     internal static void MainCmd(CommandArgs args)
     {
         var plr = args.Player;
@@ -87,7 +87,7 @@ internal class MyCmd
                     Fakes[ci]!.ChatText(text);
                     BotBridge.SubmitSyntheticChat(Fakes[ci]!.TSPlayer, text);
                 }
-                else SendMess(plr, $"用法: /{cmd} chat [索引] [文本]");
+                else SendMess(plr, $"yongfa: /{cmd} chat [suoyin] [wenben]");
                 break;
             case "st": case "status":
                 for (int i = 0; i < Fakes.Length; i++)
@@ -103,111 +103,111 @@ internal class MyCmd
     }
     #endregion
 
-    #region 创建与重连
+    #region chuangjianyuzhonglian
     private static void AddFake(CommandArgs args)
     {
         var plr = args.Player;
 
-        // 无参数：只创建一个假人
+        // wucanshu：zhichuangjianyigejiaren
         if (args.Parameters.Count == 1)
         {
             CreateOne();
-            SendMess(plr, "已创建一个新假人");
+            SendMess(plr, "yichuangjianyigexinjiaren");
 
-            SendMess(plr, "\n《如果发现假人不动》");
-            SendMess(plr, "1.修改假人密码:/user password “名字” 123456");
-            SendMess(plr, "2.确认文件内的密码一致，以确保其正常登录：");
-            SendMess(plr, "登录密码位置：tshock/假人插件/假人/**.json");
+            SendMess(plr, "\n《ruguofaxianjiarenbudong》");
+            SendMess(plr, "1.xiugaijiarenmima:/user password “mingzi” 123456");
+            SendMess(plr, "2.querenwenjianneidemimayizhi，yiquebaoqizhengchangdenglu：");
+            SendMess(plr, "denglumimaweizhi：tshock/jiarenchajian/jiaren/**.json");
             return;
         }
 
-        // 两个参数：检查是否为 "all"
+        // lianggecanshu：jianchashifouwei "all"
         if (args.Parameters.Count == 2 && args.Parameters[1].ToLower() == "all")
         {
-            // 1. 关闭所有现有假人
+            // 1. guanbisuoyouxianyoujiaren
             for (int i = 0; i < Fakes.Length; i++)
             {
                 Fakes[i]?.Close();
                 Fakes[i] = null;
             }
 
-            // 2. 获取所有假人配置
+            // 2. huoqusuoyoujiarenpeizhi
             var fakes = DummyInfo.LoadAll();
             int success = 0;
             foreach (var info in fakes)
             {
-                // 创建前检查同名玩家是否已在线，若在线则跳过
+                // chuangjianqianjianchatongmingwanjiashifouyizaixian，ruozaixianzetiaoguo
                 if (TShock.Players.Any(p => p?.Name == info.Name))
                 {
-                    SendMess(plr, $"{info.Name} 已在线，跳过创建");
-                    continue; // 或记录失败次数
+                    SendMess(plr, $"{info.Name} yizaixian，tiaoguochuangjian");
+                    continue; // huojilushibaicishu
                 }
 
                 AddDummy(info);
                 success++;
             }
-            SendMess(plr, $"成功创建 {success} / {fakes.Count} 个假人");
+            SendMess(plr, $"chenggongchuangjian {success} / {fakes.Count} gejiaren");
             return;
         }
 
-        // 指定索引重连
+        // zhidingsuoyinzhonglian
         if (args.Parameters.Count == 2 && int.TryParse(args.Parameters[1], out var index))
         {
             var fake = Fakes[index];
             if (fake == null || fake.Active)
             {
-                SendMess(plr, "假人不存在或已经激活");
+                SendMess(plr, "jiarenbucunzaihuoyijingjihuo");
                 return;
             }
 
             fake.GameLoop("127.0.0.1", Netplay.ListenPort, TShock.Config.Settings.ServerPassword);
-            SendMess(plr, $"已重连假人 #{index}");
+            SendMess(plr, $"yizhonglianjiaren #{index}");
             return;
         }
 
-        // 第二个参数为自定义名字（仅登录已存在的配置文件）
+        // diergecanshuweizidingyimingzi（jindengluyicunzaidepeizhiwenjian）
         if (args.Parameters.Count == 2)
         {
             string name = args.Parameters[1];
 
-            // 检查名字是否已被占用（其他假人或真实玩家）
+            // jianchamingzishifouyibeizhanyong（qitajiarenhuozhenshiwanjia）
             if (TShock.Players.Any(p => p != null && p.Name == name) ||
                 Fakes.Any(f => f?.TSPlayer?.Name == name && f.Active))
             {
-                SendMess(plr, $"{name} 已在线");
+                SendMess(plr, $"{name} yizaixian");
                 return;
             }
 
-            // 查找是否已有该名字的假人配置文件
+            // chazhaoshifouyiyougaimingzidejiarenpeizhiwenjian
             var info = DummyInfo.Load(name);
             if (info == null)
             {
-                SendMess(plr, $"未找到名为 [{name}] 的假人配置文件");
+                SendMess(plr, $"weizhaodaomingwei [{name}] dejiarenpeizhiwenjian");
                 return;
             }
 
             AddDummy(info);
-            SendMess(plr, $"{name} 正在连接...");
+            SendMess(plr, $"{name} zhengzailianjie...");
             return;
         }
 
-        SendMess(plr, $"创建单个: /{cmd} add \n" +
-                      $"创建全部: /{cmd} add all \n" +
-                      $"指定重连: /{cmd} re [索引] \n" +
-                      $"指定登录: /{cmd} add [名字]");
+        SendMess(plr, $"chuangjiandange: /{cmd} add \n" +
+                      $"chuangjianquanbu: /{cmd} add all \n" +
+                      $"zhidingzhonglian: /{cmd} re [suoyin] \n" +
+                      $"zhidingdenglu: /{cmd} add [mingzi]");
     }
     #endregion
 
-    #region 列出假人
+    #region liechujiaren
     private static void ListFake(CommandArgs args)
     {
         if (Fakes.Length == 0)
         {
-            SendMess(args.Player, $"没有找到活跃的假人");
-            SendMess(args.Player, $"创建单个: /{cmd} add \n" +
-                                  $"创建全部: /{cmd} add all \n" +
-                                  $"指定重连: /{cmd} re [索引] \n" +
-                                  $"指定登录: /{cmd} add [名字]");
+            SendMess(args.Player, $"meiyouzhaodaohuoyuedejiaren");
+            SendMess(args.Player, $"chuangjiandange: /{cmd} add \n" +
+                                  $"chuangjianquanbu: /{cmd} add all \n" +
+                                  $"zhidingzhonglian: /{cmd} re [suoyin] \n" +
+                                  $"zhidingdenglu: /{cmd} add [mingzi]");
             return;
         }
 
@@ -215,76 +215,76 @@ internal class MyCmd
         {
             var dp = Fakes[i];
             if (dp?.TSPlayer != null && dp.TSPlayer.Active)
-                SendMess(args.Player, $"[{i}].{dp.TSPlayer.Name} 索引:{dp.PlayerSlot} 状态:{dp.GetStatus()}");
+                SendMess(args.Player, $"[{i}].{dp.TSPlayer.Name} suoyin:{dp.PlayerSlot} zhuangtai:{dp.GetStatus()}");
         }
     }
     #endregion
 
-    #region 移除假人
+    #region yichujiaren
     private static void Remove(CommandArgs args)
     {
         if (args.Parameters.Count < 2)
         {
-            SendMess(args.Player, $"用法: /{cmd} del 索引\n" +
-                                  $"或者: /{cmd} del all");
+            SendMess(args.Player, $"yongfa: /{cmd} del suoyin\n" +
+                                  $"huozhe: /{cmd} del all");
             return;
         }
         string param = args.Parameters[1].ToLower();
 
         if (param == "all")
         {
-            // 关闭所有现有假人并清空数组
+            // guanbisuoyouxianyoujiarenbingqingkongshuzu
             var count = 0;
             for (int i = 0; i < Fakes.Length; i++)
             {
                 if (Fakes[i] != null)
                 {
-                    Fakes[i]?.Close();   // 关闭假人连接
-                    Fakes[i] = null;    // 清除引用
+                    Fakes[i]?.Close();   // guanbijiarenlianjie
+                    Fakes[i] = null;    // qingchuyinyong
                     count++;
                 }
             }
-            SendMess(args.Player, $"已移除{count}个假人");
+            SendMess(args.Player, $"yiyichu{count}gejiaren");
             return;
         }
 
         if (!int.TryParse(param, out var index))
         {
-            SendMess(args.Player, "请输入正确的序号或 'all'!");
+            SendMess(args.Player, "qingshuruzhengquedexuhaohuo 'all'!");
             return;
         }
         if (index < 0 || index >= Fakes.Length)
         {
-            SendMess(args.Player, "假人不存在!");
+            SendMess(args.Player, "jiarenbucunzai!");
             return;
         }
 
         var fake = Fakes[index];
         if (fake == null || !fake.Active || !fake.IsPlaying)
         {
-            SendMess(args.Player, "假人未激活或未进入游戏!");
+            SendMess(args.Player, "jiarenweijihuohuoweijinruyouxi!");
             return;
         }
 
         fake.Close();
         Fakes[index] = null;
-        SendMess(args.Player, "假人移除成功!");
+        SendMess(args.Player, "jiarenyichuchenggong!");
     }
     #endregion
 
-    #region 跟随指令
+    #region gensuizhiling
     private static void Follow(CommandArgs args)
     {
         var plr = args.Player;
         if (args.Parameters.Count < 2)
         {
-            SendMess(plr, $"用法: /{cmd} me [索引|all]");
+            SendMess(plr, $"yongfa: /{cmd} me [suoyin|all]");
             return;
         }
 
         string param = args.Parameters[1].ToLower();
 
-        // 处理 all：切换所有活跃假人的跟随状态（跟随自己 ↔ 停止）
+        // chuli all：qiehuansuoyouhuoyuejiarendegensuizhuangtai（gensuiziji ↔ tingzhi）
         if (param == "all")
         {
             List<string> names = new();
@@ -296,60 +296,60 @@ internal class MyCmd
                 names.Add(d.TSPlayer.Name);
             }
 
-            SendMess(plr, names.Count <= 0 ? "没有可操作的假人" :
-                    $"已切换 {names.Count} 个跟随状态:\n{string.Join(",", names)}");
+            SendMess(plr, names.Count <= 0 ? "meiyoukecaozuodejiaren" :
+                    $"yiqiehuan {names.Count} gegensuizhuangtai:\n{string.Join(",", names)}");
             return;
         }
 
-        // 处理索引：切换指定假人的跟随状态
+        // chulisuoyin：qiehuanzhidingjiarendegensuizhuangtai
         if (!int.TryParse(param, out int idx) || idx < 0 || idx >= Fakes.Length || Fakes[idx] == null)
         {
-            SendMess(plr, "无效的假人索引");
+            SendMess(plr, "wuxiaodejiarensuoyin");
             return;
         }
 
         var dummy = Fakes[idx];
         if (dummy == null || !dummy.Active || !dummy.IsPlaying)
         {
-            SendMess(plr, "假人未激活或未进入游戏");
+            SendMess(plr, "jiarenweijihuohuoweijinruyouxi");
             return;
         }
 
         dummy.Follow = dummy.Follow == plr ? null : plr;
-        SendMess(plr, $"假人 {dummy.TSPlayer.Name} 现在{(dummy.Follow == plr ? "跟随你" : "停止跟随")}");
+        SendMess(plr, $"jiaren {dummy.TSPlayer.Name} xianzai{(dummy.Follow == plr ? "gensuini" : "tingzhigensui")}");
     }
     #endregion
 
-    #region 查询假人背包（只显示基础槽位）
+    #region chaxunjiarenbeibao（zhixianshijichucaowei）
     private static void ShowInv(CommandArgs args)
     {
         var plr = args.Player;
         if (args.Parameters.Count < 2 || !int.TryParse(args.Parameters[1], out var idx))
         {
-            SendMess(plr, $"用法: /{cmd} i [索引]");
+            SendMess(plr, $"yongfa: /{cmd} i [suoyin]");
             return;
         }
 
         if (idx < 0 || idx >= Fakes.Length)
         {
-            SendMess(plr, $"假人 #{idx} 不存在");
+            SendMess(plr, $"jiaren #{idx} bucunzai");
             return;
         }
 
         var fake = Fakes[idx];
         if (fake == null || !fake.Active || !fake.IsPlaying)
         {
-            SendMess(plr, "假人未进入游戏");
+            SendMess(plr, "jiarenweijinruyouxi");
             return;
         }
 
         var p = fake.TSPlayer.TPlayer;
         var sb = new StringBuilder();
-        sb.AppendLine($"{p.name} 的全部装备:");
+        sb.AppendLine($"{p.name} dequanbuzhuangbei:");
 
         void AddRange(string title, int startSlot, int count, int maxPerLine = 8)
         {
-            // 先收集所有非空物品的显示字符串
+            // xianshoujisuoyoufeikongwupindexianshizifuchuan
             var items = new List<string>();
             for (int i = 0; i < count; i++)
             {
@@ -363,13 +363,13 @@ internal class MyCmd
                 }
             }
 
-            // 没有任何物品则跳过标题
+            // meiyourenhewupinzetiaoguobiaoti
             if (items.Count == 0) return;
 
-            // 输出标题
+            // shuchubiaoti
             sb.AppendLine($"\n[c/AD89D5:{title}:]");
 
-            // 按行输出物品
+            // anxingshuchuwupin
             for (int i = 0; i < items.Count; i++)
             {
                 sb.Append(items[i] + " ");
@@ -378,22 +378,22 @@ internal class MyCmd
             if (items.Count % maxPerLine != 0) sb.AppendLine();
         }
 
-        AddRange("主要背包", PlayerItemSlotID.Inventory0, 58, 10);
-        AddRange("盔甲饰品", PlayerItemSlotID.Armor0, 20, 8);
-        AddRange("工具栏位", PlayerItemSlotID.Misc0, 5, 5);
+        AddRange("zhuyaobeibao", PlayerItemSlotID.Inventory0, 58, 10);
+        AddRange("kuijiashipin", PlayerItemSlotID.Armor0, 20, 8);
+        AddRange("gongjulanwei", PlayerItemSlotID.Misc0, 5, 5);
 
         var sel = p.inventory[p.selectedItem];
         if (!sel.IsAir)
-            sb.Append($"\n当前手持: {ItemIcon(sel.type, sel.stack)}");
+            sb.Append($"\ndangqianshouchi: {ItemIcon(sel.type, sel.stack)}");
 
         SendMess(plr, sb.ToString());
     }
     #endregion
 
-    #region 创建单个假人
+    #region chuangjiandangejiaren
     public static void CreateOne(TSPlayer? lookAt = null)
     {
-        // 获取下一个未使用的假人配置（按顺序第一个未被使用的假人名称）
+        // huoquxiayigeweishiyongdejiarenpeizhi（anshunxudiyigeweibeishiyongdejiarenmingcheng）
         var all = DummyInfo.LoadAll();
         var Names = new HashSet<string>();
         foreach (var f in Fakes)
@@ -414,7 +414,7 @@ internal class MyCmd
 
         if (newInfo == null)
         {
-            // 所有假人配置都已在线，动态生成一个临时假人
+            // suoyoujiarenpeizhidouyizaixian，dongtaishengchengyigelinshijiaren
             newInfo = new FInfo();
             newInfo.SetRandom(all.Count + 1);
         }
@@ -435,7 +435,7 @@ internal class MyCmd
         int slot = FindEmptySlot();
         if (slot == -1)
         {
-            TShock.Log.ConsoleError("假人插件: 服务器已满人，无法创建新假人");
+            TShock.Log.ConsoleError("jiarenchajian: fuwuqiyimanren，wufachuangjianxinjiaren");
             return;
         }
 
@@ -478,14 +478,14 @@ internal class MyCmd
     }
     #endregion
 
-    #region 设置假人指定槽位
+    #region shezhijiarenzhidingcaowei
     private static void SetItem(CommandArgs args)
     {
         var plr = args.Player;
         if (!InGame(plr)) return;
         if (args.Parameters.Count < 2)
         {
-            SendMess(plr, $"用法: /{cmd} s [索引] [槽位] \n或者: /{cmd} s all [槽位]");
+            SendMess(plr, $"yongfa: /{cmd} s [suoyin] [caowei] \nhuozhe: /{cmd} s all [caowei]");
             ItemInfo(plr.TPlayer, plr.SelectedItem);
             return;
         }
@@ -495,51 +495,51 @@ internal class MyCmd
         int idx = -1;
         int slot = -1;
 
-        // 情况1：所有假人
+        // qingkuang1：suoyoujiaren
         if (firstParam == "all")
         {
             setAll = true;
             if (args.Parameters.Count < 3 || !int.TryParse(args.Parameters[2], out slot))
             {
-                SendMess(plr, $"用法: /{cmd} s all [槽位]");
+                SendMess(plr, $"yongfa: /{cmd} s all [caowei]");
                 return;
             }
         }
         else
         {
-            // 情况2：指定索引
+            // qingkuang2：zhidingsuoyin
             if (!int.TryParse(args.Parameters[1], out idx))
             {
-                SendMess(plr, "无效的假人索引");
+                SendMess(plr, "wuxiaodejiarensuoyin");
                 return;
             }
             if (idx < 0 || idx >= Fakes.Length || Fakes[idx] == null)
             {
-                SendMess(plr, $"假人 #{idx} 不存在");
+                SendMess(plr, $"jiaren #{idx} bucunzai");
                 return;
             }
             if (args.Parameters.Count >= 3 && !int.TryParse(args.Parameters[2], out slot))
             {
-                SendMess(plr, "无效的槽位值");
+                SendMess(plr, "wuxiaodecaoweizhi");
                 return;
             }
         }
 
-        // 槽位默认值：如果没指定，使用玩家当前选中槽位
+        // caoweimorenzhi：ruguomeizhiding，shiyongwanjiadangqianxuanzhongcaowei
         if (slot == -1)
             slot = PlayerItemSlotID.Inventory0 + plr.TPlayer.selectedItem;
 
         int maxBaseSlot = PlayerItemSlotID.MiscDye0 + 5; // 98
         if (slot < 0 || slot >= maxBaseSlot)
         {
-            SendMess(plr, $"槽位 {slot} 不可同步（仅支持主背包/盔甲/染料/饰品/工具栏）");
+            SendMess(plr, $"caowei {slot} buketongbu（jinzhichizhubeibao/kuijia/ranliao/shipin/gongjulan）");
             return;
         }
 
         var item = plr.SelectedItem;
         if (item == null || item.IsAir)
         {
-            SendMess(plr, "你手上没有物品");
+            SendMess(plr, "nishoushangmeiyouwupin");
             return;
         }
 
@@ -555,7 +555,7 @@ internal class MyCmd
                     cnt++;
                 }
             }
-            SendMess(plr, $"已将物品 {ItemIcon(item.type, item.stack)} 设置到 {cnt} 个假人槽位 {slot}");
+            SendMess(plr, $"yijiangwupin {ItemIcon(item.type, item.stack)} shezhidao {cnt} gejiarencaowei {slot}");
             return;
         }
         else
@@ -563,31 +563,31 @@ internal class MyCmd
             var dp = Fakes[idx];
             if (dp == null || !dp.Active || !dp.IsPlaying)
             {
-                SendMess(plr, "假人未激活或未进入游戏");
+                SendMess(plr, "jiarenweijihuohuoweijinruyouxi");
                 return;
             }
             SetSlotItem(dp, slot, item);
-            SendMess(plr, $"已将 {dp.TSPlayer.Name} 的槽位 [c/FA6866:{slot}] 设置为 {ItemIcon(item.type, item.stack)}");
+            SendMess(plr, $"yijiang {dp.TSPlayer.Name} decaowei [c/FA6866:{slot}] shezhiwei {ItemIcon(item.type, item.stack)}");
         }
     }
     #endregion
 
-    #region 保存角色模板（只保存基础槽位）
+    #region baocunjuesemuban（zhibaocunjichucaowei）
     private static void SaveRole(CommandArgs args)
     {
         var plr = args.Player;
         if (!InGame(plr)) return;
         if (args.Parameters.Count < 2)
         {
-            SendMess(plr, $"用法: /{cmd} sv [角色名]");
-            SendMess(plr, $"用法: /{cmd} sv [角色名] [阶级数]");
+            SendMess(plr, $"yongfa: /{cmd} sv [jueseming]");
+            SendMess(plr, $"yongfa: /{cmd} sv [jueseming] [jiejishu]");
             return;
         }
         string name = args.Parameters[1];
         var data = new FakeRole();
 
-        // 解析阶级数参数
-        int tier = -1; // 默认值
+        // jiexijiejishucanshu
+        int tier = -1; // morenzhi
         if (args.Parameters.Count >= 3 && int.TryParse(args.Parameters[2], out int Tier))
         {
             tier = Tier;
@@ -609,36 +609,36 @@ internal class MyCmd
             }
         }
 
-        // 只保存基础槽位（0~97）
+        // zhibaocunjichucaowei（0~97）
         CopyToRole(t.inventory, PlayerItemSlotID.Inventory0);
         CopyToRole(t.armor, PlayerItemSlotID.Armor0);
         CopyToRole(t.dye, PlayerItemSlotID.Dye0);
         CopyToRole(t.miscEquips, PlayerItemSlotID.Misc0);
         CopyToRole(t.miscDyes, PlayerItemSlotID.MiscDye0);
 
-        // 垃圾槽单独处理
+        // lajicaodanduchuli
         if (PlayerItemSlotID.TrashItem < data.Items.Length)
             data.Items[PlayerItemSlotID.TrashItem] = new NetItem(t.trashItem.type, t.trashItem.stack, t.trashItem.prefix, t.trashItem.favorited);
 
-        // 其他槽位（虚空袋、时装等）不保存，避免加载时越界
+        // qitacaowei（xukongdai、shizhuangdeng）bubaocun，bimianjiazaishiyuejie
         if (RoleMgr.Save(name, data))
-            SendMess(plr, $"角色 [{name}] 已保存！");
+            SendMess(plr, $"juese [{name}] yibaocun！");
         else
-            SendMess(plr, "保存失败，请检查日志。");
+            SendMess(plr, "baocunshibai，qingjiancharizhi。");
     }
     #endregion
 
-    #region 加载角色到假人
+    #region jiazaijuesedaojiaren
     private static void LoadRole(CommandArgs args)
     {
         var plr = args.Player;
         if (!InGame(plr)) return;
         if (args.Parameters.Count < 2)
         {
-            SendMess(plr, $"设置指定假人: /{cmd} ap 角色名 索引");
-            SendMess(plr, $"设置所有假人: /{cmd} ap 角色名 all");
-            SendMess(plr, $"将自己设指定: /{cmd} ap me 索引");
-            SendMess(plr, $"将自己设所有: /{cmd} ap me all");
+            SendMess(plr, $"shezhizhidingjiaren: /{cmd} ap jueseming suoyin");
+            SendMess(plr, $"shezhisuoyoujiaren: /{cmd} ap jueseming all");
+            SendMess(plr, $"jiangzijishezhiding: /{cmd} ap me suoyin");
+            SendMess(plr, $"jiangzijishesuoyou: /{cmd} ap me all");
             return;
         }
         string roleName = args.Parameters[1];
@@ -674,21 +674,21 @@ internal class MyCmd
             data = RoleMgr.Load(roleName);
             if (data == null)
             {
-                SendMess(plr, $"角色 [{roleName}] 不存在");
+                SendMess(plr, $"juese [{roleName}] bucunzai");
                 return;
             }
 
-            // 检查进度条件
+            // jianchajindutiaojian
             if (!CheckConds(data.Limit, plr.TPlayer))
             {
-                SendMess(plr, $"角色 [{roleName}] 的进度/环境限制未满足，无法加载！");
+                SendMess(plr, $"juese [{roleName}] dejindu/huanjingxianzhiweimanzu，wufajiazai！");
                 return;
             }
         }
 
         if (string.IsNullOrEmpty(idxStr))
         {
-            SendMess(plr, "请指定假人索引或 'all'");
+            SendMess(plr, "qingzhidingjiarensuoyinhuo 'all'");
             return;
         }
 
@@ -704,45 +704,45 @@ internal class MyCmd
                     cnt++;
                 }
             }
-            SendMess(plr, $"已将角色 {roleName} 应用到 {cnt} 个假人");
+            SendMess(plr, $"yijiangjuese {roleName} yingyongdao {cnt} gejiaren");
         }
         else
         {
             if (!int.TryParse(idxStr, out var idx) || idx < 0 || idx >= Fakes.Length || Fakes[idx] == null)
             {
-                SendMess(plr, $"假人 #{idxStr} 不存在");
+                SendMess(plr, $"jiaren #{idxStr} bucunzai");
                 return;
             }
             var fake = Fakes[idx];
             if (fake == null || !fake.Active || !fake.IsPlaying)
             {
-                SendMess(plr, "假人未激活或未进入游戏");
+                SendMess(plr, "jiarenweijihuohuoweijinruyouxi");
                 return;
             }
 
             ApplyRole(fake, data.Items);
-            SendMess(plr, $"{fake.TSPlayer.Name} 已加载角色{(roleName == "me" ? "(你的当前装备)" : $" [{roleName}]")}");
+            SendMess(plr, $"{fake.TSPlayer.Name} yijiazaijuese{(roleName == "me" ? "(nididangqianzhuangbei)" : $" [{roleName}]")}");
         }
     }
     #endregion
 
-    #region 列出角色模板
+    #region liechujuesemuban
     private static void ListRoles(CommandArgs args)
     {
         var plr = args.Player;
         var names = RoleMgr.ListNames();
         if (names.Count == 0)
-            SendMess(plr, "暂无角色");
+            SendMess(plr, "zanwujuese");
         else
-            SendMess(plr, $"角色列表: \n{string.Join(", ", names)}");
+            SendMess(plr, $"jueseliebiao: \n{string.Join(", ", names)}");
     }
     #endregion
 
-    #region 应用角色给假人（只同步基础槽位）
+    #region yingyongjuesegeijiaren（zhitongbujichucaowei）
     public static void ApplyRole(DummyPlayer dp, NetItem[] items)
     {
         if (items == null) return;
-        // 只同步基础槽位：主背包(0-57)、盔甲与饰品(59-77)、染料(78-87)、饰品(88-92)、工具栏染料(93-97)、垃圾槽(单独)
+        // zhitongbujichucaowei：zhubeibao(0-57)、kuijiayushipin(59-77)、ranliao(78-87)、shipin(88-92)、gongjulanranliao(93-97)、lajicao(dandu)
         int maxSlot = PlayerItemSlotID.MiscDye0 + 5; // 98
         if (maxSlot > items.Length) maxSlot = items.Length;
 
@@ -751,7 +751,7 @@ internal class MyCmd
             var itm = items[slot];
             Item item = ContentSamples.ItemsByType[itm.NetId];
 
-            // 禁止空物品 与 召唤仆从武器
+            // jinzhikongwupin yu zhaohuanpucongwuqi
             if (itm.NetId <= 0 || item.sentry ||
                 (item.summon && !item.noMelee && item.useStyle == 1))
             {
@@ -776,7 +776,7 @@ internal class MyCmd
             });
         }
 
-        // п.12 ТЗ: никакого负重石 — подбор предметов решается через ITEM pickup, а не блокировкой.
+        // п.12 ТЗ: никакогоfuzhongshi — подбор предметов решается через ITEM pickup, а не блокировкой.
         dp.WeaponSlot = PickBestWeaponSlot(items);
         // 6c: отложенная проверка применения роли (см. [bt] equip-verify в DummyWork.DoWork).
         dp.VerifyEquipTicks = 30;
@@ -816,17 +816,17 @@ internal class MyCmd
     }
     #endregion
 
-    #region 设置指定槽位物品
+    #region shezhizhidingcaoweiwupin
     public static void SetSlotItem(DummyPlayer dp, int slot, Item item)
     {
-        // 排除空物品与鞭子
+        // paichukongwupinyubianzi
         if (item == null || item.IsAir || item.sentry ||
            (item.summon && !item.noMelee && item.useStyle == 1))
         {
             return;
         }
 
-        // 只允许基础槽位
+        // zhiyunxujichucaowei
         int maxBaseSlot = PlayerItemSlotID.MiscDye0 + 5;
         if (slot < 0 || slot >= maxBaseSlot) return;
 
@@ -838,7 +838,7 @@ internal class MyCmd
                 var slotRef = new PlayerItemSlotID.SlotReference(plr, slot);
                 slotRef.Item = item.Clone();
             }
-            catch { /* 忽略同步错误 */ }
+            catch { /* hulvetongbucuowu */ }
         }
 
         var pkt = new SyncEquipment
@@ -854,17 +854,17 @@ internal class MyCmd
     }
     #endregion
 
-    #region 重置数据
+    #region zhongzhishuju
     private static void ResetData(CommandArgs args)
     {
         var plr = args.Player;
         if (!IsAdmin(plr))
         {
-            SendMess(plr, "你没有权限执行此操作！");
+            SendMess(plr, "nimeiyouquanxianzhixingcicaozuo！");
             return;
         }
 
-        // 1. 断开所有假人连接并清空数组
+        // 1. duankaisuoyoujiarenlianjiebingqingkongshuzu
         for (int i = 0; i < Fakes.Length; i++)
         {
             var f = Fakes[i];
@@ -875,48 +875,48 @@ internal class MyCmd
             }
         }
 
-        // 2. 删除假人账户（用户名以“假人”开头）
+        // 2. shanchujiarenzhanghu（yonghumingyi“jiaren”kaitou）
         var allAcc = TShock.UserAccounts.GetUserAccounts();
         var accs = allAcc.Where(a => a.Name.StartsWith(Config.Names)).ToList();
         foreach (var acc in accs)
             TShock.UserAccounts.RemoveUserAccount(acc);
 
-        // 3. 删除假人外貌配置文件
-        string dummyDir = Path.Combine(TShock.SavePath, PluginName, "假人");
+        // 3. shanchujiarenwaimaopeizhiwenjian
+        string dummyDir = Path.Combine(TShock.SavePath, PluginName, "jiaren");
         if (Directory.Exists(dummyDir))
             foreach (var f in Directory.GetFiles(dummyDir, "*.json")) File.Delete(f);
 
-        // 4. 删除角色模板文件
-        string roleDir = Path.Combine(TShock.SavePath, PluginName, "角色模板");
+        // 4. shanchujuesemubanwenjian
+        string roleDir = Path.Combine(TShock.SavePath, PluginName, "juesemuban");
         if (Directory.Exists(roleDir))
             foreach (var f in Directory.GetFiles(roleDir, "*.json")) File.Delete(f);
 
-        // 5. 重新生成默认假人配置文件
+        // 5. chongxinshengchengmorenjiarenpeizhiwenjian
         DummyInfo.SetDefault();
 
-        // 6. 清理列表
+        // 6. qingliliebiao
         BadSpots.Clear();
         ActiveNPCs.Clear();
         AutoAttack.MyProj.Clear();
 
-        // 7. 清理弹幕系统缓存和绑定映射
+        // 7. qinglidanmuxitonghuancunhebangdingyingshe
         AutoAttack.SpawnCache.Clear();
         AutoAttack.UpdCache.Clear();
         AutoAttack.BindMap.Clear();
 
-        // 8. 重新初始化弹幕系统（重新生成默认配置并加载）
-        AutoAttack.Init();   // 会重新创建默认配置（如果文件被删除）
-        AutoAttack.Reload(); // 重新加载绑定和缓存
+        // 8. chongxinchushihuadanmuxitong（chongxinshengchengmorenpeizhibingjiazai）
+        AutoAttack.Init();   // huichongxinchuangjianmorenpeizhi（ruguowenjianbeishanchu）
+        AutoAttack.Reload(); // chongxinjiazaibangdinghehuancun
 
-        SendMess(plr, "已重置所有假人数据和角色模板，并清理了假人账户");
+        SendMess(plr, "yizhongzhisuoyoujiarenshujuhejuesemuban，bingqinglilejiarenzhanghu");
     }
     #endregion
 
-    #region 查找空槽位
+    #region chazhaokongcaowei
     /// <summary>
-    /// 从 254 向下查找第一个未激活的玩家槽位
+    /// cong 254 xiangxiachazhaodiyigeweijihuodewanjiacaowei
     /// </summary>
-    /// <returns>槽位索引，若没有空位则返回 -1</returns>
+    /// <returns>caoweisuoyin，ruomeiyoukongweizefanhui -1</returns>
     private static int FindEmptySlot()
     {
         for (int i = 254; i > 0; i--)

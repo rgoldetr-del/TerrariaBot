@@ -25,8 +25,8 @@
 | Мир для теста | `<WD>\worlds\TerrariaBotTest.wld` |
 | Конфиг TShock | `<WD>\tshock\config.json` |
 | База TShock | `<WD>\tshock\tshock.sqlite` |
-| Конфиг плагина | `<WD>\tshock\TerrariaBot\配置文件.json` |
-| Роли ботов | `<WD>\tshock\TerrariaBot\角色模板` |
+| Конфиг плагина | `<WD>\tshock\TerrariaBot\peizhiwenjian.json` |
+| Роли ботов | `<WD>\tshock\TerrariaBot\juesemuban` |
 | LLM-модель | `models\qwen2.5-3b-instruct-q4_k_m.gguf` |
 | llama.cpp (CUDA) | `vendor\llama.cpp\cuda\llama-server.exe` |
 
@@ -111,7 +111,7 @@ FOLLOW удалён по задаче 1); ответы бота в чат: `Пр
 (право `fake.use`, без проверки `InGame`):
 
 ```
-bt equip <index> <role>      # надеть роль из 角色模板 на активного фейка (например: bt equip 0 战士)
+bt equip <index> <role>      # надеть роль из juesemuban на активного фейка (например: bt equip 0 zhanshi)
 bt boss <name|id>            # заспавнить NPC рядом с ботом slot 0 (kingslime, eye, eoc, queen bee, moon lord, ... или числовой type)
 bt hold <index> <on|off>     # удержание позиции ботом
 bt status <index>            # HP, позиция, hold, предмет в слоте 0, dealt/taken/deaths/dodges, ближайшие NPC
@@ -124,7 +124,7 @@ bt proactive                 # тестовый проактивный вызо�
 Примеры:
 
 ```
-bt equip 0 战士
+bt equip 0 zhanshi
 bt hold 0 off
 bt boss kingslime
 bt status 0
@@ -132,7 +132,7 @@ bt status 0
 
 Что пишется в лог:
 
-- `[bt] equip slot=0 name='Bot 00001' role='战士' tier=... item0=...`
+- `[bt] equip slot=0 name='Bot 00001' role='zhanshi' tier=... item0=...`
 - `[bt] boss spawn type=50 name='Король слизней' npcIndex=... anchor=slot 0 (Bot 00001) tile=(x,y)`
 - `[bt] hold slot=0 name='Bot 00001' hold=False`
 - `[bt] status slot=0 ... dealt=... taken=... deaths=... dodges=... npcs=[...]`
@@ -294,12 +294,12 @@ python scripts\bot-smoke.py [путь к summary.json]
    (`fake.use` нужно и для `/f`, и для `/bt`; для `/spawnboss` понадобились бы `tshock.npc.spawnboss`, но `bt boss` их не требует).
 4. Запустить сервер, ждать `[Bot 00001] StartPlaying`.
 5. Команды слать POST-запросом (параметры — в query/form, не в JSON-теле; ведущий `/` обязателен):
-   `POST http://127.0.0.1:7878/v3/server/rawcmd?token=<token>&cmd=/bt%20equip%200%20战士`
+   `POST http://127.0.0.1:7878/v3/server/rawcmd?token=<token>&cmd=/bt%20equip%200%20zhanshi`
    (URL-encoded). Ответ — JSON `{"status":"200","response":[...]}`.
 6. После теста остановить сервер: тот же rawcmd с `cmd=/exit` (чистое завершение, мир не помечается
    как improperly shut down).
 7. Восстановить `config.json`, `tshock.sqlite` и все временно изменённые файлы (например,
-   `tshock\TerrariaBot\角色模板\默认.json`) байт-в-байт; убедиться, что `RestApiEnabled=false` и токены пусты.
+   `tshock\TerrariaBot\juesemuban\moren.json`) байт-в-байт; убедиться, что `RestApiEnabled=false` и токены пусты.
 
 ## Маркеры лога
 

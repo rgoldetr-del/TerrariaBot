@@ -15,11 +15,11 @@ internal class Utils
     public static void Log(string text)
     {
         TSPlayer.All.SendMessage(TextGrad(text),color);
-        TShock.Log.ConsoleInfo("{0}", text);  // 使用占位符避免解析
+        TShock.Log.ConsoleInfo("{0}", text);  // shiyongzhanweifubimianjiexi
     }
     #endif
 
-    #region 根据真实玩家发送消息
+    #region genjuzhenshiwanjiafasongxiaoxi
     public static void SendMess(TSPlayer plr, string help)
     {
         if (plr.RealPlayer)
@@ -29,35 +29,35 @@ internal class Utils
     }
     #endregion
 
-    #region 单色与随机色
-    public static Color color => new(240, 250, 150); // 奶黄色
-    public static Color c2 => new(Main.rand.Next(180, 250), // 单行随机色
+    #region danseyusuijise
+    public static Color color => new(240, 250, 150); // naihuangse
+    public static Color c2 => new(Main.rand.Next(180, 250), // danxingsuijise
                               Main.rand.Next(180, 250),
                               Main.rand.Next(180, 250));
     #endregion
 
-    #region 渐变色方法
+    #region jianbiansefangfa
     public static string TextGrad(string text, TSPlayer? plr = null)
     {
         if (string.IsNullOrEmpty(text))
             return text;
 
-        // 检查是否已包含颜色标签
+        // jianchashifouyibaohanyansebiaoqian
         if (text.Contains("[c/") || text.Contains("[i:") || text.Contains("[i/s"))
         {
-            // 如果有颜色标签，保留它们并处理其他部分
+            // ruguoyouyansebiaoqian，baoliutamenbingchuliqitabufen
             return MixedText(text);
         }
         else
         {
-            // 如果没有颜色标签，直接应用渐变
+            // ruguomeiyouyansebiaoqian，zhijieyingyongjianbian
             return Grad(text);
         }
     }
     #endregion
 
-    #region 混合文本
-    // 匹配颜色标签 [color/颜色:文本] 或 物品图标标签 [i:物品ID] 或 [i/s数量:物品ID]
+    #region hunhewenben
+    // pipeiyansebiaoqian [color/yanse:wenben] huo wupintubiaobiaoqian [i:wupinID] huo [i/sshuliang:wupinID]
     private static readonly Regex regex = new Regex(@"(\[c/([0-9a-fA-F]+):([^\]]+)\]|\[i(?:/s\d+)?:\d+\])");
     private static string MixedText(string text)
     {
@@ -68,29 +68,29 @@ internal class Utils
         int idx = 0;
         foreach (Match m in mats.Cast<Match>())
         {
-            // 添加标签前的普通文本（应用渐变）
+            // tianjiabiaoqianqiandeputongwenben（yingyongjianbian）
             if (m.Index > idx) res.Append(Grad(text.Substring(idx, m.Index - idx)));
 
-            // 添加标签本身
+            // tianjiabiaoqianbenshen
             res.Append(m.Value);
             idx = m.Index + m.Length;
         }
 
-        // 添加最后一个标签后的普通文本
+        // tianjiazuihouyigebiaoqianhoudeputongwenben
         if (idx < text.Length) res.Append(Grad(text.Substring(idx)));
 
         return res.ToString();
     }
     #endregion
 
-    #region 返回物品图标方法
-    // 根据物品ID返回物品图标
+    #region fanhuiwupintubiaofangfa
+    // genjuwupinIDfanhuiwupintubiao
     public static string ItemIcon(int itemID) => $"[i:{itemID}]";
-    // 返回带数量的物品图标
+    // fanhuidaishuliangdewupintubiao
     public static string ItemIcon(int itemID, int stack = 1) => $"[i/s{stack}:{itemID}]";
     #endregion
 
-    #region 文本渐变方法
+    #region wenbenjianbianfangfa
     private static string Grad(string text)
     {
         if (string.IsNullOrEmpty(text)) return text;
@@ -99,13 +99,13 @@ internal class Utils
         var start = new Microsoft.Xna.Framework.Color(165, 210, 235);
         var end = new Microsoft.Xna.Framework.Color(245, 250, 175);
 
-        // 计算有效字符数（排除换行符）
+        // jisuanyouxiaozifushu（paichuhuanhangfu）
         int cnt = 0;
 
         foreach (char c in text)
             if (c != '\n' && c != '\r') cnt++;
 
-        // 如果没有有效字符，直接返回
+        // ruguomeiyouyouxiaozifu，zhijiefanhui
         if (cnt == 0) return text;
 
         int idx = 0;
@@ -118,11 +118,11 @@ internal class Utils
                 continue;
             }
 
-            // 计算渐变比例
+            // jisuanjianbianbili
             float ratio = (float)idx / (cnt - 1);
             var clr = Microsoft.Xna.Framework.Color.Lerp(start, end, ratio);
 
-            // 添加到结果
+            // tianjiadaojieguo
             res.Append($"[c/{clr.Hex3()}:{c}]");
             idx++;
         }
@@ -131,7 +131,7 @@ internal class Utils
     }
     #endregion
 
-    #region 获取破坏图格的物品属性
+    #region huoqupohuaitugedewupinshuxing
     public static Item GetItem(int x, int y)
     {
         var noPrefix = false;
@@ -143,7 +143,7 @@ internal class Utils
     }
     #endregion
 
-    #region 获取物品的弹幕与图格属性信息
+    #region huoquwupindedanmuyutugeshuxingxinxi
     public static void ItemInfo(Player plr, Item item)
     {
         if (item == null || item.IsAir) return;
@@ -157,18 +157,18 @@ internal class Utils
         var tileType = item.createTile > 0 ? item.createTile : item.createWall > 0 ? item.createWall : -1;
         plr.PickAmmo(item, ref proj, ref speed, ref canShoot, ref damage, ref knockBack, out useItemID);
 
-        var speedInfo = speed > 0 ? $"速度:{speed}" : string.Empty;
-        var tileInfo = tileType > -1 ? $"图格ID:{tileType}" : string.Empty;
-        var kbInfo = knockBack > 0 ? $"击退:{knockBack}" : string.Empty;
-        SendMess(TShock.Players[plr.whoAmI], $"物品:{ItemIcon(item.type, item.stack)}({item.type}) " +
-                                             $"弹幕:{Lang.GetProjectileName(proj).Value}({proj}) " +
+        var speedInfo = speed > 0 ? $"sudu:{speed}" : string.Empty;
+        var tileInfo = tileType > -1 ? $"tugeID:{tileType}" : string.Empty;
+        var kbInfo = knockBack > 0 ? $"jitui:{knockBack}" : string.Empty;
+        SendMess(TShock.Players[plr.whoAmI], $"wupin:{ItemIcon(item.type, item.stack)}({item.type}) " +
+                                             $"danmu:{Lang.GetProjectileName(proj).Value}({proj}) " +
                                              $"{tileInfo} {kbInfo} {speedInfo}");
     }
     #endregion
 
 
-    #region 进度条件
-    // 检查条件组中的所有条件是否都满足
+    #region jindutiaojian
+    // jianchatiaojianzuzhongdesuoyoutiaojianshifoudoumanzu
     public static bool CheckConds(List<string> conds, Player? p = null)
     {
         foreach (var c in conds)
@@ -179,475 +179,475 @@ internal class Utils
         return true;
     }
 
-    // 检查单个条件是否满足 - 直接匹配中文
+    // jianchadangetiaojianshifoumanzu - zhijiepipeizhongwen
     public static bool CheckCond(string cond, Player? p = null)
     {
         switch (cond)
         {
             case "0":
-            case "无":
+            case "wu":
                 return true;
             case "1":
-            case "克眼":
-            case "克苏鲁之眼":
+            case "keyan":
+            case "kesuluzhiyan":
                 return NPC.downedBoss1;
             case "2":
-            case "史莱姆王":
-            case "史王":
+            case "shilaimuwang":
+            case "shiwang":
                 return NPC.downedSlimeKing;
             case "3":
-            case "世吞":
-            case "黑长直":
-            case "世界吞噬者":
-            case "世界吞噬怪":
+            case "shitun":
+            case "heizhangzhi":
+            case "shijietunshizhe":
+            case "shijietunshiguai":
                 return NPC.downedBoss2 &&
                        (IsDefeated(NPCID.EaterofWorldsHead) ||
                         IsDefeated(NPCID.EaterofWorldsBody) ||
                         IsDefeated(NPCID.EaterofWorldsTail));
             case "4":
-            case "克脑":
-            case "脑子":
-            case "克苏鲁之脑":
+            case "kenao":
+            case "naozi":
+            case "kesuluzhinao":
                 return NPC.downedBoss2 && IsDefeated(NPCID.BrainofCthulhu);
             case "5":
-            case "邪恶boss2":
-            case "世吞或克脑":
-            case "击败世吞克脑任意一个":
+            case "xieeboss2":
+            case "shitunhuokenao":
+            case "jibaishitunkenaorenyiyige":
                 return NPC.downedBoss2;
             case "6":
-            case "巨鹿":
-            case "鹿角怪":
+            case "julu":
+            case "lujiaoguai":
                 return NPC.downedDeerclops;
             case "7":
-            case "蜂王":
+            case "fengwang":
                 return NPC.downedQueenBee;
             case "8":
-            case "骷髅王前":
+            case "kulouwangqian":
                 return !NPC.downedBoss3;
             case "9":
-            case "吴克":
-            case "骷髅王":
-            case "骷髅王后":
+            case "wuke":
+            case "kulouwang":
+            case "kulouwanghou":
                 return NPC.downedBoss3;
             case "10":
-            case "肉前":
+            case "rouqian":
                 return !Main.hardMode;
             case "11":
-            case "困难模式":
-            case "肉山":
-            case "肉后":
-            case "血肉墙":
+            case "kunnanmoshi":
+            case "roushan":
+            case "rouhou":
+            case "xuerouqiang":
                 return Main.hardMode;
             case "12":
-            case "毁灭者":
-            case "铁长直":
+            case "huimiezhe":
+            case "tiezhangzhi":
                 return NPC.downedMechBoss1;
             case "13":
-            case "双子眼":
-            case "双子魔眼":
+            case "shuangziyan":
+            case "shuangzimoyan":
                 return NPC.downedMechBoss2;
             case "14":
-            case "铁吴克":
-            case "机械吴克":
-            case "机械骷髅王":
+            case "tiewuke":
+            case "jixiewuke":
+            case "jixiekulouwang":
                 return NPC.downedMechBoss3;
             case "15":
-            case "世纪之花":
-            case "花后":
-            case "世花":
+            case "shijizhihua":
+            case "huahou":
+            case "shihua":
                 return NPC.downedPlantBoss;
             case "16":
-            case "石后":
-            case "石巨人":
+            case "shihou":
+            case "shijuren":
                 return NPC.downedGolemBoss;
             case "17":
-            case "史后":
-            case "史莱姆皇后":
+            case "shihou":
+            case "shilaimuhuanghou":
                 return NPC.downedQueenSlime;
             case "18":
-            case "光之女皇":
-            case "光女":
+            case "guangzhinvhuang":
+            case "guangnv":
                 return NPC.downedEmpressOfLight;
             case "19":
-            case "猪鲨":
-            case "猪龙鱼公爵":
+            case "zhusha":
+            case "zhulongyugongjue":
                 return NPC.downedFishron;
             case "20":
-            case "拜月":
-            case "拜月教":
-            case "教徒":
-            case "拜月教邪教徒":
+            case "baiyue":
+            case "baiyuejiao":
+            case "jiaotu":
+            case "baiyuejiaoxiejiaotu":
                 return NPC.downedAncientCultist;
             case "21":
-            case "月总":
-            case "月亮领主":
+            case "yuezong":
+            case "yuelianglingzhu":
                 return NPC.downedMoonlord;
             case "22":
-            case "哀木":
+            case "aimu":
                 return NPC.downedHalloweenTree;
             case "23":
-            case "南瓜王":
+            case "nanguawang":
                 return NPC.downedHalloweenKing;
             case "24":
-            case "常绿尖叫怪":
+            case "changlvjianjiaoguai":
                 return NPC.downedChristmasTree;
             case "25":
-            case "冰雪女王":
+            case "bingxuenvwang":
                 return NPC.downedChristmasIceQueen;
             case "26":
-            case "圣诞坦克":
+            case "shengdantanke":
                 return NPC.downedChristmasSantank;
             case "27":
-            case "火星飞碟":
+            case "huoxingfeidie":
                 return NPC.downedMartians;
             case "28":
-            case "小丑":
+            case "xiaochou":
                 return NPC.downedClown;
             case "29":
-            case "日耀柱":
+            case "riyaozhu":
                 return NPC.downedTowerSolar;
             case "30":
-            case "星旋柱":
+            case "xingxuanzhu":
                 return NPC.downedTowerVortex;
             case "31":
-            case "星云柱":
+            case "xingyunzhu":
                 return NPC.downedTowerNebula;
             case "32":
-            case "星尘柱":
+            case "xingchenzhu":
                 return NPC.downedTowerStardust;
             case "33":
-            case "一王后":
-            case "任意机械boss":
+            case "yiwanghou":
+            case "renyijixieboss":
                 return NPC.downedMechBossAny;
             case "34":
-            case "三王后":
+            case "sanwanghou":
                 return NPC.downedMechBoss1 && NPC.downedMechBoss2 && NPC.downedMechBoss3;
             case "35":
-            case "一柱后":
+            case "yizhuhou":
                 return NPC.downedTowerNebula || NPC.downedTowerSolar || NPC.downedTowerStardust || NPC.downedTowerVortex;
             case "36":
-            case "四柱后":
+            case "sizhuhou":
                 return NPC.downedTowerNebula && NPC.downedTowerSolar && NPC.downedTowerStardust && NPC.downedTowerVortex;
             case "37":
-            case "哥布林入侵":
+            case "gebulinruqin":
                 return NPC.downedGoblins;
             case "38":
-            case "海盗入侵":
+            case "haidaoruqin":
                 return NPC.downedPirates;
             case "39":
-            case "霜月":
+            case "shuangyue":
                 return NPC.downedFrost;
             case "40":
-            case "血月":
+            case "xueyue":
                 return Main.bloodMoon;
             case "41":
-            case "雨天":
+            case "yutian":
                 return Main.raining;
             case "42":
-            case "白天":
+            case "baitian":
                 return Main.dayTime;
             case "43":
-            case "晚上":
+            case "wanshang":
                 return !Main.dayTime;
             case "44":
-            case "大风天":
+            case "dafengtian":
                 return Main.IsItAHappyWindyDay;
             case "45":
-            case "万圣节":
+            case "wanshengjie":
                 return Main.halloween;
             case "46":
-            case "圣诞节":
+            case "shengdanjie":
                 return Main.xMas;
             case "47":
-            case "派对":
+            case "paidui":
                 return BirthdayParty.PartyIsUp;
             case "48":
-            case "旧日一":
-            case "黑暗法师":
-            case "撒旦一":
+            case "jiuriyi":
+            case "heianfashi":
+            case "sadanyi":
                 return DD2Event._downedDarkMageT1;
             case "49":
-            case "旧日二":
-            case "巨魔":
-            case "食人魔":
-            case "撒旦二":
+            case "jiurier":
+            case "jumo":
+            case "shirenmo":
+            case "sadaner":
                 return DD2Event._downedOgreT2;
             case "50":
-            case "旧日三":
-            case "贝蒂斯":
-            case "双足翼龙":
-            case "撒旦三":
+            case "jiurisan":
+            case "beidisi":
+            case "shuangzuyilong":
+            case "sadansan":
                 return DD2Event._spawnedBetsyT3;
             case "51":
             case "2020":
-            case "醉酒":
-            case "醉酒种子":
-            case "醉酒世界":
+            case "zuijiu":
+            case "zuijiuzhongzi":
+            case "zuijiushijie":
                 return Main.drunkWorld;
             case "52":
             case "2021":
-            case "十周年":
-            case "十周年种子":
+            case "shizhounian":
+            case "shizhounianzhongzi":
                 return Main.tenthAnniversaryWorld;
             case "53":
             case "ftw":
-            case "真实世界":
-            case "真实世界种子":
+            case "zhenshishijie":
+            case "zhenshishijiezhongzi":
                 return Main.getGoodWorld;
             case "54":
             case "ntb":
-            case "蜜蜂世界":
-            case "蜜蜂世界种子":
+            case "mifengshijie":
+            case "mifengshijiezhongzi":
                 return Main.notTheBeesWorld;
             case "55":
             case "dst":
-            case "饥荒":
-            case "永恒领域":
+            case "jihuang":
+            case "yonghenglingyu":
                 return Main.dontStarveWorld;
             case "56":
             case "remix":
-            case "颠倒":
-            case "颠倒世界":
-            case "颠倒种子":
+            case "diandao":
+            case "diandaoshijie":
+            case "diandaozhongzi":
                 return Main.remixWorld;
             case "57":
             case "noTrap":
-            case "陷阱种子":
-            case "陷阱世界":
+            case "xianjingzhongzi":
+            case "xianjingshijie":
                 return Main.noTrapsWorld;
             case "58":
-            case "天顶":
-            case "天顶种子":
-            case "缝合种子":
-            case "天顶世界":
-            case "缝合世界":
+            case "tianding":
+            case "tiandingzhongzi":
+            case "fenghezhongzi":
+            case "tiandingshijie":
+            case "fengheshijie":
                 return Main.zenithWorld;
             case "59":
-            case "森林":
+            case "senlin":
                 if (p != null)
                     return p.ShoppingZone_Forest;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:森林");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:senlin");
                     return false;
                 }
             case "60":
-            case "丛林":
+            case "conglin":
                 if (p != null)
                     return p.ZoneJungle;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:丛林");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:conglin");
                     return false;
                 }
             case "61":
-            case "沙漠":
+            case "shamo":
                 if (p != null)
                     return p.ZoneDesert;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:沙漠");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:shamo");
                     return false;
                 }
             case "62":
-            case "雪原":
+            case "xueyuan":
                 if (p != null)
                     return p.ZoneSnow;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:雪原");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:xueyuan");
                     return false;
                 }
             case "63":
-            case "洞穴":
+            case "dongxue":
                 if (p != null)
                     return p.ZoneRockLayerHeight;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:洞穴");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:dongxue");
                     return false;
                 }
             case "64":
-            case "海洋":
+            case "haiyang":
                 if (p != null)
                     return p.ZoneBeach;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:海洋");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:haiyang");
                     return false;
                 }
             case "65":
-            case "地表":
+            case "dibiao":
                 if (p != null)
                     return (p.position.Y / 16) <= Main.worldSurface;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:地表");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:dibiao");
                     return false;
                 }
             case "66":
-            case "太空":
+            case "taikong":
                 if (p != null)
                     return (p.position.Y / 16) <= (Main.worldSurface * 0.35);
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:太空");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:taikong");
                     return false;
                 }
             case "67":
-            case "地狱":
+            case "diyu":
                 if (p != null)
                     return (p.position.Y / 16) >= Main.UnderworldLayer;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:地狱");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:diyu");
                     return false;
                 }
             case "68":
-            case "神圣":
+            case "shensheng":
                 if (p != null)
                     return p.ZoneHallow;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:神圣");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:shensheng");
                     return false;
                 }
             case "69":
-            case "蘑菇":
+            case "mogu":
                 if (p != null)
                     return p.ZoneGlowshroom;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:蘑菇地");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:mogudi");
                     return false;
                 }
             case "70":
-            case "腐化":
-            case "腐化地":
-            case "腐化环境":
+            case "fuhua":
+            case "fuhuadi":
+            case "fuhuahuanjing":
                 if (p != null)
                     return p.ZoneCorrupt;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:腐化");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:fuhua");
                     return false;
                 }
             case "71":
-            case "猩红":
-            case "猩红地":
-            case "猩红环境":
+            case "xinghong":
+            case "xinghongdi":
+            case "xinghonghuanjing":
                 if (p != null)
                     return p.ZoneCrimson;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:猩红");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:xinghong");
                     return false;
                 }
             case "72":
-            case "邪恶":
-            case "邪恶环境":
+            case "xiee":
+            case "xieehuanjing":
                 if (p != null)
                     return p.ZoneCrimson || p.ZoneCorrupt;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:邪恶");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:xiee");
                     return false;
                 }
             case "73":
-            case "地牢":
+            case "dilao":
                 if (p != null)
                     return p.ZoneDungeon;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:地牢");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:dilao");
                     return false;
                 }
             case "74":
-            case "墓地":
+            case "mudi":
                 if (p != null)
                     return p.ZoneGraveyard;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:墓地");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:mudi");
                     return false;
                 }
             case "75":
-            case "蜂巢":
+            case "fengchao":
                 if (p != null)
                     return p.ZoneHive;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:蜂巢");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:fengchao");
                     return false;
                 }
             case "76":
-            case "神庙":
+            case "shenmiao":
                 if (p != null)
                     return p.ZoneLihzhardTemple;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:神庙");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:shenmiao");
                     return false;
                 }
             case "77":
-            case "沙尘暴":
+            case "shachenbao":
                 if (p != null)
                     return p.ZoneSandstorm;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:沙尘暴");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:shachenbao");
                     return false;
                 }
             case "78":
-            case "天空":
+            case "tiankong":
                 if (p != null)
                     return p.ZoneSkyHeight;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:天空");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:tiankong");
                     return false;
                 }
             case "79":
-            case "微光":
-            case "以太":
+            case "weiguang":
+            case "yitai":
                 if (p != null)
                     return p.ZoneShimmer;
                 else
                 {
-                    TShock.Log.ConsoleInfo($"[{PluginName}] 玩家不存在,无法检测条件:微光");
+                    TShock.Log.ConsoleInfo($"[{PluginName}] wanjiabucunzai,wufajiancetiaojian:weiguang");
                     return false;
                 }
             case "80":
-            case "满月":
+            case "manyue":
                 return Main.moonPhase == 0;
             case "81":
-            case "亏凸月":
+            case "kuituyue":
                 return Main.moonPhase == 1;
             case "82":
-            case "下弦月":
+            case "xiaxianyue":
                 return Main.moonPhase == 2;
             case "83":
-            case "残月":
+            case "canyue":
                 return Main.moonPhase == 3;
             case "84":
-            case "新月":
+            case "xinyue":
                 return Main.moonPhase == 4;
             case "85":
-            case "娥眉月":
+            case "emeiyue":
                 return Main.moonPhase == 5;
             case "86":
-            case "上弦月":
+            case "shangxianyue":
                 return Main.moonPhase == 6;
             case "87":
-            case "盈凸月":
+            case "yingtuyue":
                 return Main.moonPhase == 7;
             default:
-                TShock.Log.ConsoleInfo($"[{PluginName}] 未知条件: {cond}");
+                TShock.Log.ConsoleInfo($"[{PluginName}] weizhitiaojian: {cond}");
                 return false;
         }
     }
 
-    // 是否解锁怪物图鉴以达到解锁物品掉落的程度（用于独立判断克脑、世吞）
+    // shifoujiesuoguaiwutujianyidadaojiesuowupindiaoluodechengdu（yongyudulipanduankenao、shitun）
     private static bool IsDefeated(int type)
     {
         var unlockState = Main.BestiaryDB.FindEntryByNPCID(type).UIInfoProvider.GetEntryUICollectionInfo().UnlockState;

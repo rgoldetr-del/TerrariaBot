@@ -8,20 +8,20 @@ namespace FakePlayer;
 
 internal class Configuration
 {
-    #region 配置项成员
+    #region peizhixiangchengyuan
     [JsonProperty("UsageNotes", Order = -100)]
     public List<string> UsageNotes { get; set; } = new List<string>();
     [JsonProperty("UsePoolSock", Order = 0)]
     public bool UsePoolSock { get; set; } = true;
-    [JsonProperty("Names", Order = 1)] 
+    [JsonProperty("Names", Order = 1)]
     public string Names { get; set; } = "Bot";
-    [JsonProperty("AutoRegister", Order = 2)] 
+    [JsonProperty("AutoRegister", Order = 2)]
     public bool AutoRegister { get; set; } = true;
-    [JsonProperty("DefPass", Order = 3)] 
+    [JsonProperty("DefPass", Order = 3)]
     public string DefPass { get; set; } = "botpass";
-    [JsonProperty("DefTeam", Order = 4)] 
+    [JsonProperty("DefTeam", Order = 4)]
     public int DefTeam { get; set; } = 4;
-    [JsonProperty("Version", Order = 5)] 
+    [JsonProperty("Version", Order = 5)]
     public string Version { get; set; } = "Terraria329";
     [JsonProperty("ConfigRev", Order = 54)]
     public int ConfigRev { get; set; } = 0;
@@ -51,52 +51,52 @@ internal class Configuration
     public List<string> CommandWhitelist { get; set; } = new();
     [JsonProperty("CommandCooldownMs", Order = 80)]
     public int CommandCooldownMs { get; set; } = 800;
-    [JsonProperty("UpdateTime", Order = 6)] 
+    [JsonProperty("UpdateTime", Order = 6)]
     public int UpdateTime { get; set; } = 4;
-    [JsonProperty("StopDist", Order = 7)] 
+    [JsonProperty("StopDist", Order = 7)]
     public int StopDist { get; set; } = 2;
     [JsonProperty("MoveSpeed", Order = 8)]
     public float MoveSpeed { get; set; } = 12f;  // tiles per second
-   
-    [JsonProperty("寻敌需要视线", Order = 11)]
+
+    [JsonProperty("xundixuyaoshixian", Order = 11)]
     public bool CanSeeNpc { get; set; } = false;
-    [JsonProperty("寻敌检查半径", Order = 12)]
+    [JsonProperty("xundijianchabanjing", Order = 12)]
     public int NpcRange { get; set; } = 40;
-    [JsonProperty("漫游随机范围格数", Order = 14)]
+    [JsonProperty("manyousuijifanweigeshu", Order = 14)]
     public int RoamDist { get; set; } = 500;
-    [JsonProperty("漫游攻击敌怪", Order = 15)]
+    [JsonProperty("manyougongjidiguai", Order = 15)]
     public bool RoamAttack { get; set; } = true;
-    [JsonProperty("漫游垂直比例", Order = 18)]
+    [JsonProperty("manyouchuizhibili", Order = 18)]
     public float RoamVert { get; set; } = 0.5f;
 
-    [JsonProperty("排斥怪物", Order = 19)]
+    [JsonProperty("paichiguaiwu", Order = 19)]
     public bool RepelNpc { get; set; } = true;
-    [JsonProperty("排斥怪物力度(像素/帧)", Order = 20)]
+    [JsonProperty("paichiguaiwulidu(xiangsu/zhen)", Order = 20)]
     public float RepelNpcForce { get; set; } = 4f;
 
-    [JsonProperty("攻击距离缩放", Order = 23)] 
+    [JsonProperty("gongjijulisuofang", Order = 23)]
     public float AtkDistMul { get; set; } = 0.8f;
-    [JsonProperty("远程攻击范围格数", Order = 24)] 
+    [JsonProperty("yuanchenggongjifanweigeshu", Order = 24)]
     public int RangeRng { get; set; } = 50;
 
-    [JsonProperty("躲避弹幕开关", Order = 53)]
+    [JsonProperty("duobidanmukaiguan", Order = 53)]
     public bool DodgeProj { get; set; } = true;
-    [JsonProperty("躲避弹幕检查半径", Order = 54)]
+    [JsonProperty("duobidanmujianchabanjing", Order = 54)]
     public float DodgeCheckRadius { get; set; } = 30f;
-    [JsonProperty("躲避弹幕范围(格)", Order = 55)]
+    [JsonProperty("duobidanmufanwei(ge)", Order = 55)]
     public float DodgeRange { get; set; } = 25f;
-    [JsonProperty("躲避弹幕预判帧数", Order = 56)]
+    [JsonProperty("duobidanmuyupanzhenshu", Order = 56)]
     public int DodgeLook { get; set; } = 8;
-    [JsonProperty("躲避弹幕冷却帧数", Order = 57)]
+    [JsonProperty("duobidanmulengquezhenshu", Order = 57)]
     public int DodgeCool { get; set; } = 20;
-    [JsonProperty("躲避弹幕碰撞箱扩大(格)", Order = 58)]
+    [JsonProperty("duobidanmupengzhuangxiangkuoda(ge)", Order = 58)]
     public float DgExpand { get; set; } = 4f;
 
-    [JsonProperty("禁止靠近NPC", Order = 59)]
-    public List<int> BlockNpc { get; set; } = new();     // 黑名单NPC ID
+    [JsonProperty("jinzhikaojinNPC", Order = 59)]
+    public List<int> BlockNpc { get; set; } = new();     // heimingdanNPC ID
     #endregion
 
-    #region 预设参数方法
+    #region yushecanshufangfa
 
     public void SetDefault()
     {
@@ -104,22 +104,22 @@ internal class Configuration
         UsageNotes.Clear();
         UsageNotes.AddRange(
         [
-            "=== 假人插件使用说明 ===",
-            "1.把TrProtocol.dll与假人插件放ServerPlugin文件夹并重启" ,
-            "2.使用指令/f re 创建一个假人",
-            "3.用/f ap me all 把自身装备复制给假人",
-            "4.再用/f me all 让所有假人跟随自己】",
-            "《如果发现假人站在原地不动》：",
-            "请使用指令修改假人密码:/user password “名字” 123456",
-            "可能有插件干扰自动注册，请确保假人与以下密码一致：",
-            "tshock/假人插件/假人/**.json文件中的【密码】",
-            
+            "=== jiarenchajianshiyongshuoming ===",
+            "1.baTrProtocol.dllyujiarenchajianfangServerPluginwenjianjiabingzhongqi" ,
+            "2.shiyongzhiling/f re chuangjianyigejiaren",
+            "3.yong/f ap me all bazishenzhuangbeifuzhigeijiaren",
+            "4.zaiyong/f me all rangsuoyoujiarengensuiziji】",
+            "《ruguofaxianjiarenzhanzaiyuandibudong》：",
+            "qingshiyongzhilingxiugaijiarenmima:/user password “mingzi” 123456",
+            "kenengyouchajianganraozidongzhuce，qingquebaojiarenyuyixiamimayizhi：",
+            "tshock/jiarenchajian/jiaren/**.jsonwenjianzhongde【mima】",
+
         ]);
     }
     #endregion
 
-    #region 读取与创建配置文件方法
-    public static readonly string CfgPath = Path.Combine(TShock.SavePath, PluginName, $"配置文件.json"); // 配置文件路径
+    #region duquyuchuangjianpeizhiwenjianfangfa
+    public static readonly string CfgPath = Path.Combine(TShock.SavePath, PluginName, $"peizhiwenjian.json"); // peizhiwenjianlujing
     public void Write()
     {
         string json = JsonConvert.SerializeObject(this, Formatting.Indented);
@@ -147,9 +147,9 @@ internal class Configuration
                 int line = ex.LineNumber;
                 int idx = Math.Max(0, Math.Min(line - 2, lines.Length - 1));
                 string text = lines[idx].Trim();
-                throw new Exception($"位置: 第 {line - 1} 行\n" +
-                                    $"内容: {text ?? string.Empty}\n" +
-                                    $"路径: {FormatPath(ex.Path ?? string.Empty)}", ex);
+                throw new Exception($"weizhi: di {line - 1} xing\n" +
+                                    $"neirong: {text ?? string.Empty}\n" +
+                                    $"lujing: {FormatPath(ex.Path ?? string.Empty)}", ex);
             }
         }
 
@@ -184,11 +184,11 @@ internal class Configuration
         if (string.IsNullOrEmpty(path))
             return path;
 
-        // 使用正则表达式匹配 "[数字]"
+        // shiyongzhengzebiaodashipipei "[shuzi]"
         return Regex.Replace(path, @"\[(\d+)\]", match =>
         {
             int index = int.Parse(match.Groups[1].Value);
-            return $":第{index + 1}项";
+            return $":di{index + 1}xiang";
         });
     }
     #endregion
