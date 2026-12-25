@@ -92,9 +92,9 @@ dd6b84a Initial commit (origin/main)
   `<WD>\ServerPlugins\TerrariaBot.dll`.
 - REST-проверка (через временный harness, конфиг/БД восстановлены):
 ```
-CMD /bt equip 0 战士
- -> "[bt] equipped role '战士' on Bot 00001 (slot 0: (none))"
-лог: [TerrariaBot] [bt] equip slot=0 name='Bot 00001' role='战士' tier=-1 item0=(none)
+CMD /bt equip 0 zhanshi
+ -> "[bt] equipped role 'zhanshi' on Bot 00001 (slot 0: (none))"
+лог: [TerrariaBot] [bt] equip slot=0 name='Bot 00001' role='zhanshi' tier=-1 item0=(none)
 CMD /bt boss kingslime
  -> "[bt] spawned Король слизней (type=50, npc=3) near slot 0 (Bot 00001) at tile (2087,238)"
 лог: [TerrariaBot] [bt] boss spawn type=50 name='Король слизней' npcIndex=3 ...
@@ -109,13 +109,13 @@ CMD /bt hold 0 off
 плюс `bt status <index>` в `BtCmd.cs`.
 
 Процедура через REST (LLM запущена, сервер стартует с Bot 00001, затем `/f add` создаёт Bot 00002):
-`/bt equip 0 战士`, `/bt hold 0 off`, `/bt boss kingslime`; далее 18 опросов `/bt status 0` каждые 5 с
+`/bt equip 0 zhanshi`, `/bt hold 0 off`, `/bt boss kingslime`; далее 18 опросов `/bt status 0` каждые 5 с
 (итого 90 с), затем `/f status`, остановка `/exit`, восстановление конфига/БД.
 
 Наблюдённые факты (из лога `%TEMP%\t5-full.log`, ключевые строки):
 
 - Спавн: `[bt] boss spawn type=50 name='Король слизней' npcIndex=2 anchor=slot 0 (Bot 00001) tile=(2080,230)`.
-- Бот экипирован (`[bt] equip slot=0 ... role='战士' tier=-1 item0=3507x1`), `hold=False`,
+- Бот экипирован (`[bt] equip slot=0 ... role='zhanshi' tier=-1 item0=3507x1`), `hold=False`,
   оружие ближнего боя в слоте 0 (`item0=24x1(dmg=7)` в статусах после начала боя).
 - Бот активно атаковал: **137 ударов**, суммарно `dealt=1953`; обычный удар **14**, крит **21**
   (`crit=True`). Лог: `[combat] Bot 00001 hit npc=2 type=50 name='Король слизней' dmg=14 crit=False ...`.
