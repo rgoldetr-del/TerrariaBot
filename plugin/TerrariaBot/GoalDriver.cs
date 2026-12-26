@@ -46,6 +46,8 @@ internal static class GoalDriver
         dp.GoalStuckEvents = 0;
         dp.Follow = null;
         dp.HoldPosition = false;
+        dp.NeedsAutoHold = false;
+        dp.NeedsHoldUntil = 0;
         dp.JumpFrames = 0;
         Builder.Reset(dp);
         PathExecutor.ClearPath(dp);
@@ -135,9 +137,12 @@ internal static class GoalDriver
 
         Plugin.Log($"[goal] {name} {kind} '{arg}' finished: {result} count={dp.GoalCount}");
         Clear(dp);
-        try { BotBridge.OnGoalFinished(kind, arg, result); }
-        catch (Exception ex) { Plugin.LogError("[goal] OnGoalFinished failed", ex); }
         if (!string.IsNullOrEmpty(reply)) BotBridge.Reply(dp, reply);
+
+        // Задача 5: следующую цель выберет NeedsDriver на ближайшем тике.
+        // Событие для LLM откладывается и уйдёт только если детерминированный слой не дал кандидата.
+        try { NeedsDriver.OnGoalFinished(dp, kind, arg, result); }
+        catch (Exception ex) { Plugin.LogError("[needs] finish integration failed", ex); }
     }
 
     // ===================== GATHER =====================

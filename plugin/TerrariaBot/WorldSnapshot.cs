@@ -259,7 +259,7 @@ public class WorldSnapshot
     }
 
     /// <summary>3–5 доступных целей по окружению (ресурсы/враги/направления/стройка).</summary>
-    private static List<string> ComputeAvailableGoals(Player plr, WorldSnapshot s)
+    internal static List<string> ComputeAvailableGoals(Player plr, WorldSnapshot s)
     {
         var list = new List<string>();
         int cx = s.PosTileX, cy = s.PosTileY;

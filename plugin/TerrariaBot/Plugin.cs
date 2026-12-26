@@ -318,6 +318,11 @@ public class Plugin(Main game) : TerrariaPlugin(game)
                 catch (Exception ex) { Plugin.LogError("[stage] update failed", ex); }
             }
 
+            // Задача 5: при простое детерминированный слой выбирает следующую цель
+            // (лечение/отступление, авто-экипировка, стадии/станции, доступные цели).
+            try { NeedsDriver.Tick(dp); }
+            catch (Exception ex) { Plugin.LogError("[needs] tick failed", ex); }
+
             // fangdou：kongzhigengxinpinlv
             if (Tick - dp.LastAction < Config.UpdateTime) continue;
 

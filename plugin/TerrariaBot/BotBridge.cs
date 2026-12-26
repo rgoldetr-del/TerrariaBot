@@ -716,6 +716,12 @@ internal static class BotBridge
         GoalEvents.Enqueue((kind ?? "", arg ?? "", result ?? ""));
     }
 
+    /// <summary>Детерминированный слой уже выбрал следующую цель — LLM-событие не требуется.</summary>
+    internal static void OnDeterministicGoalStarted()
+    {
+        _lastGoalEventTick = Plugin.Tick;
+    }
+
     internal static void OnStageChanged(string stage)
     {
         _lastGoalEventTick = Plugin.Tick;
@@ -865,6 +871,8 @@ internal static class BotBridge
                 state.GoalProgress = 0f;
                 dummy.Follow = null;
                 dummy.HoldPosition = true;
+                dummy.NeedsAutoHold = false;
+                dummy.NeedsHoldUntil = 0;
                 dummy.JumpFrames = 0;
                 Reply(dummy, "Стою.");
                 break;
@@ -1052,6 +1060,8 @@ internal static class BotBridge
                 state.CurrentGoal = "";
                 dummy.Follow = null;
                 dummy.HoldPosition = true;
+                dummy.NeedsAutoHold = false;
+                dummy.NeedsHoldUntil = 0;
                 dummy.JumpFrames = 0;
                 Reply(dummy, arg == "retreat" ? "Отступаю." : "Жду.");
                 return $"rest-{arg}";

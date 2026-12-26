@@ -153,6 +153,18 @@ internal class DummyPlayer
     public int BuildTargetX { get; set; } = -1;
     public int BuildTargetY { get; set; } = -1;
 
+    // === Детерминированный планировщик потребностей (задача 5): NeedsDriver ===
+    public long NeedsNextTick { get; set; }
+    public bool NeedsAutoHold { get; set; }
+    public long NeedsHoldUntil { get; set; }
+    public string NeedsFailKey { get; set; } = "";
+    public long NeedsFailUntil { get; set; }
+    public string LastNeedsGoal { get; set; } = "";
+    public bool NeedsPendingEvent { get; set; }
+    public string NeedsPendingKind { get; set; } = "";
+    public string NeedsPendingArg { get; set; } = "";
+    public string NeedsPendingResult { get; set; } = "";
+
     internal void RegisterHurt(int dmg) { DamageTakenTotal += dmg; HitsTaken++; LastHurtTick = Plugin.Tick; }
     internal void RegisterDeath() { DeathCount++; }
 
