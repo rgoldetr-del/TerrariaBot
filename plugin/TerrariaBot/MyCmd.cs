@@ -1,6 +1,5 @@
 extern alias TrAlias;
 
-using System.Runtime.Intrinsics.Arm;
 using System.Text;
 using Terraria;
 using Terraria.ID;

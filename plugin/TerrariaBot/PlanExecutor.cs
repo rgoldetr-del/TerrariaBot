@@ -38,7 +38,6 @@ internal static class PlanExecutor
     private static BotPlan? _active;
     private static int _step;
     private static long _waitUntilTick;
-    private static long _lastWaitLogTick;
 
     internal static bool Busy => _active != null || !Queue.IsEmpty;
 

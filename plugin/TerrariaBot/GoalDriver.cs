@@ -164,8 +164,6 @@ internal static class GoalDriver
         _        => 0,
     };
 
-    private static int GainAmount(string trade) => trade == "wood" ? 4 : 1;
-
     private static void DriveGather(DummyPlayer dp, Player plr, ref Vector2 tarPos)
     {
         string trade = dp.GoalArg ?? "";

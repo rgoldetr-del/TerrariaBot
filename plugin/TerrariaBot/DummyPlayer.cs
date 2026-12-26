@@ -1,6 +1,5 @@
 extern alias TrAlias;
 using System.Net;
-using System.Runtime.Intrinsics.Arm;
 using Terraria;
 using TrAlias.TrProtocol.NetPackets;
 using TShockAPI;
@@ -61,7 +60,6 @@ internal class DummyPlayer
     public TSPlayer? Follow { get; set; }
 
     public byte Team;                     // jiarenduiwu
-    public long LastTP;                   // shangcichaojulichuansongzhen
     public long LastJump;                 // shangcitiaoyue
     public long LastAction;               // xingdongjiangezhen
 
@@ -210,7 +208,6 @@ internal class DummyPlayer
 
     #region lianjieyuduanlian
     public void Hello(string m) => this.SendPacket(new ClientHello { Version = m });
-    public void KillServer() => this.client?.KillServer();
     #endregion
 
     #region qingqiujiazaizhidingquyudeditushuju
