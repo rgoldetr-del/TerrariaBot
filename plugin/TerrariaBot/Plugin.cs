@@ -35,7 +35,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         ServerApi.Hooks.NpcKilled.Register(this, OnNpcKilled);
         ServerApi.Hooks.ProjectileAIUpdate.Register(this, AutoAttack.UpdateProj);
         Commands.ChatCommands.Add(new Command(MyCmd.prem, MyCmd.MainCmd, MyCmd.cmd, "f"));
-        Commands.ChatCommands.Add(new Command(MyCmd.prem, BtCmd.MainCmd, BtCmd.cmd));
+        Commands.ChatCommands.Add(new Command(new List<string> { BtCmd.PermUse, BtCmd.PermAdmin }, BtCmd.MainCmd, BtCmd.cmd));
         Commands.ChatCommands.Add(new Command(BotCmd.Perm, BotCmd.MainCmd, BotCmd.cmd));
         BotBridge.Init();
     }
@@ -144,7 +144,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         {
             newUser.CreateBCryptHash(password);
             TShock.UserAccounts.AddUserAccount(newUser);
-            TShock.Log.ConsoleInfo($"{plr.Name} zhucemima: {password}");
+            TShock.Log.ConsoleInfo($"[{PluginName}] {plr.Name}: аккаунт зарегистрирован (пароль сохранён в профиле бота)");
             var team = info?.Team ?? Config.DefTeam;
             plr.SetTeam(team);
         }
@@ -293,6 +293,9 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
             // duobilengque
             if (dp.DodgeCD > 0) dp.DodgeCD--;
+
+            // вход в аккаунт: ожидание ответа и fallback на DefPass
+            dp.TickLogin();
 
             // урон считаем на 60 Гц, иначе контакт проскакивает между DoWork
             var pl0 = dp.TSPlayer.TPlayer;

@@ -158,6 +158,10 @@ internal class DummyPlayer
 
     private readonly string UUID;     // jiarenshebeiID
     private readonly string Password;     // jiarenmima
+    private volatile bool _loginPending;
+    private long _loginFallbackTick;
+    private string _loginTried = "";
+    private bool _loginFallbackSent;
     private readonly SyncPlayer PlayerInfo;    // jiarenwaiguan
     private readonly Dictionary<Type, Action<object>> handlers = [];
     private readonly TrClient client;
@@ -261,6 +265,51 @@ internal class DummyPlayer
     }
     #endregion
 
+    #region proverkavhoda
+    /// <summary>
+    /// Проверка входа в аккаунт (вызывается из главного потока обновления мира):
+    /// если сохранённый пароль не подошёл, пробуем DefPass для совместимости со старой БД.
+    /// </summary>
+    internal void TickLogin()
+    {
+        if (!_loginPending) return;
+        if (TSPlayer?.IsLoggedIn == true)
+        {
+            if (_loginFallbackSent)
+            {
+                try
+                {
+                    var fi = DummyInfo.Load(PlayerInfo.Name);
+                    if (fi != null && fi.Password != Config.DefPass)
+                    {
+                        fi.Password = Config.DefPass;
+                        DummyInfo.Save(fi);
+                    }
+                }
+                catch (Exception ex) { Plugin.LogError($"[auth] save fallback password failed for {PlayerInfo.Name}", ex); }
+            }
+            _loginPending = false;
+            return;
+        }
+        if (Plugin.Tick < _loginFallbackTick) return;
+        _loginPending = false;
+        string def = Config.DefPass;
+        if (!string.IsNullOrEmpty(def) && _loginTried != def)
+        {
+            ChatText($"/login {def}");
+            _loginTried = def;
+            _loginFallbackSent = true;
+            _loginFallbackTick = Plugin.Tick + 120;
+            _loginPending = true;
+            Plugin.Log($"[auth] {PlayerInfo.Name}: сохранённый пароль не подошёл, пробую DefPass");
+        }
+        else
+        {
+            Plugin.Log($"[auth] {PlayerInfo.Name}: вход не подтверждён");
+        }
+    }
+    #endregion
+
     #region fasongxintiaobao,tongzhifuwuqijiarenrenghuoyue
     private void OnFrame(object? state)
     {
@@ -317,8 +366,14 @@ internal class DummyPlayer
                 this.TileGetSection(i.SpawnX, i.SpawnY);
                 this.Spawn(i.SpawnX, i.SpawnY);
                 this.IsPlaying = true;
-                if (!string.IsNullOrEmpty(Password))
-                    ChatText($"/login {Password}");
+                string firstPass = !string.IsNullOrEmpty(Password) ? Password : Config.DefPass;
+                if (!string.IsNullOrEmpty(firstPass))
+                {
+                    ChatText($"/login {firstPass}");
+                    _loginTried = firstPass;
+                    _loginFallbackTick = Plugin.Tick + 120;
+                    _loginPending = true;
+                }
             }
         });
 
