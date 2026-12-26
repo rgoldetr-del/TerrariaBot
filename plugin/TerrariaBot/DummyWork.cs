@@ -132,41 +132,48 @@ internal static class DummyWork
             plr.ChangeDir(faceRight ? 1 : -1);
             Vector2 aim = new Vector2(dp.DigX * 16 + 8, dp.DigY * 16 + 8) - plr.Center;
             plr.itemRotation = (float)Math.Atan2(aim.Y * plr.direction, aim.X * plr.direction);
-            plr.itemAnimation = 20;
-            plr.itemTime = 14;
             ctrl.IsUsingItem = true;
             misc3.AutoReuseAllWeapons = true;
             misc3.LastItemUseAttemptSuccess = true;
-            dp.SendPacket(new ItemAnimation
+            if (dp.DigSwingCD <= 0)
             {
-                PlayerSlot = dp.PlayerSlot,
-                Animation = (short)plr.itemAnimation,
-                Rotation = plr.itemRotation
-            });
-            dp.SendPacket(new ItemUseSound { PlayerSlot = dp.PlayerSlot });
+                var tool = plr.inventory[Math.Clamp(dp.DigToolSlot, 0, plr.inventory.Length - 1)];
+                int swing = Math.Max(1, tool.useAnimation);   // ванильный темп замаха
+                plr.itemAnimation = swing;
+                plr.itemTime = Math.Max(1, tool.useTime);
+                dp.DigSwingCD = swing;
+                dp.SendPacket(new ItemAnimation
+                {
+                    PlayerSlot = dp.PlayerSlot,
+                    Animation = (short)plr.itemAnimation,
+                    Rotation = plr.itemRotation
+                });
+                dp.SendPacket(new ItemUseSound { PlayerSlot = dp.PlayerSlot });
+                dp.SendPacket(new SyncTilePicking
+                {
+                    PlayerSlot = dp.PlayerSlot,
+                    Position = new Point16((short)dp.DigX, (short)dp.DigY),
+                    Damage = (byte)Math.Min(255, dp.DigPower),
+                });
+            }
         }
         else if (npc != null && AutoAttack.TryAtk(dp, npc))
         {
-            // shezhishiyongwupinbiaozhi
             ctrl.IsUsingItem = true;
             misc3.AutoReuseAllWeapons = true;
             misc3.LastItemUseAttemptSuccess = true;
 
-            // shezhimianduifangxiang
             bool faceRight = npc.Center.X > plr.Center.X;
             ctrl.FaceDirection = faceRight;
             plr.ChangeDir(faceRight ? 1 : -1);
 
-            // jisuanwuqixuanzhuanjiao（shiyongyuanbanjisuanfangshi，chengyifangxiang）
             Vector2 aimDir = npc.Center - plr.Center;
             plr.itemRotation = (float)Math.Atan2(aimDir.Y * plr.direction, aimDir.X * plr.direction);
 
-            // shezhiwupindonghuashichang
             var wpn = plr.inventory[plr.selectedItem];
             if (wpn != null && !wpn.IsAir)
                 plr.itemAnimation = wpn.useAnimation;
 
-            // fasongdonghuabaoheyinxiaobao（jianyizai PlayerControls zhihoufasong，danshunxubuyingxiangfangxiang）
             dp.SendPacket(new ItemAnimation
             {
                 PlayerSlot = dp.PlayerSlot,
@@ -189,6 +196,7 @@ internal static class DummyWork
             PlayerMiscData3 = misc3,
         });
     }
+
     #endregion
 
     #region GetTaget - huoquxingdongmubiao
@@ -834,7 +842,7 @@ internal static class DummyWork
         return false;
     }
 
-    private static void SimulateIncomingDamage(DummyPlayer dp, Player plr)
+    internal static void SimulateIncomingDamage(DummyPlayer dp, Player plr)
     {
         if (plr.dead || plr.immuneTime > 0) return;
         var pr = new Rectangle((int)plr.position.X, (int)plr.position.Y, plr.width, plr.height);
@@ -868,6 +876,26 @@ internal static class DummyWork
                 Plugin.Log($"[combat] {dp.TSPlayer?.Name} died by npc={n.type} deaths={dp.DeathCount}");
             }
             break;
+        }
+        // Вражеские снаряды: в ваниле урон считает клиент, у бота клиента нет — считаем сами.
+        if (!plr.dead && plr.immuneTime <= 0)
+        {
+            var box = new Rectangle((int)plr.position.X, (int)plr.position.Y, plr.width, plr.height);
+            for (int i = 0; i < Main.maxProjectiles; i++)
+            {
+                var p = Main.projectile[i];
+                if (p == null || !p.active || !p.hostile || p.damage <= 0) continue;
+                if (!box.Intersects(new Rectangle((int)p.position.X, (int)p.position.Y, p.width, p.height))) continue;
+                int pd = p.damage, pdir = p.Center.X > plr.Center.X ? -1 : 1;
+                var reason = Terraria.DataStructures.PlayerDeathReason.ByProjectile(plr.whoAmI, p.whoAmI);
+                plr.Hurt(reason, pd, pdir);
+                plr.immune = true; plr.immuneTime = 40;
+                dp.SendPacket(new PlayerHealth { StatLife = (short)plr.statLife, StatLifeMax = (short)plr.statLifeMax });
+                if (plr.statLife <= 0 && !plr.dead) plr.KillMe(reason, pd, pdir, false);
+                dp.RegisterHurt(pd);
+                p.Kill();
+                break;
+            }
         }
     }
 

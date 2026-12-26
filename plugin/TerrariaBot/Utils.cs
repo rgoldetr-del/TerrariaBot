@@ -261,7 +261,7 @@ internal class Utils
             case "shijuren":
                 return NPC.downedGolemBoss;
             case "17":
-            case "shihou":
+            case "shihou_slime":
             case "shilaimuhuanghou":
                 return NPC.downedQueenSlime;
             case "18":

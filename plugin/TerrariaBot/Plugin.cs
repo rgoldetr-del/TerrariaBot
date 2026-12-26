@@ -289,8 +289,14 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             // dijianwuqilengque
             if (dp.UseTime > 0) dp.UseTime--;
 
+            if (dp.DigSwingCD > 0) dp.DigSwingCD--;
+
             // duobilengque
             if (dp.DodgeCD > 0) dp.DodgeCD--;
+
+            // урон считаем на 60 Гц, иначе контакт проскакивает между DoWork
+            var pl0 = dp.TSPlayer.TPlayer;
+            if (pl0 != null && !pl0.dead) DummyWork.SimulateIncomingDamage(dp, pl0);
 
             // 6b: стадия развития (wood_age → copper_age → iron_age → hardmode).
             if (Tick % 30 == 0)
@@ -314,8 +320,8 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
             if (!dp.HoldPosition)
             {
-                DummyWork.RepelFake(dp);   // paichiqitajiaren
-                DummyWork.RepelNpc(dp);    // paichinpc
+                DummyWork.RepelFake(dp);
+                if (!GoalDriver.IsActive(dp)) DummyWork.RepelNpc(dp);
             }
             DummyWork.DoWork(dp);      // kaishigongzuo
 

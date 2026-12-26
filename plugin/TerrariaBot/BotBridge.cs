@@ -150,14 +150,13 @@ internal static class BotBridge
             // 1) если у бота висит вопрос — это может быть ответ (п.7 ТЗ: сброс кулдауна)
             if (state.PendingQuestion != null && !isCommand)
             {
+                string questionText = state.PendingQuestion.Text;   // ДО TryAcceptAnswer
                 bool accepted = BotMemory.TryAcceptAnswer(botName, speaker.Name, raw, nowTick);
                 if (accepted)
                 {
-                    var pq = state.PendingQuestion;  // уже null после TryAcceptAnswer, но вопрос нам нужен
-                    // сохраняем как learned Q/A (weight=1, потом можно усиливать по "спасибо")
                     state.Learned.Add(new LearnedQa
                     {
-                        Question = state.LastAnswerText ?? raw,
+                        Question = questionText,   // было: state.LastAnswerText ?? raw
                         Answer = raw,
                         Weight = 1,
                         Source = $"player:{speaker.Name}",

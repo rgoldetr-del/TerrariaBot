@@ -311,7 +311,7 @@ internal static class PlanExecutor
         if (r.StartsWith("check-") && r != "check-unknown") return false;
         if (r.StartsWith("rest-") && r != "rest-unknown" && !r.Contains("fail") && !r.Contains("no-")) return false;
         if (r == "dig-started" || r == "remember-ok") return false;
-        return r.Contains("fail") || r.Contains("unknown") || r.Contains("error") || r.Contains("bad")
+        return r.Contains("fail") || r.Contains("unknown") || r.Contains("error") || r.Contains("bad") || r.Contains("no-potion")
             || r.StartsWith("no-") || r.StartsWith("empty") || r.StartsWith("not-") || r.StartsWith("missing")
             || r.StartsWith("cannot") || r.StartsWith("too-") || r.Contains("cooldown") || r.Contains("unresolved")
             || r.Contains("out-of") || r.Contains("no-path") || r.Contains("nopath") || r.Contains("timeout")

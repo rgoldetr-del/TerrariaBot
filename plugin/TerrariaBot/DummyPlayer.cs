@@ -143,6 +143,7 @@ internal class DummyPlayer
     public int DigLastDoneX { get; set; } = -1;
     public int DigLastDoneY { get; set; } = -1;
     public long DigLastDoneTick { get; set; } = -1000;
+    public int DigSwingCD { get; set; }
 
     // === Стройка (задача 4): Builder (цель GoalKind="build") ===
     public string? BuildKind { get; set; }
@@ -329,7 +330,7 @@ internal class DummyPlayer
         {
             Plugin.Log($"<- [{PlayerInfo.Name}] StartPlaying");
             SendPacket(new RequestWorldInfo());
-            // Подбор предметов не блокируем (п.12 ТЗ): EncumberingStone больше не выдаём.
+            DummyWork.SetNoPick(this);
         });
 
         // ItemOwner (сервер назначил владельца предмета) НЕ трогаем: раньше здесь отправлялся
