@@ -316,6 +316,9 @@ internal static class BotBridge
             userMsg = PromptTemplate.BuildUserMessage(snapshot, req.Speaker?.Name ?? "?", req.Text, hist, rag.Length > 0 ? rag : null);
         }
 
+        string systemMsg = PromptTemplate.SystemPrompt;
+        // debug: длина промпта в символах перед отправкой в LLM
+        Plugin.Log($"[llm] prompt chars={systemMsg.Length + userMsg.Length} (system={systemMsg.Length}, user={userMsg.Length})");
         var body = new JObject
         {
             ["model"] = Config.LlmModel,
@@ -323,7 +326,7 @@ internal static class BotBridge
             ["max_tokens"] = Math.Max(16, Config.LlmMaxTokens),
             ["messages"] = new JArray
             {
-                new JObject { ["role"] = "system", ["content"] = PromptTemplate.SystemPrompt },
+                new JObject { ["role"] = "system", ["content"] = systemMsg },
                 new JObject { ["role"] = "user", ["content"] = userMsg },
             },
             ["response_format"] = new JObject

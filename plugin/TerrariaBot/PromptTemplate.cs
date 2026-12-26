@@ -16,7 +16,7 @@ internal static class PromptTemplate
 
 blocks — 0–4 быстрых блока:
 - say: value "free:<текст>" или "phrase:<cat>:<idx>" (cat: need_help|found_ore|ask_biome|defer|stage_report|greet|dont_know|ok)
-- do: value "<ФУНКЦИЯ> <arg>", только мгновенные: CHECK, CHEST, ITEM, CRAFT, DIG, REST, REMEMBER, SAY, STATUS
+- do: value "<ФУНКЦИЯ> <arg>", только мгновенные: STOP, JUMP, CHECK, CHEST, ITEM, CRAFT, DIG, REST, REMEMBER, SAY, STATUS
 - wait: value "<секунды>" 0.1–10
 goal — одно главное действие (или NONE). on_fail — фраза при ошибке ("phrase:dont_know:0" | "free:<текст>" | "").
 
@@ -24,7 +24,7 @@ goal — одно главное действие (или NONE). on_fail — ф�
 STOP | JUMP | STATUS — arg "";
 SAY — "free:<текст>" (или просто текст);
 DIG — down | front | x,y;
-GATHER — wood | stone | copper | iron | gold;
+GATHER — wood | stone | copper | iron | silver | gold;
 FIGHT — nearest | boss | <имя NPC>;
 EXPLORE — cave | east | west | north | south | jungle | desert | snow | ocean | dungeon | corruption | crimson | underworld | sky;
 CRAFT — <предмет>; CHECK — ground | nearby | inventory;
@@ -76,17 +76,17 @@ BUILD — pillar | bridge | wall | torch; GOTO — "x,y"; NONE.
             sb.AppendLine($"  trust: {string.Join(", ", s.Trust.Select(kv => $"{kv.Key}:{kv.Value:+0;-0;0}"))}");
 
         if (s.Inventory.Count > 0)
-            sb.AppendLine("  inv: " + string.Join(", ", s.Inventory.Select(i => $"{i.Name} x{i.Stack}")));
+            sb.AppendLine("  inv: " + string.Join(", ", s.Inventory.Take(12).Select(i => $"{i.Name} x{i.Stack}")));
         if (s.Armor.Count > 0)
             sb.AppendLine("  armor: " + string.Join(", ", s.Armor.Select(i => i.Name)));
 
         if (s.NearbyItems.Count > 0)
-            sb.AppendLine("  items: " + string.Join(", ", s.NearbyItems.Select(i => $"{i.Name} x{i.Stack} @ {i.DistanceTiles}t")));
+            sb.AppendLine("  items: " + string.Join(", ", s.NearbyItems.Take(10).Select(i => $"{i.Name} x{i.Stack} @ {i.DistanceTiles}t")));
         if (s.NearbyEnemies.Count > 0)
-            sb.AppendLine("  enemies: " + string.Join(", ", s.NearbyEnemies.Select(e =>
+            sb.AppendLine("  enemies: " + string.Join(", ", s.NearbyEnemies.OrderBy(e => e.DistanceTiles).Take(8).Select(e =>
                 $"{e.Name}(hp {e.Hp}/{e.MaxHp}{(e.IsBoss ? ", BOSS" : "")}) @ {e.DistanceTiles}t")));
         if (s.NearbyChests.Count > 0)
-            sb.AppendLine("  chests: " + string.Join(", ", s.NearbyChests.Select(c =>
+            sb.AppendLine("  chests: " + string.Join(", ", s.NearbyChests.Take(6).Select(c =>
                 $"idx={c.Index}@{c.TileX},{c.TileY} ({c.ItemCount} items) @ {c.DistanceTiles}t")));
 
         if (s.RecentLearned.Count > 0)
