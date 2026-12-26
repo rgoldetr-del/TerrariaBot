@@ -28,44 +28,6 @@ internal static class MenuBuilder
         "BUILD", "GOTO", "NONE"
     };
 
-    /// <summary>Подсказки для промпта: fn -> допустимые arg. Используется PromptTemplate.</summary>
-    internal static readonly Dictionary<string, string> ArgHint = new()
-    {
-        ["STOP"]     = "",
-        ["JUMP"]     = "",
-        ["STATUS"]   = "",
-        ["SAY"]      = "free:<текст> | phrase:<category>:<index> | <текст>",
-        ["DIG"]      = "down | front | x,y",
-        ["GATHER"]   = "wood | stone | copper | iron | gold | <название>",
-        ["FIGHT"]    = "nearest | boss | <имя NPC>",
-        ["EXPLORE"]  = "cave | east | west | north | south | jungle | desert | snow | ocean | dungeon | corruption | crimson | underworld | sky",
-        ["CRAFT"]    = "<название предмета>",
-        ["CHECK"]    = "chests | ground | nearby | inventory",
-        ["REST"]     = "retreat | heal | afk",
-        ["REMEMBER"] = "<имя_места>",
-        ["ITEM"]     = "pickup <name|all> | drop <name> | wear <name> | give <name> <player|me>",
-        ["CHEST"]    = "list | search <name> | take <name> | store <name>",
-        ["BUILD"]    = "pillar | bridge | wall | torch",
-        ["GOTO"]     = "x,y",
-        ["NONE"]     = "",
-    };
-
-    internal static JObject BuildSchema() => new()
-    {
-        ["type"] = "object",
-        ["properties"] = new JObject
-        {
-            ["fn"] = new JObject
-            {
-                ["type"] = "string",
-                ["enum"] = new JArray(Functions),
-            },
-            ["arg"] = new JObject { ["type"] = "string" },
-        },
-        ["required"] = new JArray("fn", "arg"),
-        ["additionalProperties"] = false,
-    };
-
     /// <summary>
     /// Задача 5: JSON-схема плана для llama.cpp (json_schema).
     /// {"blocks":[{"type":"say|do|wait","value":"..."}],"goal":{"fn":"...","arg":"..."},"on_fail":"..."}

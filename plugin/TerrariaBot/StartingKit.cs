@@ -50,7 +50,7 @@ internal static class StartingKit
                 ItemType = (short)Types[i],
             });
         }
-
+        DummyWork.SetNoPick(dp);   // глушим серверный авто-подбор; ITEM pickup работает напрямую
         dp.WeaponSlot = 0; // короткий меч в слоте 0
 
         string name = dp.TSPlayer?.Name ?? "bot";

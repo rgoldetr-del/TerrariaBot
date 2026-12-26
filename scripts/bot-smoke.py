@@ -212,7 +212,10 @@ def main():
         if not m:
             print(srv.log()[-3000:])
             return
-        time.sleep(2)
+        # Задача 5: детерминированный NeedsDriver сам начинает прогрессию сразу после входа;
+        # для проверок стартового инвентаря и чата удерживаем бота на месте.
+        srv.rawcmd("/bt act STOP")
+        time.sleep(0.5)
 
         # clear enemies before chat tests (stable world)
         srv.rawcmd("/butcher")

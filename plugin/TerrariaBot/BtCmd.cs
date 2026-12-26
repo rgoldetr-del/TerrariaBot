@@ -13,6 +13,8 @@ namespace FakePlayer;
 internal static class BtCmd
 {
     public static string cmd => "bt";
+    public const string PermUse = "fake.use";
+    public const string PermAdmin = "fake.admin";
 
     private static readonly Dictionary<string, int> BossAliases = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -76,7 +78,24 @@ internal static class BtCmd
             return;
         }
 
-        switch (args.Parameters[0].ToLowerInvariant())
+        string sub = args.Parameters[0].ToLowerInvariant();
+        var plr = args.Player;
+        bool isConsole = plr == null || plr is TSServerPlayer;
+        bool allowed = sub switch
+        {
+            "boss" or "act" or "plan" or "proactive" => isConsole || plr!.HasPermission(PermAdmin),
+            "equip" or "hold" or "status" or "wiki" => isConsole || plr!.HasPermission(PermUse),
+            _ => true,
+        };
+        if (!allowed)
+        {
+            string need = sub is "boss" or "act" or "plan" or "proactive" ? PermAdmin : PermUse;
+            Reply(args, $"недостаточно прав: нужен {need}");
+            Plugin.Log($"[bt] denied sub='{sub}' player='{plr?.Name ?? "?"}' need={need}");
+            return;
+        }
+
+        switch (sub)
         {
             case "equip":
                 Equip(args);

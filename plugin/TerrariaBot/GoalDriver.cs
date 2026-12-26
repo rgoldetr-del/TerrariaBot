@@ -46,6 +46,8 @@ internal static class GoalDriver
         dp.GoalStuckEvents = 0;
         dp.Follow = null;
         dp.HoldPosition = false;
+        dp.NeedsAutoHold = false;
+        dp.NeedsHoldUntil = 0;
         dp.JumpFrames = 0;
         Builder.Reset(dp);
         PathExecutor.ClearPath(dp);
@@ -135,9 +137,12 @@ internal static class GoalDriver
 
         Plugin.Log($"[goal] {name} {kind} '{arg}' finished: {result} count={dp.GoalCount}");
         Clear(dp);
-        try { BotBridge.OnGoalFinished(kind, arg, result); }
-        catch (Exception ex) { Plugin.LogError("[goal] OnGoalFinished failed", ex); }
         if (!string.IsNullOrEmpty(reply)) BotBridge.Reply(dp, reply);
+
+        // Задача 5: следующую цель выберет NeedsDriver на ближайшем тике.
+        // Событие для LLM откладывается и уйдёт только если детерминированный слой не дал кандидата.
+        try { NeedsDriver.OnGoalFinished(dp, kind, arg, result); }
+        catch (Exception ex) { Plugin.LogError("[needs] finish integration failed", ex); }
     }
 
     // ===================== GATHER =====================
@@ -163,8 +168,6 @@ internal static class GoalDriver
         "gold"   => ItemID.GoldOre,
         _        => 0,
     };
-
-    private static int GainAmount(string trade) => trade == "wood" ? 4 : 1;
 
     private static void DriveGather(DummyPlayer dp, Player plr, ref Vector2 tarPos)
     {
@@ -330,9 +333,55 @@ internal static class GoalDriver
 
     // ===================== EXPLORE =====================
 
+    private static int ResolveDungeonSide()
+    {
+        int dungeonX = Main.dungeonX;
+        if (dungeonX <= 0) return 1;
+        return dungeonX >= Main.spawnTileX ? 1 : -1;
+    }
+
+    private static int FindCorruptColumn(int refX, int dir)
+    {
+        int y0 = Math.Max(1, (int)Main.worldSurface - 10);
+        int y1 = Math.Min(Main.maxTilesY - 2, (int)Main.worldSurface + 80);
+        for (int x = refX + dir; x >= 20 && x <= Main.maxTilesX - 20; x += dir)
+        {
+            for (int y = y0; y <= y1; y++)
+            {
+                var t = Main.tile[x, y];
+                if (t == null || !t.active()) continue;
+                int tp = t.type;
+                if (tp == TileID.Ebonstone || tp == TileID.Crimstone ||
+                    tp == TileID.CorruptGrass || tp == TileID.CrimsonGrass)
+                    return x;
+            }
+        }
+        return -1;
+    }
+
+    private static int ResolveCorruptionSide(Player? plr)
+    {
+        int refX = plr != null ? (int)(plr.Center.X / 16f) : Main.spawnTileX;
+        int left = FindCorruptColumn(refX, -1);
+        int right = FindCorruptColumn(refX, 1);
+        bool hasL = left >= 0, hasR = right >= 0;
+        if (hasL && hasR) return (refX - left) <= (right - refX) ? -1 : 1;
+        if (hasL) return -1;
+        return 1; // нет находок или нашли справа — на восток
+    }
+
     private static void ResolveExploreDir(DummyPlayer dp, string arg)
     {
         string a = (arg ?? "").Trim().ToLowerInvariant();
+        var plr = dp.TSPlayer?.TPlayer;
+        int refX = plr != null ? (int)(plr.Center.X / 16f) : Main.spawnTileX;
+        int refY = plr != null ? (int)(plr.Center.Y / 16f) : Main.spawnTileY;
+        int dungeonSide = ResolveDungeonSide();
+        // океан: ближайший край мира (явные границы 250 тайлов, иначе ближайшая сторона)
+        int oceanSide = refX < 250 ? -1
+            : refX > Main.maxTilesX - 250 ? 1
+            : refX < Main.maxTilesX / 2 ? -1 : 1;
+        int underBudget = Math.Max(20, Main.UnderworldLayer - refY + 20);
         (int dx, int dy, int budget) = a switch
         {
             "east" or "восток" => (1, 0, 80),
@@ -340,15 +389,15 @@ internal static class GoalDriver
             "north" or "север" or "up" or "вверх" => (0, -1, 60),
             "south" or "юг" or "down" or "вниз" => (0, 1, 45),
             "cave" or "пещера" or "пещеру" or "в пещеру" => (0, 1, 45),
-            "underworld" or "ад" => (0, 1, 200),
+            "underworld" or "ад" => (0, 1, underBudget),
             "sky" or "небо" => (0, -1, 80),
-            "jungle" or "джунгли" => (1, 0, 250),
-            "ocean" or "океан" => (1, 0, 350),
-            "dungeon" or "данж" or "подземелье" => (1, 0, 300),
-            "corruption" or "порча" => (-1, 0, 250),
-            "crimson" or "багрянец" => (-1, 0, 250),
+            "jungle" or "джунгли" => (-dungeonSide, 0, 250),
+            "ocean" or "океан" => (oceanSide, 0, 350),
+            "dungeon" or "данж" or "подземелье" => (dungeonSide, 0, 300),
+            "corruption" or "порча" => (ResolveCorruptionSide(plr), 0, 250),
+            "crimson" or "багрянец" => (ResolveCorruptionSide(plr), 0, 250),
             "desert" or "пустыня" => (1, 0, 150),
-            "snow" or "снег" => (-1, 0, 150),
+            "snow" or "снег" => (dungeonSide, 0, 150),
             _ => (1, 0, 60),
         };
         dp.GoalDirX = dx;

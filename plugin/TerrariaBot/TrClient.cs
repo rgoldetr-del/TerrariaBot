@@ -76,8 +76,6 @@ public class TrClient
         bw = null;
     }
 
-    public void KillServer() => client?.GetStream().Write([0, 0], 0, 2);
-
     internal INetPacket Receive()
     {
         if (br == null) throw new IOException("Not connected");

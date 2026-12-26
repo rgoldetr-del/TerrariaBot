@@ -1,6 +1,5 @@
 extern alias TrAlias;
 using System.Net;
-using System.Runtime.Intrinsics.Arm;
 using Terraria;
 using TrAlias.TrProtocol.NetPackets;
 using TShockAPI;
@@ -61,7 +60,6 @@ internal class DummyPlayer
     public TSPlayer? Follow { get; set; }
 
     public byte Team;                     // jiarenduiwu
-    public long LastTP;                   // shangcichaojulichuansongzhen
     public long LastJump;                 // shangcitiaoyue
     public long LastAction;               // xingdongjiangezhen
 
@@ -143,6 +141,7 @@ internal class DummyPlayer
     public int DigLastDoneX { get; set; } = -1;
     public int DigLastDoneY { get; set; } = -1;
     public long DigLastDoneTick { get; set; } = -1000;
+    public int DigSwingCD { get; set; }
 
     // === Стройка (задача 4): Builder (цель GoalKind="build") ===
     public string? BuildKind { get; set; }
@@ -154,11 +153,27 @@ internal class DummyPlayer
     public int BuildTargetX { get; set; } = -1;
     public int BuildTargetY { get; set; } = -1;
 
+    // === Детерминированный планировщик потребностей (задача 5): NeedsDriver ===
+    public long NeedsNextTick { get; set; }
+    public bool NeedsAutoHold { get; set; }
+    public long NeedsHoldUntil { get; set; }
+    public string NeedsFailKey { get; set; } = "";
+    public long NeedsFailUntil { get; set; }
+    public string LastNeedsGoal { get; set; } = "";
+    public bool NeedsPendingEvent { get; set; }
+    public string NeedsPendingKind { get; set; } = "";
+    public string NeedsPendingArg { get; set; } = "";
+    public string NeedsPendingResult { get; set; } = "";
+
     internal void RegisterHurt(int dmg) { DamageTakenTotal += dmg; HitsTaken++; LastHurtTick = Plugin.Tick; }
     internal void RegisterDeath() { DeathCount++; }
 
     private readonly string UUID;     // jiarenshebeiID
     private readonly string Password;     // jiarenmima
+    private volatile bool _loginPending;
+    private long _loginFallbackTick;
+    private string _loginTried = "";
+    private bool _loginFallbackSent;
     private readonly SyncPlayer PlayerInfo;    // jiarenwaiguan
     private readonly Dictionary<Type, Action<object>> handlers = [];
     private readonly TrClient client;
@@ -209,7 +224,6 @@ internal class DummyPlayer
 
     #region lianjieyuduanlian
     public void Hello(string m) => this.SendPacket(new ClientHello { Version = m });
-    public void KillServer() => this.client?.KillServer();
     #endregion
 
     #region qingqiujiazaizhidingquyudeditushuju
@@ -260,6 +274,51 @@ internal class DummyPlayer
         };
         if (!message.StartsWith("/")) Plugin.Log($"-> [{PlayerInfo.Name}] chat: {message}");
         this.SendPacket(packet);
+    }
+    #endregion
+
+    #region proverkavhoda
+    /// <summary>
+    /// Проверка входа в аккаунт (вызывается из главного потока обновления мира):
+    /// если сохранённый пароль не подошёл, пробуем DefPass для совместимости со старой БД.
+    /// </summary>
+    internal void TickLogin()
+    {
+        if (!_loginPending) return;
+        if (TSPlayer?.IsLoggedIn == true)
+        {
+            if (_loginFallbackSent)
+            {
+                try
+                {
+                    var fi = DummyInfo.Load(PlayerInfo.Name);
+                    if (fi != null && fi.Password != Config.DefPass)
+                    {
+                        fi.Password = Config.DefPass;
+                        DummyInfo.Save(fi);
+                    }
+                }
+                catch (Exception ex) { Plugin.LogError($"[auth] save fallback password failed for {PlayerInfo.Name}", ex); }
+            }
+            _loginPending = false;
+            return;
+        }
+        if (Plugin.Tick < _loginFallbackTick) return;
+        _loginPending = false;
+        string def = Config.DefPass;
+        if (!string.IsNullOrEmpty(def) && _loginTried != def)
+        {
+            ChatText($"/login {def}");
+            _loginTried = def;
+            _loginFallbackSent = true;
+            _loginFallbackTick = Plugin.Tick + 120;
+            _loginPending = true;
+            Plugin.Log($"[auth] {PlayerInfo.Name}: сохранённый пароль не подошёл, пробую DefPass");
+        }
+        else
+        {
+            Plugin.Log($"[auth] {PlayerInfo.Name}: вход не подтверждён");
+        }
     }
     #endregion
 
@@ -319,8 +378,14 @@ internal class DummyPlayer
                 this.TileGetSection(i.SpawnX, i.SpawnY);
                 this.Spawn(i.SpawnX, i.SpawnY);
                 this.IsPlaying = true;
-                if (!string.IsNullOrEmpty(Password))
-                    ChatText($"/login {Password}");
+                string firstPass = !string.IsNullOrEmpty(Password) ? Password : Config.DefPass;
+                if (!string.IsNullOrEmpty(firstPass))
+                {
+                    ChatText($"/login {firstPass}");
+                    _loginTried = firstPass;
+                    _loginFallbackTick = Plugin.Tick + 120;
+                    _loginPending = true;
+                }
             }
         });
 
@@ -329,7 +394,7 @@ internal class DummyPlayer
         {
             Plugin.Log($"<- [{PlayerInfo.Name}] StartPlaying");
             SendPacket(new RequestWorldInfo());
-            // Подбор предметов не блокируем (п.12 ТЗ): EncumberingStone больше не выдаём.
+            DummyWork.SetNoPick(this);
         });
 
         // ItemOwner (сервер назначил владельца предмета) НЕ трогаем: раньше здесь отправлялся

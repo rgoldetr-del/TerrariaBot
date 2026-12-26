@@ -150,14 +150,13 @@ internal static class BotBridge
             // 1) если у бота висит вопрос — это может быть ответ (п.7 ТЗ: сброс кулдауна)
             if (state.PendingQuestion != null && !isCommand)
             {
+                string questionText = state.PendingQuestion.Text;   // ДО TryAcceptAnswer
                 bool accepted = BotMemory.TryAcceptAnswer(botName, speaker.Name, raw, nowTick);
                 if (accepted)
                 {
-                    var pq = state.PendingQuestion;  // уже null после TryAcceptAnswer, но вопрос нам нужен
-                    // сохраняем как learned Q/A (weight=1, потом можно усиливать по "спасибо")
                     state.Learned.Add(new LearnedQa
                     {
-                        Question = state.LastAnswerText ?? raw,
+                        Question = questionText,   // было: state.LastAnswerText ?? raw
                         Answer = raw,
                         Weight = 1,
                         Source = $"player:{speaker.Name}",
@@ -317,6 +316,9 @@ internal static class BotBridge
             userMsg = PromptTemplate.BuildUserMessage(snapshot, req.Speaker?.Name ?? "?", req.Text, hist, rag.Length > 0 ? rag : null);
         }
 
+        string systemMsg = PromptTemplate.SystemPrompt;
+        // debug: длина промпта в символах перед отправкой в LLM
+        Plugin.Log($"[llm] prompt chars={systemMsg.Length + userMsg.Length} (system={systemMsg.Length}, user={userMsg.Length})");
         var body = new JObject
         {
             ["model"] = Config.LlmModel,
@@ -324,7 +326,7 @@ internal static class BotBridge
             ["max_tokens"] = Math.Max(16, Config.LlmMaxTokens),
             ["messages"] = new JArray
             {
-                new JObject { ["role"] = "system", ["content"] = PromptTemplate.SystemPrompt },
+                new JObject { ["role"] = "system", ["content"] = systemMsg },
                 new JObject { ["role"] = "user", ["content"] = userMsg },
             },
             ["response_format"] = new JObject
@@ -714,6 +716,12 @@ internal static class BotBridge
         GoalEvents.Enqueue((kind ?? "", arg ?? "", result ?? ""));
     }
 
+    /// <summary>Детерминированный слой уже выбрал следующую цель — LLM-событие не требуется.</summary>
+    internal static void OnDeterministicGoalStarted()
+    {
+        _lastGoalEventTick = Plugin.Tick;
+    }
+
     internal static void OnStageChanged(string stage)
     {
         _lastGoalEventTick = Plugin.Tick;
@@ -863,6 +871,8 @@ internal static class BotBridge
                 state.GoalProgress = 0f;
                 dummy.Follow = null;
                 dummy.HoldPosition = true;
+                dummy.NeedsAutoHold = false;
+                dummy.NeedsHoldUntil = 0;
                 dummy.JumpFrames = 0;
                 Reply(dummy, "Стою.");
                 break;
@@ -1050,6 +1060,8 @@ internal static class BotBridge
                 state.CurrentGoal = "";
                 dummy.Follow = null;
                 dummy.HoldPosition = true;
+                dummy.NeedsAutoHold = false;
+                dummy.NeedsHoldUntil = 0;
                 dummy.JumpFrames = 0;
                 Reply(dummy, arg == "retreat" ? "Отступаю." : "Жду.");
                 return $"rest-{arg}";

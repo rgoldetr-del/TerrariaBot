@@ -1,8 +1,0 @@
-[33m0e83c4f[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m WIP: agent pass — GOTO/BUILD, GoalDriver, PlanExecutor, WikiRag, smoke 35
-[33m76d665e[m BotBridge: fallback on invalid/NONE; PromptTemplate: clarify SAY syntax (no phrase:chat)
-[33m6afae33[m WorldSnapshot internal Collect; fix double defense/invuln; delete unused HurtCooldownTicks
-[33ma20cebb[m Fix weapon speed, projectile ownership, selected slot, dodge cooldown, OnLeave guard, OnServerJoin prefix
-[33m706bf1c[m[33m ([m[1;31morigin/wip/pkg3-combat[m[33m, [m[1;32mwip/pkg3-combat[m[33m)[m WIP: uncommitted combat edits from package 3 (unverified)
-[33md1083de[m[33m ([m[1;31morigin/main[m[33m)[m Update RUNBOOK and session report for T1-T7
-[33m13b8957[m Add DIG skill: LLM/fallback action, server-side single tile removal with cooldown
-[33mcbf4445[m Add combat telemetry logs and bt status for 90s boss test

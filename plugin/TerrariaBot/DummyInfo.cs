@@ -103,8 +103,8 @@ public class FInfo
         PantsColor = randCol;
         ShoeColor = randCol;
 
-        // qitamorenzhi
-        Password = Config.DefPass;
+        // qitamorenzhi: случайный пароль на каждого нового бота
+        Password = DummyInfo.GeneratePassword();
         UUID = Guid.NewGuid().ToString();
         Difficulty = 0;
         ExtraAccessory = true;
@@ -119,6 +119,10 @@ public class FInfo
 
 internal class DummyInfo
 {
+    /// <summary>Случайный пароль бота (32 hex-символа, криптостойкий генератор).</summary>
+    internal static string GeneratePassword() =>
+        Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+
     #region chuangjianmulu
     private static readonly string DummyDir = Path.Combine(TShock.SavePath, PluginName, "jiaren");
     public static string GetPath(string name) => Path.Combine(DummyDir, $"{name}.json");

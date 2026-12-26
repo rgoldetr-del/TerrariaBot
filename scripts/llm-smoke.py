@@ -17,7 +17,7 @@ def chat(messages, schema=None, max_tokens=64, temperature=0.0):
 SCHEMA = {
     "type": "object",
     "properties": {
-        "fn": {"type": "string", "enum": ["STOP", "JUMP", "SAY", "NONE"]},
+        "fn": {"type": "string", "enum": ["STOP", "JUMP", "SAY", "DIG", "NONE"]},
         "arg": {"type": "string"}
     },
     "required": ["fn", "arg"],
@@ -31,10 +31,12 @@ SYS_RU = (
     "STOP — остановиться: «стой», «стоп», «остановись», «хватит».\n"
     "JUMP — прыгнуть: «прыгни», «прыгай», «прыжок».\n"
     "SAY — написать сообщение в чат: «скажи ...», «напиши ...», «ответь ...». arg: текст сообщения без слов «скажи/напиши».\n"
+    "DIG — копать: «копай вниз» -> arg down, «копай» -> arg front, «копай x,y» -> arg x,y.\n"
     "NONE — всё остальное: вопросы, болтовня, непонятные просьбы, а также «иди за мной», «следуй за мной», «подойди ко мне» (это действие удалено).\n"
     "Примеры:\n"
     "«прыгни» -> {\"fn\":\"JUMP\",\"arg\":\"\"}\n"
     "«скажи привет» -> {\"fn\":\"SAY\",\"arg\":\"привет\"}\n"
+    "«копай вниз» -> {\"fn\":\"DIG\",\"arg\":\"down\"}\n"
     "«как дела?» -> {\"fn\":\"NONE\",\"arg\":\"\"}"
 )
 
@@ -52,20 +54,25 @@ def main():
         ("как дела?", "NONE"),
         ("расскажи анекдот", "NONE"),
         ("какой сегодня день?", "NONE"),
+        ("копай вниз", "DIG", "down"),
     ]
     ok = 0
-    for user, expected in tests:
+    for test in tests:
+        user, expected = test[0], test[1]
+        expected_arg = test[2] if len(test) > 2 else None
         d, dt = chat([{"role": "system", "content": SYS_RU}, {"role": "user", "content": user}], SCHEMA)
         content = d["choices"][0]["message"]["content"]
         tm = d.get("timings", {})
         try:
             obj = json.loads(content)
             fnv = obj.get("fn")
+            argv = obj.get("arg")
         except Exception:
-            obj = None; fnv = None
-        good = fnv == expected
+            obj = None; fnv = None; argv = None
+        good = fnv == expected and (expected_arg is None or argv == expected_arg)
         ok += good
-        out.write(f"{'OK ' if good else 'BAD'} {dt:4.2f}s tps={tm.get('predicted_per_second',0):4.1f} user={user!r} -> {content!r} (expected {expected})\n")
+        exp_text = expected if expected_arg is None else f"{expected} arg={expected_arg}"
+        out.write(f"{'OK ' if good else 'BAD'} {dt:4.2f}s tps={tm.get('predicted_per_second',0):4.1f} user={user!r} -> {content!r} (expected {exp_text})\n")
     out.write(f"score {ok}/{len(tests)}\n")
 
 if __name__ == "__main__":

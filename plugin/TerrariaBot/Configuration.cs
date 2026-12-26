@@ -38,7 +38,7 @@ internal class Configuration
     [JsonProperty("LlmTimeoutMs", Order = 73)]
     public int LlmTimeoutMs { get; set; } = 15000;
     [JsonProperty("LlmMaxTokens", Order = 74)]
-    public int LlmMaxTokens { get; set; } = 64;
+    public int LlmMaxTokens { get; set; } = 192;
     [JsonProperty("LlmTemperature", Order = 75)]
     public float LlmTemperature { get; set; } = 0f;
     [JsonProperty("ChatTriggers", Order = 76)]

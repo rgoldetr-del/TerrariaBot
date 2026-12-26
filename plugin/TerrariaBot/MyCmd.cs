@@ -1,6 +1,5 @@
 extern alias TrAlias;
 
-using System.Runtime.Intrinsics.Arm;
 using System.Text;
 using Terraria;
 using Terraria.ID;
@@ -425,6 +424,14 @@ internal class MyCmd
             newInfo.CopyLookFrom(lookAt.TPlayer);
             Plugin.Log($"[bot] appearance copied from '{lookAt.Name}' to '{newInfo.Name}'");
         }
+        // новая регистрация: не оставляем общий DefPass из старого профиля
+        try
+        {
+            var acc = TShock.UserAccounts.GetUserAccountByName(newInfo.Name);
+            if (acc == null && (string.IsNullOrEmpty(newInfo.Password) || newInfo.Password == Config.DefPass))
+                newInfo.Password = DummyInfo.GeneratePassword();
+        }
+        catch (Exception ex) { Plugin.LogError($"[bot] account check failed for '{newInfo.Name}'", ex); }
         DummyInfo.Save(newInfo);
 
         AddDummy(newInfo);

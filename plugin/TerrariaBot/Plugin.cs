@@ -35,7 +35,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         ServerApi.Hooks.NpcKilled.Register(this, OnNpcKilled);
         ServerApi.Hooks.ProjectileAIUpdate.Register(this, AutoAttack.UpdateProj);
         Commands.ChatCommands.Add(new Command(MyCmd.prem, MyCmd.MainCmd, MyCmd.cmd, "f"));
-        Commands.ChatCommands.Add(new Command(MyCmd.prem, BtCmd.MainCmd, BtCmd.cmd));
+        Commands.ChatCommands.Add(new Command(new List<string> { BtCmd.PermUse, BtCmd.PermAdmin }, BtCmd.MainCmd, BtCmd.cmd));
         Commands.ChatCommands.Add(new Command(BotCmd.Perm, BotCmd.MainCmd, BotCmd.cmd));
         BotBridge.Init();
     }
@@ -144,7 +144,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         {
             newUser.CreateBCryptHash(password);
             TShock.UserAccounts.AddUserAccount(newUser);
-            TShock.Log.ConsoleInfo($"{plr.Name} zhucemima: {password}");
+            TShock.Log.ConsoleInfo($"[{PluginName}] {plr.Name}: аккаунт зарегистрирован (пароль сохранён в профиле бота)");
             var team = info?.Team ?? Config.DefTeam;
             plr.SetTeam(team);
         }
@@ -289,8 +289,17 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             // dijianwuqilengque
             if (dp.UseTime > 0) dp.UseTime--;
 
+            if (dp.DigSwingCD > 0) dp.DigSwingCD--;
+
             // duobilengque
             if (dp.DodgeCD > 0) dp.DodgeCD--;
+
+            // вход в аккаунт: ожидание ответа и fallback на DefPass
+            dp.TickLogin();
+
+            // урон считаем на 60 Гц, иначе контакт проскакивает между DoWork
+            var pl0 = dp.TSPlayer.TPlayer;
+            if (pl0 != null && !pl0.dead) DummyWork.SimulateIncomingDamage(dp, pl0);
 
             // 6b: стадия развития (wood_age → copper_age → iron_age → hardmode).
             if (Tick % 30 == 0)
@@ -309,13 +318,18 @@ public class Plugin(Main game) : TerrariaPlugin(game)
                 catch (Exception ex) { Plugin.LogError("[stage] update failed", ex); }
             }
 
+            // Задача 5: при простое детерминированный слой выбирает следующую цель
+            // (лечение/отступление, авто-экипировка, стадии/станции, доступные цели).
+            try { NeedsDriver.Tick(dp); }
+            catch (Exception ex) { Plugin.LogError("[needs] tick failed", ex); }
+
             // fangdou：kongzhigengxinpinlv
             if (Tick - dp.LastAction < Config.UpdateTime) continue;
 
             if (!dp.HoldPosition)
             {
-                DummyWork.RepelFake(dp);   // paichiqitajiaren
-                DummyWork.RepelNpc(dp);    // paichinpc
+                DummyWork.RepelFake(dp);
+                if (!GoalDriver.IsActive(dp)) DummyWork.RepelNpc(dp);
             }
             DummyWork.DoWork(dp);      // kaishigongzuo
 
