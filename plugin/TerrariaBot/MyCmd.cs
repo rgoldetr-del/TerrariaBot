@@ -14,7 +14,7 @@ namespace FakePlayer;
 
 internal class MyCmd
 {
-    #region zhilingcanshu
+    #region Примечание
     public static string cmd => "fake";
     public static string prem => $"{cmd}.use";
     public static bool IsAdmin(TSPlayer plr) => plr.HasPermission($"{cmd}.admin");
@@ -30,7 +30,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region caidanzhiling
+    #region Примечание
     private static void Help(TSPlayer plr)
     {
         var sb = new StringBuilder();
@@ -55,7 +55,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region zhuzhiling
+    #region Примечание
     internal static void MainCmd(CommandArgs args)
     {
         var plr = args.Player;
@@ -102,7 +102,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region chuangjianyuzhonglian
+    #region Примечание
     private static void AddFake(CommandArgs args)
     {
         var plr = args.Player;
@@ -197,7 +197,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region liechujiaren
+    #region Примечание
     private static void ListFake(CommandArgs args)
     {
         if (Fakes.Length == 0)
@@ -219,7 +219,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region yichujiaren
+    #region Примечание
     private static void Remove(CommandArgs args)
     {
         if (args.Parameters.Count < 2)
@@ -271,7 +271,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region gensuizhiling
+    #region Примечание
     private static void Follow(CommandArgs args)
     {
         var plr = args.Player;
@@ -319,7 +319,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region chaxunjiarenbeibao（zhixianshijichucaowei）
+    #region Примечание
     private static void ShowInv(CommandArgs args)
     {
         var plr = args.Player;
@@ -389,7 +389,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region chuangjiandangejiaren
+    #region Примечание
     public static void CreateOne(TSPlayer? lookAt = null)
     {
         // Примечание.
@@ -485,7 +485,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region shezhijiarenzhidingcaowei
+    #region Примечание
     private static void SetItem(CommandArgs args)
     {
         var plr = args.Player;
@@ -579,7 +579,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region baocunjuesemuban（zhibaocunjichucaowei）
+    #region Примечание
     private static void SaveRole(CommandArgs args)
     {
         var plr = args.Player;
@@ -635,7 +635,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region jiazaijuesedaojiaren
+    #region Примечание
     private static void LoadRole(CommandArgs args)
     {
         var plr = args.Player;
@@ -733,7 +733,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region liechujuesemuban
+    #region Примечание
     private static void ListRoles(CommandArgs args)
     {
         var plr = args.Player;
@@ -745,7 +745,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region yingyongjuesegeijiaren（zhitongbujichucaowei）
+    #region Примечание
     public static void ApplyRole(DummyPlayer dp, NetItem[] items)
     {
         if (items == null) return;
@@ -823,7 +823,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region shezhizhidingcaoweiwupin
+    #region Примечание
     public static void SetSlotItem(DummyPlayer dp, int slot, Item item)
     {
         // Примечание.
@@ -860,7 +860,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region zhongzhishuju
+    #region Примечание
     private static void ResetData(CommandArgs args)
     {
         var plr = args.Player;
@@ -918,7 +918,7 @@ internal class MyCmd
     }
     #endregion
 
-    #region chazhaokongcaowei
+    #region Примечание
     /// Примечание.
     /// Примечание.
     /// Примечание.

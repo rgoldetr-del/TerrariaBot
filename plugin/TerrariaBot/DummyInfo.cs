@@ -123,7 +123,7 @@ internal class DummyInfo
     internal static string GeneratePassword() =>
         Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
 
-    #region chuangjianmulu
+    #region Примечание
     private static readonly string DummyDir = Path.Combine(TShock.SavePath, PluginName, "jiaren");
     public static string GetPath(string name) => Path.Combine(DummyDir, $"{name}.json");
     public static void Init()
@@ -133,7 +133,7 @@ internal class DummyInfo
     }
     #endregion
 
-    #region baocunwaimaomuban
+    #region Примечание
     public static bool Save(FInfo data)
     {
         try
@@ -151,7 +151,7 @@ internal class DummyInfo
     }
     #endregion
 
-    #region baocunsuoyou
+    #region Примечание
     public static void SaveAll()
     {
         var infos = LoadAll();
@@ -160,7 +160,7 @@ internal class DummyInfo
     }
     #endregion
 
-    #region duquzhidingjiarenwaimaomuban
+    #region Примечание
     public static FInfo? Load(string name)
     {
         string path = GetPath(name);
@@ -178,7 +178,7 @@ internal class DummyInfo
     }
     #endregion
 
-    #region shanchuzhidingwaimaojiarenmuban
+    #region Примечание
     public static bool Delete(string name)
     {
         string path = GetPath(name);
@@ -188,7 +188,7 @@ internal class DummyInfo
     }
     #endregion
 
-    #region duququanbujiarenwaimaomubanfangfa
+    #region Примечание
     public static List<FInfo> LoadAll()
     {
         Init();
@@ -211,7 +211,7 @@ internal class DummyInfo
     }
     #endregion
 
-    #region shezhimorenfangfa
+    #region Примечание
     public static void SetDefault()
     {
         Init();

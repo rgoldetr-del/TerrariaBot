@@ -517,7 +517,7 @@ internal static class BotBridge
 
     #endregion
 
-    #region Fallback
+    #region Примечание
 
     private static BotAction Fallback(BotRequest req)
     {
@@ -985,7 +985,7 @@ internal static class BotBridge
 
     #endregion
 
-    #region Handlers: SAY, CHECK, REST, REMEMBER
+    #region Примечание
 
     private static string HandleSay(DummyPlayer dummy, BotState state, string arg)
     {
@@ -1195,7 +1195,7 @@ internal static class BotBridge
 
     #endregion
 
-    #region DIG + helpers
+    #region Примечание
 
     private static long _lastDigTick = -10000;
     private const int DigCooldownTicks = 15;

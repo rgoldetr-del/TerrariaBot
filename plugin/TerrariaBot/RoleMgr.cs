@@ -6,7 +6,7 @@ using static FakePlayer.Plugin;
 
 namespace FakePlayer;
 
-#region juesewenjianwupin
+#region Примечание
 public class FakeRole
 {
     [JsonProperty("jinducankao", Order = -100)]
@@ -22,7 +22,7 @@ public class FakeRole
 
 internal static class RoleMgr
 {
-    #region chuangjianmulu
+    #region Примечание
     private static readonly string RoleDir = Path.Combine(TShock.SavePath, PluginName, "juesemuban");
     public static string GetPath(string name) => Path.Combine(RoleDir, $"{name}.json");
     public static void Init()
@@ -32,7 +32,7 @@ internal static class RoleMgr
     }
     #endregion
 
-    #region baocunjuesewenjian
+    #region Примечание
     public static bool Save(string name, FakeRole data)
     {
         try
@@ -67,7 +67,7 @@ internal static class RoleMgr
     }
     #endregion
 
-    #region baocunsuoyouwenjian
+    #region Примечание
     public static void SaveAll()
     {
         foreach (var name in ListNames())
@@ -81,7 +81,7 @@ internal static class RoleMgr
     }
     #endregion
 
-    #region duqujuesewenjian
+    #region Примечание
     public static FakeRole? Load(string name)
     {
         string path = GetPath(name);
@@ -99,7 +99,7 @@ internal static class RoleMgr
     }
     #endregion
 
-    #region shanchujuesewenjian
+    #region Примечание
     public static bool Delete(string name)
     {
         string path = GetPath(name);
@@ -109,7 +109,7 @@ internal static class RoleMgr
     }
     #endregion
 
-    #region liechujuesewenjian
+    #region Примечание
     public static List<string> ListNames()
     {
         Init();
@@ -121,7 +121,7 @@ internal static class RoleMgr
     }
     #endregion
 
-    #region chuangjianyushemuban（shiyongyuanbancaowei）
+    #region Примечание
     public static void SetDefaultRoles()
     {
         if (Directory.GetFiles(RoleDir, "*.json").Length > 0) return;

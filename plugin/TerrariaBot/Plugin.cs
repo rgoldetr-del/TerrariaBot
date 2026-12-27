@@ -13,7 +13,7 @@ namespace FakePlayer;
 [ApiVersion(2, 1)]
 public class Plugin(Main game) : TerrariaPlugin(game)
 {
-    #region chajianxinxi
+    #region Примечание
     public static string PluginName => "TerrariaBot";
     public override string Name => PluginName;
     public override string Author => "TerrariaBot contributors (based on FakePlayer by shaosiming、yuxue)";
@@ -21,7 +21,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     public override string Description => "AI-driven fake player for Terraria 1.4.6.2 (TShock).";
     #endregion
 
-    #region zhuceyushifang
+    #region Примечание
     public override void Initialize()
     {
         LoadConfig();
@@ -73,7 +73,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     }
     #endregion
 
-    #region peizhizhongzaiduquyuxierufangfa
+    #region Примечание
     internal static Configuration Config = new();
     private static int _packetLogCount;
     internal static void Log(string message) => TShock.Log.ConsoleInfo($"[TerrariaBot] {message}");
@@ -112,7 +112,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     }
     #endregion
 
-    #region jiarufuwuqishijian（zhiduijiarenzidongzhuce，youxianshiyongwenjianzidaimima）
+    #region Примечание
     private void OnServerJoin(JoinEventArgs args)
     {
         // Примечание.
@@ -158,7 +158,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     }
     #endregion
 
-    #region wanjialikaifuwuqiqinglishujufangfa
+    #region Примечание
     internal static void OnLeave(LeaveEventArgs args)
     {
         // Примечание.
@@ -187,7 +187,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     }
     #endregion
 
-    #region NPCshengcheng、siwangshijian
+    #region Примечание
     internal static List<NPC> ActiveNPCs = new();
     private void OnNpcSpawn(NpcSpawnEventArgs args)
     {
@@ -250,7 +250,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     }
     #endregion
 
-    #region youxigengxin(xingweichufaqi)
+    #region Примечание
     public static long Tick = 0;
     internal static readonly List<Point> BadSpots = new();
     internal static readonly DummyPlayer?[] Fakes = new DummyPlayer[Main.maxPlayers];
@@ -347,7 +347,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     }
     #endregion
 
-    #region xianzhijingtailiebiaodaxiao
+    #region Примечание
     public static void AddBadSpot(Point p)
     {
         // Примечание.

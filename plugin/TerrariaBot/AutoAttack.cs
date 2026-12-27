@@ -10,7 +10,7 @@ using static FakePlayer.Plugin;
 
 namespace FakePlayer;
 
-#region danmushengchengpeizhilei
+#region Примечание
 /// Примечание.danmushengchengpeizhi（JSONyingshe）</summary>
 public class ProjSpawnCfg
 {
@@ -31,7 +31,7 @@ public class ProjSpawnCfg
 }
 #endregion
 
-#region danmugengxinpeizhilei
+#region Примечание
 /// Примечание.danmugengxinjieduanpeizhi（JSONyingshe）</summary>
 public class ProjUpdCfg
 {
@@ -56,7 +56,7 @@ public class ProjUpdCfg
 }
 #endregion
 
-#region wuqibangdingpeizhi
+#region Примечание
 /// Примечание.wuqiyudanmudebangdingguanxi（JSONyingshe）</summary>
 public class ProjWeaponBind
 {
@@ -66,7 +66,7 @@ public class ProjWeaponBind
 }
 #endregion
 
-#region danmuzhuangtaijilu
+#region Примечание
 /// Примечание.
 internal class ProjUpSt
 {
@@ -82,10 +82,10 @@ internal class ProjUpSt
 }
 #endregion
 
-#region zidonggongjihexinlei
+#region Примечание
 public static class AutoAttack
 {
-    #region jingtaishuju
+    #region Примечание
     public static readonly string CfgDir = Path.Combine(TShock.SavePath, PluginName, "danmuku"); // Примечание.
     private static string HelpFile => Path.Combine(AutoAttack.CfgDir, "shiyongshuoming.txt");
     private static string BindFile => Path.Combine(TShock.SavePath, PluginName, "wuqibangding.json"); // Примечание.
@@ -96,7 +96,7 @@ public static class AutoAttack
     public static Dictionary<string, List<ProjUpdCfg>> UpdCache = new();                        // Примечание.
     #endregion
 
-    #region TryAtk - jiarengongjiNPC
+    #region Примечание
     /// <summary>
 /// </summary>
     /// Примечание.
@@ -165,7 +165,7 @@ public static class AutoAttack
     }
     #endregion
 
-    #region Strike - shengchengshanghaifangfa
+    #region Примечание
     private static void Strike(DummyPlayer dp, NPC npc, Player plr, Item wpn, int type, int dmg, float kb, bool crit, Vector2 vel)
     {
         // Примечание.
@@ -201,7 +201,7 @@ public static class AutoAttack
     }
     #endregion
 
-    #region GetAtkRange - wuqigongjifanwei（xiangsu）
+    #region Примечание
     /// <summary>
 /// </summary>
     /// Примечание.
@@ -252,7 +252,7 @@ public static class AutoAttack
     }
     #endregion
 
-    #region FindTar - chazhaozuijindediduiNPC
+    #region Примечание
     /// <summary>
 /// </summary>
     /// Примечание.
@@ -284,7 +284,7 @@ public static class AutoAttack
     }
     #endregion
 
-    #region Fire - fashezidingyidanmu
+    #region Примечание
     /// Примечание.
     private static void Fire(DummyPlayer dp, Player plr, ProjSpawnCfg s, Vector2 baseVel, int shoot, int wpnDmg, float wpnKb, NPC? npc = null)
     {
@@ -452,7 +452,7 @@ public static class AutoAttack
     }
     #endregion
 
-    #region UpdateProj - danmugengxinshijian（pengzhuang+jieduangengxin）
+    #region Примечание
     /// Примечание.
     public static void UpdateProj(ProjectileAiUpdateEventArgs args)
     {
@@ -606,7 +606,7 @@ public static class AutoAttack
     }
     #endregion
 
-    #region wuqibangdingguanli
+    #region Примечание
     /// Примечание.
     private static List<ProjWeaponBind> LoadBinds()
     {
@@ -659,7 +659,7 @@ public static class AutoAttack
     }
     #endregion
 
-    #region danmushengchengpeizhiguanli
+    #region Примечание
     /// Примечание.
     private static string SpawnPath(string name) => Path.Combine(CfgDir, name + ".json");
 
@@ -700,7 +700,7 @@ public static class AutoAttack
     }
     #endregion
 
-    #region danmugengxinpeizhiguanli
+    #region Примечание
     /// Примечание.
     private static string UpdPath(string name) => Path.Combine(UpdDir, name + ".json");
 
@@ -765,7 +765,7 @@ public static class AutoAttack
     }
     #endregion
 
-    #region chushihuayuzhongzai
+    #region Примечание
     /// Примечание.
     public static void Init()
     {
@@ -791,7 +791,7 @@ public static class AutoAttack
     }
     #endregion
 
-    #region zidongbuquanmingchengheshuoming
+    #region Примечание
     /// Примечание.
     public static void WeaponName()
     {
@@ -930,7 +930,7 @@ public static class AutoAttack
     }
     #endregion
 
-    #region shengchengshiyongshuomingwenjian
+    #region Примечание
     /// Примечание.
     public static void CreateHelp()
     {

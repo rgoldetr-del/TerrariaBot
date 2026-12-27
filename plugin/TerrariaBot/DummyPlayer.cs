@@ -199,7 +199,7 @@ internal class DummyPlayer
         this.ProjCycleIdx = new Dictionary<int, int>();
     }
 
-    #region fasongwangluobao（zidongtianchongwanjiasuoyin）
+    #region Примечание
     public void SendPacket(INetPacket packet)
     {
         if (packet is IPlayerSlot ips)
@@ -208,7 +208,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region guanbijiarenlianjiebingshifangziyuan
+    #region Примечание
     public void Close()
     {
         if (!this.Active && this.timer == null) return;
@@ -222,11 +222,11 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region lianjieyuduanlian
+    #region Примечание
     public void Hello(string m) => this.SendPacket(new ClientHello { Version = m });
     #endregion
 
-    #region qingqiujiazaizhidingquyudeditushuju
+    #region Примечание
     public void TileGetSection(int x, int y)
     {
         SendPacket(new RequestTileData
@@ -236,7 +236,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region shengchengjiaren（zhidingzuobiao）
+    #region Примечание
     public void Spawn(short x, short y, TrPlayerSpawnContext context = TrPlayerSpawnContext.SpawningIntoWorld)
     {
         this.SendPacket(new SpawnPlayer
@@ -248,7 +248,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region fasongwanjiashuju（UUID、waiguan、shengmingzhi、kongbeibaodeng）
+    #region Примечание
     public void SendPlayer(string uuid)
     {
         this.SendPacket(new ClientUUID() { UUID = uuid });
@@ -261,7 +261,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region fasongliaotianxiaoxi（zhichimingling）
+    #region Примечание
     public void ChatText(string message)
     {
         var packet = new NetTextModule
@@ -277,7 +277,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region proverkavhoda
+    #region Примечание
     /// Примечание.
     /// Проверка входа в аккаунт (вызывается из главного потока обновления мира):
     /// если сохранённый пароль не подошёл, пробуем DefPass для совместимости со старой БД.
@@ -322,7 +322,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region fasongxintiaobao,tongzhifuwuqijiarenrenghuoyue
+    #region Примечание
     private void OnFrame(object? state)
     {
         try
@@ -338,7 +338,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region zhucezhidingleixingbaodechuliqi
+    #region Примечание
     public void On<T>(Action<T> handler)
     {
         void Handler(object p)
@@ -353,7 +353,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region jiantingsuoyoubaochuliqi
+    #region Примечание
     public void InternalOn()
     {
         this.On<StatusText>(s => { var text = s.Text ?? new NetworkText("", NetworkText.Mode.Literal); Plugin.Log($"<- [{PlayerInfo.Name}] StatusText: {text}"); OnChat?.Invoke(this, text, new TrColor()); });
@@ -418,7 +418,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region qidongzhuxunhuan（TCP lianjie + jieshouxiancheng）
+    #region Примечание
     public void GameLoop(string host, int port, string password)
     {
         this.client.Connect(host, port);
@@ -431,7 +431,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region fasongwoshou、chulimimaqingqiu、qidongjieshouxiancheng
+    #region Примечание
     private void GameLoopInternal(string password)
     {
         this.Hello(this.CurRelease);
@@ -470,7 +470,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region huoqujiarenzhuangtaixinxi
+    #region Примечание
     /// <summary>
 /// </summary>
     /// Примечание.
@@ -488,7 +488,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region fasongtongbudanmubao
+    #region Примечание
     internal void SyncProj(short whoAmI, Vector2 pos, Vector2 vel, int type, int dmg = 0, float kb = 0)
     {
         this.SendPacket(new SyncProjectile
@@ -504,7 +504,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region fasongyichudanmubao
+    #region Примечание
     internal void KillProj(short whoAmI)
     {
         this.SendPacket(new KillProjectile
@@ -515,7 +515,7 @@ internal class DummyPlayer
     }
     #endregion
 
-    #region fasongshanghaiNpcbao
+    #region Примечание
     /// <summary>Описание текущего оружия бота (для логов удара): слот + предмет + урон.</summary>
     internal string WeaponDesc()
     {

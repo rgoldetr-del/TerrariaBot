@@ -19,7 +19,7 @@ internal class Utils
     }
     #endif
 
-    #region genjuzhenshiwanjiafasongxiaoxi
+    #region Примечание
     public static void SendMess(TSPlayer plr, string help)
     {
         if (plr.RealPlayer)
@@ -29,14 +29,14 @@ internal class Utils
     }
     #endregion
 
-    #region danseyusuijise
+    #region Примечание
     public static Color color => new(240, 250, 150); // Примечание.
     public static Color c2 => new(Main.rand.Next(180, 250), // Примечание.
                               Main.rand.Next(180, 250),
                               Main.rand.Next(180, 250));
     #endregion
 
-    #region jianbiansefangfa
+    #region Примечание
     public static string TextGrad(string text, TSPlayer? plr = null)
     {
         if (string.IsNullOrEmpty(text))
@@ -56,7 +56,7 @@ internal class Utils
     }
     #endregion
 
-    #region hunhewenben
+    #region Примечание
     // Примечание.
     private static readonly Regex regex = new Regex(@"(\[c/([0-9a-fA-F]+):([^\]]+)\]|\[i(?:/s\d+)?:\d+\])");
     private static string MixedText(string text)
@@ -83,14 +83,14 @@ internal class Utils
     }
     #endregion
 
-    #region fanhuiwupintubiaofangfa
+    #region Примечание
     // Примечание.
     public static string ItemIcon(int itemID) => $"[i:{itemID}]";
     // Примечание.
     public static string ItemIcon(int itemID, int stack = 1) => $"[i/s{stack}:{itemID}]";
     #endregion
 
-    #region wenbenjianbianfangfa
+    #region Примечание
     private static string Grad(string text)
     {
         if (string.IsNullOrEmpty(text)) return text;
@@ -131,7 +131,7 @@ internal class Utils
     }
     #endregion
 
-    #region huoqupohuaitugedewupinshuxing
+    #region Примечание
     public static Item GetItem(int x, int y)
     {
         var noPrefix = false;
@@ -143,7 +143,7 @@ internal class Utils
     }
     #endregion
 
-    #region huoquwupindedanmuyutugeshuxingxinxi
+    #region Примечание
     public static void ItemInfo(Player plr, Item item)
     {
         if (item == null || item.IsAir) return;
@@ -167,7 +167,7 @@ internal class Utils
     #endregion
 
 
-    #region jindutiaojian
+    #region Примечание
     // Примечание.
     public static bool CheckConds(List<string> conds, Player? p = null)
     {

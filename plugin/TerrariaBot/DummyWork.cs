@@ -28,7 +28,7 @@ using static FakePlayer.TileUtil;
 /// Примечание.
 internal static class DummyWork
 {
-    #region DoWork - zhuxingweirukou
+    #region Примечание
     /// Примечание.
     /// Примечание.
     /// Примечание.
@@ -203,7 +203,7 @@ internal static class DummyWork
 
     #endregion
 
-    #region GetTaget - huoquxingdongmubiao
+    #region Примечание
     private static void GetTaget(DummyPlayer dp, Player p, TSPlayer? p2, out Vector2 tarPos, out NPC? npc)
     {
         // Автономная цель (GATHER / FIGHT / EXPLORE) имеет приоритет над follow/roam.
@@ -326,7 +326,7 @@ internal static class DummyWork
     }
     #endregion
 
-    #region Stuck - chuliyidongshibeikazhuweizhifangfa（zhonggou）
+    #region Примечание
     private static bool Stuck(DummyPlayer dp, Player plr, TSPlayer? plr2, NPC? npc, ref Vector2 tarPos)
     {
         // shouzu >3 zhen в режимеmanyou (без follow/цели) — перегенерировать точкуmanyou.
@@ -351,7 +351,7 @@ internal static class DummyWork
     }
     #endregion
 
-    #region ApplyMove - yidongjuece（shuipingyidong、tiaoyue、feixing）
+    #region Примечание
     private static float Speed => Config.MoveSpeed * 16f / 60f;
     private static void ApplyMove(DummyPlayer dp, Player plr, Vector2 tarPos,
         ref Vector2 vel, ref PlayerControlData ctrl, ref PlayerMiscData1 misc1, ref PlayerMiscData2 misc2)
@@ -422,7 +422,7 @@ internal static class DummyWork
 
 
 
-    #region Jump - tiaoyue
+    #region Примечание
     private static void Jump(Player plr,
     ref PlayerControlData ctrl,
     ref PlayerMiscData2 misc2, bool skip = false)
@@ -438,7 +438,7 @@ internal static class DummyWork
     }
     #endregion
 
-    #region IsSky + IsBanNpc jinzhikaojindeNPC
+    #region Примечание
     private static bool IsSky(NPC npc) =>
     npc.active && (npc.Center.Y / 16f) <= Main.worldSurface * 0.35f;
     private static bool IsBanNpc(NPC npc) =>
@@ -508,7 +508,7 @@ internal static class DummyWork
     }
     #endregion
 
-    #region SendRepel - fasongpaichiyidongbao
+    #region Примечание
     /// Примечание.
     /// Примечание.
     /// Примечание.
@@ -537,7 +537,7 @@ internal static class DummyWork
     }
     #endregion
 
-    #region Dodge - danmuduobi
+    #region Примечание
     private static void Dodge(DummyPlayer dp, Player plr, NPC? npc,
         ref Vector2 tarPos, ref PlayerControlData ctrl, ref PlayerMiscData2 misc2)
     {
@@ -624,7 +624,7 @@ internal static class DummyWork
     }
     #endregion
 
-    #region EmptyDire - huoqukongfangxiang（yongyuduobidanmu）
+    #region Примечание
     private static Vector2? SafeSpot(Player plr, Vector2 prefer)
     {
         float rad = Config.DodgeCheckRadius;
@@ -657,7 +657,7 @@ internal static class DummyWork
     }
     #endregion
 
-    #region BoxEdge - panduanpengzhuangxiangbianyuan
+    #region Примечание
     internal static Vector2 BoxEdge(Entity e, Vector2 from, float range)
     {
         Rectangle box = e.Hitbox;
@@ -673,7 +673,7 @@ internal static class DummyWork
     }
     #endregion
 
-    #region MoveIgnore - shuipingyidongpengzhuangjiance
+    #region Примечание
     /// Примечание.
     /// Примечание.
     /// Примечание.
@@ -754,7 +754,7 @@ internal static class DummyWork
     }
     #endregion
 
-    #region GenRoam - shengchengsuijimanyoudian
+    #region Примечание
     /// Примечание.
     private static bool GenRoam(Player plr, int dir, out Vector2 pos)
     {
@@ -792,7 +792,7 @@ internal static class DummyWork
     }
     #endregion
 
-    #region ResetRoamPoint - zhongzhimanyoudianfangfa
+    #region Примечание
     private static void ResetRoam(DummyPlayer dp, Player plr)
     {
         int moveDir = (plr.velocity.X > 0) ? 1 : (plr.velocity.X < 0 ? -1 : 0);
@@ -809,7 +809,7 @@ internal static class DummyWork
     }
     #endregion
 
-    #region GetV2 - xiangliangzhuanhuanfuzhufangfa
+    #region Примечание
     /// Примечание.
     /// Примечание.
     /// Примечание.

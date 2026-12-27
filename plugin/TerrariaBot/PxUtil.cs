@@ -12,7 +12,7 @@ namespace FakePlayer;
 /// Примечание.
 public static class PxUtil
 {
-    #region jichuzhuanhuanfangfa
+    #region Примечание
     // Примечание.
     public static float ToPx(float tiles) => tiles * 16f;
     // Примечание.
@@ -27,7 +27,7 @@ public static class PxUtil
     public static int ToTiles(int pixels) => pixels / 16;
     #endregion
 
-    #region kuozhanfangfa
+    #region Примечание
     // Примечание.
     public static Vector2 ToPx2(this Vector2 tiles) => PxUtil.ToPx(tiles);
     // Примечание.
@@ -48,7 +48,7 @@ public static class PxUtil
         InRangeTiles(from, to, rangeTiles);
     #endregion
 
-    #region shuxuegongjufangfa
+    #region Примечание
     // Примечание.
     public static float Lerp(float from, float to, float amount) => MathHelper.Lerp(from, to, amount);
     // Примечание.
@@ -62,7 +62,7 @@ public static class PxUtil
         Terraria.Utils.GetLerpValue(from, to, t, clamped);
     #endregion
 
-    #region julijisuan
+    #region Примечание
     // Примечание.
     public static float DistanceSquared(Vector2 from, Vector2 to) => Vector2.DistanceSquared(from, to);
     // Примечание.
@@ -71,7 +71,7 @@ public static class PxUtil
     public static float AngleTo(Vector2 from, Vector2 to) => (float)Math.Atan2(to.Y - from.Y, to.X - from.X);
     #endregion
 
-    #region fanweijiancha
+    #region Примечание
     // Примечание.
     public static bool InRange(Vector2 from, Vector2 to, float rangePx) => 
         Vector2.DistanceSquared(from, to) <= rangePx * rangePx;
@@ -85,7 +85,7 @@ public static class PxUtil
         Vector2.DistanceSquared(from, to) <= rangePx * rangePx;
     #endregion
 
-    #region fangxiangjisuan
+    #region Примечание
     
     // Примечание.
     public static Vector2 DirectionTo(Vector2 from, Vector2 to)
@@ -100,7 +100,7 @@ public static class PxUtil
     
     #endregion
 
-    #region shitiyanzheng
+    #region Примечание
     // Примечание.
     public static bool IsValidMst(NPC mst, NPC excludeNpc = null!) => 
         mst?.active == true && (excludeNpc == null || mst.whoAmI != excludeNpc.whoAmI);
@@ -118,7 +118,7 @@ public static class PxUtil
         proj?.active == true && proj.owner == Main.myPlayer;
     #endregion
 
-    #region shengmingzhijisuan
+    #region Примечание
     // Примечание.
     public static float GetLifeRatio(NPC npc)
     {
@@ -134,7 +134,7 @@ public static class PxUtil
     }
     #endregion
 
-    #region xiangliangheweizhigongju
+    #region Примечание
     // Примечание.
     public static Vector2 RandomOffset(float maxOffset)
     {
@@ -175,7 +175,7 @@ public static class PxUtil
     
     #endregion
 
-    #region shijiebianjiejiancha
+    #region Примечание
     
     // Примечание.
     public static bool InWorldBounds(Vector2 position, float margin = 0f) => 
@@ -200,7 +200,7 @@ public static class PxUtil
     
     #endregion
 
-    #region youxiluojigongju
+    #region Примечание
     // Примечание.
     public static Player? GetValidTarget(NPC npc)
     {
@@ -239,7 +239,7 @@ public static class PxUtil
     
     #endregion
 
-    #region fuzagongjufangfa
+    #region Примечание
     // Примечание.
     public static (bool success, T min, T max) ParseRange<T>(string rangeStr, Func<string, T> parser) where T : IComparable<T>
     {
@@ -290,7 +290,7 @@ public static class PxUtil
     
     #endregion
     
-    #region jiaodujisuan（weiTarLockbuchong）
+    #region Примечание
     // Примечание.
     public static float AngleTo(Vector2 origin, Vector2 v1, Vector2 v2)
     {
@@ -304,7 +304,7 @@ public static class PxUtil
     }
     #endregion
 
-    #region jiangzifuchuanjiexiweiVector2，bingqiejiangjiexidaodelianggefudianshuzuoweigeshu
+    #region Примечание
     public static Vector2 ToVec(this string vecStr, Vector2 val = default)
     {
         if (string.IsNullOrWhiteSpace(vecStr) || vecStr == "0,0")
@@ -331,7 +331,7 @@ public static class PxUtil
     }
     #endregion
 
-    #region jiangjiaoduchaguifandao [-PI, PI]
+    #region Примечание
     public static float NormAng(float rad)
     {
         while (rad > Math.PI) rad -= (float)Math.PI * 2;
@@ -340,7 +340,7 @@ public static class PxUtil
     }
     #endregion
 
-    #region gongjuhanshu：jiexipianyi/xiangliang（geshuzhuanxiangsu）
+    #region Примечание
     // Примечание.
     public static (int cnt, float p1, float p2) GetMode(string args)
     {
@@ -355,7 +355,7 @@ public static class PxUtil
     }
     #endregion
 
-    #region jiexifanweizifuchuan，fanhuisuijizhi（ruguozhigeiyigeshuzefanhuigudingzhi）
+    #region Примечание
     // Примечание.
     public static float GetRngFloat(string s, UnifiedRandom rand)
     {
@@ -369,7 +369,7 @@ public static class PxUtil
     #endregion
 
     // Примечание.
-    #region jiexixiangliangfanwei，fanhuisuiji Vector2（geshu，xuzhuanxiangsu）
+    #region Примечание
     public static Vector2 GetRngVec(string s, UnifiedRandom rand)
     {
         if (string.IsNullOrWhiteSpace(s) || s == "0,0") return Vector2.Zero;
@@ -395,7 +395,7 @@ public static class PxUtil
     } 
     #endregion
 
-    #region chazhaozuijindemubiaojuli
+    #region Примечание
     internal static float? FindTarget(Entity Entity, Vector2 Center, int Range)
     {
         if (Range <= 0) return null;
@@ -488,7 +488,7 @@ public static class PxUtil
     }
     #endregion
 
-    #region chazhaozuijindeshiti
+    #region Примечание
     internal static Entity? FindEntity(Entity Entity, Vector2 Center, int Range)
     {
         if (Range <= 0) return null;

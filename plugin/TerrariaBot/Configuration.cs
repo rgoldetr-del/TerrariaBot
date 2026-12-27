@@ -8,7 +8,7 @@ namespace FakePlayer;
 
 internal class Configuration
 {
-    #region peizhixiangchengyuan
+    #region Примечание
     [JsonProperty("UsageNotes", Order = -100)]
     public List<string> UsageNotes { get; set; } = new List<string>();
     [JsonProperty("UsePoolSock", Order = 0)]
@@ -99,7 +99,7 @@ internal class Configuration
     public List<int> BlockNpc { get; set; } = new();     // Примечание.
     #endregion
 
-    #region yushecanshufangfa
+    #region Примечание
 
     public void SetDefault()
     {
@@ -121,7 +121,7 @@ internal class Configuration
     }
     #endregion
 
-    #region duquyuchuangjianpeizhiwenjianfangfa
+    #region Примечание
     public static readonly string CfgPath = Path.Combine(TShock.SavePath, PluginName, $"peizhiwenjian.json"); // Примечание.
     public void Write()
     {
