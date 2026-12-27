@@ -475,8 +475,6 @@ internal class MyCmd
         {
             // п.2 ТЗ: только стартовый набор (медный меч, кирка, топор), без ролевых 18 предметов.
             StartingKit.Apply(dp);
-            if (!Config.HybridMode)
-                LegacyRepelFake(dp);
         });
 
         dp.On<LoadPlayer>(p =>
@@ -786,7 +784,6 @@ internal class MyCmd
 
         // п.12 ТЗ: никакогоfuzhongshi — подбор предметов решается через ITEM pickup, а не блокировкой.
         dp.WeaponSlot = PickBestWeaponSlot(items);
-        // 6c: отложенная проверка применения роли (см. [bt] equip-verify в DummyWork.DoWork).
         dp.VerifyEquipTicks = 30;
         dp.VerifyEquipRole = "role";
     }
@@ -904,16 +901,6 @@ internal class MyCmd
         // Примечание.
         BadSpots.Clear();
         ActiveNPCs.Clear();
-        AutoAttack.MyProj.Clear();
-
-        // Примечание.
-        AutoAttack.SpawnCache.Clear();
-        AutoAttack.UpdCache.Clear();
-        AutoAttack.BindMap.Clear();
-
-        // Примечание.
-        AutoAttack.Init();   // Примечание.
-        AutoAttack.Reload(); // Примечание.
 
         SendMess(plr, "yizhongzhisuoyoujiarenshujuhejuesemuban，bingqinglilejiarenzhanghu");
     }

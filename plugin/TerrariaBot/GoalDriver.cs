@@ -494,8 +494,8 @@ internal static class GoalDriver
         }
 
         // Анти-застревание (задача 2): blocked > ~1.4 c → пересчёт пути; 3 пересчёта → fail.
-        if (dp.BlockedTimer > 20 && !TileDigger.Active(dp)) dp.GoalStuckCount++;
-        else if (dp.BlockedTimer == 0) dp.GoalStuckCount = 0;
+        if (PathExecutor.HasActivePath(dp) && dp.GoalStuckEvents == 0) dp.GoalStuckCount++;
+        else dp.GoalStuckCount = 0;
         if (dp.GoalStuckCount >= 6)
         {
             dp.GoalStuckCount = 0;
@@ -582,7 +582,7 @@ internal static class GoalDriver
         npc = target;
 
         if (target.boss)
-            tarPos = DummyWork.BoxEdge(target, plr.Center, Config.StopDist);
+            tarPos = DummyWork.BoxEdge(target.Center, plr.Center, Config.StopDist);
         else
             tarPos = target.Center;
 
@@ -669,8 +669,8 @@ internal static class GoalDriver
 
         // Анти-застревание (задача 2): >20 blocked вызовов DoWork (~1.4 c) — пересчёт пути,
         // после 3 безуспешных пересчётов — goal fail.
-        if (dp.BlockedTimer > 20 && !TileDigger.Active(dp)) dp.GoalStuckCount++;
-        else if (dp.BlockedTimer == 0) dp.GoalStuckCount = 0;
+        if (PathExecutor.HasActivePath(dp) && dp.GoalStuckEvents == 0) dp.GoalStuckCount++;
+        else dp.GoalStuckCount = 0;
         if (dp.GoalStuckCount >= 6)
         {
             dp.GoalStuckCount = 0;

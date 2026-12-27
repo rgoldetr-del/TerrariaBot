@@ -60,15 +60,12 @@ internal class DummyPlayer
     public TSPlayer? Follow { get; set; }
 
     public byte Team;                     // Примечание.
-    public long LastJump;                 // Примечание.
-    public long LastAction;               // Примечание.
 
     public Vector2 RoamPos { get; set; } = Vector2.Zero;  // Примечание.
     public DateTime NextRoamTime { get; set; } = DateTime.MinValue; // Примечание.
 
     public long DodgeCD = 0;           // Примечание.
 
-    public int BlockedTimer;            // Примечание.
     public Vector2 StuckPos;            // Примечание.
 
     public int UseTime { get; set; }      // Примечание.
@@ -216,7 +213,6 @@ internal class DummyPlayer
     public void Close()
     {
         if (!this.Active && this.timer == null) return;
-        AutoAttack.MyProj.RemoveAll(p => p.fake == this);
 
         this.IsPlaying = false;
         this.Active = false;
@@ -493,33 +489,6 @@ internal class DummyPlayer
     #endregion
 
     #region Примечание
-    internal void SyncProj(short whoAmI, Vector2 pos, Vector2 vel, int type, int dmg = 0, float kb = 0)
-    {
-        this.SendPacket(new SyncProjectile
-        {
-            Key = new ProjectileKey(PlayerSlot, whoAmI, Projectile.slotGenerations[whoAmI]),
-            Position = new TrVector2(pos.X,pos.Y),
-            Velocity = new TrVector2(vel.X,vel.Y),
-            ProjType = (short)type,
-            Bit1 = new BitsByte { [0] = true, [1] = true, [4] = true },
-            Damage = (short)dmg,
-            Knockback = kb
-        });
-    }
-    #endregion
-
-    #region Примечание
-    internal void KillProj(short whoAmI)
-    {
-        this.SendPacket(new KillProjectile
-        {
-            Key = new ProjectileKey(PlayerSlot, whoAmI, Projectile.slotGenerations[whoAmI]),
-            FinalPosition = new TrVector2(Main.projectile[whoAmI].position.X, Main.projectile[whoAmI].position.Y)
-        });
-    }
-    #endregion
-
-    #region Примечание
     /// <summary>Описание текущего оружия бота (для логов удара): слот + предмет + урон.</summary>
     internal string WeaponDesc()
     {
@@ -531,22 +500,5 @@ internal class DummyPlayer
         return $"slot={slot} item={it.type}x{it.stack}(dmg={it.damage})";
     }
 
-    internal void StrikeNPC(Terraria.NPC npc, int da = 0, float kb = 0f, bool crit = false)
-    {
-        var tPlayer = TSPlayer?.TPlayer;
-        if (tPlayer == null) return;
-        DamageDealtTotal += da;
-        HitsDealt++;
-        Plugin.Log($"[combat] {PlayerInfo.Name} hit npc={npc.whoAmI} type={npc.type} name='{npc.FullName}' dmg={da} crit={crit} wpn={WeaponDesc()} npcLifeBefore={npc.life}/{npc.lifeMax} totalDealt={DamageDealtTotal}");
-        this.SendPacket(new StrikeNPC
-        {
-            NPCSlot = (byte)npc.whoAmI,
-            NPCGeneration = npc.generation,
-            Damage = (short)da,
-            Knockback = kb,
-            HitDirection = (byte)(tPlayer.Center.X < npc.Center.X ? 1 : 0),
-            Crit = crit
-        });
-    }
     #endregion
 }

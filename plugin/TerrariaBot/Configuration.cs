@@ -71,11 +71,6 @@ internal class Configuration
     [JsonProperty("manyouchuizhibili", Order = 18)]
     public float RoamVert { get; set; } = 0.5f;
 
-    [JsonProperty("paichiguaiwu", Order = 19)]
-    public bool RepelNpc { get; set; } = true;
-    [JsonProperty("paichiguaiwulidu(xiangsu/zhen)", Order = 20)]
-    public float RepelNpcForce { get; set; } = 4f;
-
     [JsonProperty("gongjijulisuofang", Order = 23)]
     public float AtkDistMul { get; set; } = 0.8f;
     [JsonProperty("yuanchenggongjifanweigeshu", Order = 24)]

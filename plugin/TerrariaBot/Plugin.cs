@@ -33,7 +33,6 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         ServerApi.Hooks.ServerLeave.Register(this, OnLeave);
         ServerApi.Hooks.NpcSpawn.Register(this, OnNpcSpawn);
         ServerApi.Hooks.NpcKilled.Register(this, OnNpcKilled);
-        ServerApi.Hooks.ProjectileAIUpdate.Register(this, AutoAttack.UpdateProj);
         Commands.ChatCommands.Add(new Command(MyCmd.prem, MyCmd.MainCmd, MyCmd.cmd, "f"));
         Commands.ChatCommands.Add(new Command(new List<string> { BtCmd.PermUse, BtCmd.PermAdmin }, BtCmd.MainCmd, BtCmd.cmd));
         Commands.ChatCommands.Add(new Command(BotCmd.Perm, BotCmd.MainCmd, BotCmd.cmd));
@@ -51,7 +50,6 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             ServerApi.Hooks.ServerLeave.Deregister(this, OnLeave);
             ServerApi.Hooks.NpcSpawn.Deregister(this, OnNpcSpawn);
             ServerApi.Hooks.NpcKilled.Deregister(this, OnNpcKilled);
-            ServerApi.Hooks.ProjectileAIUpdate.Deregister(this, AutoAttack.UpdateProj);
             Commands.ChatCommands.RemoveAll(static x =>
                 x.CommandDelegate == MyCmd.MainCmd || x.CommandDelegate == BtCmd.MainCmd || x.CommandDelegate == BotCmd.MainCmd);
             BotBridge.Shutdown();
@@ -94,8 +92,6 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         try
         {
             RoleMgr.Init();
-            AutoAttack.Init();     // Примечание.
-            AutoAttack.Reload();   // Примечание.
             RoleMgr.SetDefaultRoles();
             RoleMgr.SaveAll();
             // 6c: Config.Read() ДО DummyInfo.SetDefault() (шаблоны зависят от конфига).
@@ -162,8 +158,6 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     internal static void OnLeave(LeaveEventArgs args)
     {
         // Примечание.
-        AutoAttack.MyProj.RemoveAll(p => p != null && p.Owner == args.Who);
-
         if (Fakes != null && Fakes.Length != 0)
         {
             for (int i = 0; i < Fakes.Length; i++)
@@ -279,11 +273,6 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         }
 
         // Примечание.
-        if (Tick % 600 == 0)
-        {
-            ClearProj();
-        }
-
         for (int i = 0; i < Fakes.Length; i++)
         {
             var dp = Fakes[i];
@@ -295,54 +284,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
                 catch (Exception ex) { Plugin.LogError("[needs-hybrid] tick failed", ex); }
                 continue;
             }
-
-            // Примечание.
-            if (dp.UseTime > 0) dp.UseTime--;
-
-            if (dp.DigSwingCD > 0) dp.DigSwingCD--;
-
-            // Примечание.
-            if (dp.DodgeCD > 0) dp.DodgeCD--;
-
-            // вход в аккаунт: ожидание ответа и fallback на DefPass
-            dp.TickLogin();
-
-            // урон считаем на 60 Гц, иначе контакт проскакивает между DoWork
-            var pl0 = dp.TSPlayer.TPlayer;
-            if (pl0 != null && !pl0.dead) DummyWork.LegacySimulateIncomingDamage(dp, pl0);
-
-            // 6b: стадия развития (wood_age → copper_age → iron_age → hardmode).
-            if (Tick % 30 == 0)
-            {
-                try
-                {
-                    var pl = dp.TSPlayer.TPlayer;
-                    var st = BotMemory.Get(dp.TSPlayer.Name);
-                    if (StageManager.UpdateState(st, pl))
-                    {
-                        BotMemory.AddDiary(dp.TSPlayer.Name, "stage", $"{st.CurrentStage} ({StageManager.StageTitle(st.CurrentStage)})");
-                        BotMemory.Save(dp.TSPlayer.Name);
-                        BotBridge.OnStageChanged(st.CurrentStage);
-                    }
-                }
-                catch (Exception ex) { Plugin.LogError("[stage] update failed", ex); }
-            }
-
-            // Задача 5: при простое детерминированный слой выбирает следующую цель
-            // (лечение/отступление, авто-экипировка, стадии/станции, доступные цели).
-            try { NeedsDriver.Tick(dp); }
-            catch (Exception ex) { Plugin.LogError("[needs] tick failed", ex); }
-
-            // Примечание.
-            if (Tick - dp.LastAction < Config.UpdateTime) continue;
-
-            if (!dp.HoldPosition)
-            {
-                DummyWork.LegacyRepelFake(dp);   // только совместимый фейк-режим
-            }
-            DummyWork.DoWork(dp);      // Примечание.
-
-            dp.LastAction = Tick;
+            continue;
         }
     }
     #endregion
@@ -372,22 +314,5 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             ActiveNPCs.RemoveAt(0);
     }
 
-    public static void ClearProj()
-    {
-        AutoAttack.MyProj.RemoveAll(rec =>
-        {
-            if (rec == null) return true;
-            // Примечание.
-            if (rec.Idx < 0 || rec.Idx >= Main.maxProjectiles) return true;
-            var proj = Main.projectile[rec.Idx];
-
-            // Примечание.
-            if (proj == null || !proj.active || proj.owner != rec.Owner) return true;
-            // danmubucunzai、buhuoyue, или слот переиспользован (generation) -> qingli
-            if (proj == null || !proj.active || rec.Generation != Projectile.slotGenerations[rec.Idx]) return true;
-
-            return false;
-        });
-    }
     #endregion
 }
