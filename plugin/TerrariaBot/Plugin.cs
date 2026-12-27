@@ -290,7 +290,11 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             if (dp == null || !dp.Active || !dp.IsPlaying || dp.TSPlayer == null || !dp.TSPlayer.Active) continue;
 
             if (Config.HybridMode)
+            {
+                try { NeedsDriver.HybridTick(dp); }
+                catch (Exception ex) { Plugin.LogError("[needs-hybrid] tick failed", ex); }
                 continue;
+            }
 
             // Примечание.
             if (dp.UseTime > 0) dp.UseTime--;

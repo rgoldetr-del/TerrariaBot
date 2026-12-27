@@ -28,6 +28,106 @@ internal static class NeedsDriver
 
     private enum ActResult { Ready, Started, Failed }
 
+    /// <summary>Гибридная выдача приказывает телу: без WorldGen и серверного движения.</summary>
+    internal static void HybridTick(DummyPlayer dp)
+    {
+        if (dp == null || !dp.Active || !dp.IsPlaying || dp.TSPlayer?.TPlayer == null) return;
+        if (!Config.HybridMode) return;
+        if (Plugin.Tick < dp.NeedsNextTick) return;
+        dp.NeedsNextTick = Plugin.Tick + EvalIntervalTicks;
+
+        var plr = dp.TSPlayer.TPlayer;
+        string name = dp.TSPlayer.Name;
+        var state = BotMemory.Get(name);
+
+        if (plr.statLifeMax2 > 0 && plr.statLife < plr.statLifeMax2 * LowHpFraction)
+        {
+            if (HasHealPotion(plr))
+            {
+                BrainHttp.SetOrder(name, "rest", 0, 0, "heal", 600);
+                Plugin.Log($"[needs-hybrid] {name}: rest heal");
+                return;
+            }
+        }
+
+        var enemy = FindNearestEnemy(plr);
+        if (enemy != null)
+        {
+            int ex = (int)(enemy.Center.X / 16f), ey = (int)(enemy.Center.Y / 16f);
+            BrainHttp.SetOrder(name, "fight", ex, ey, enemy.whoAmI.ToString(System.Globalization.CultureInfo.InvariantCulture), 600);
+            Plugin.Log($"[needs-hybrid] {name}: fight npc={enemy.whoAmI} ({ex},{ey})");
+            return;
+        }
+
+        if (!Main.dayTime && IsSurface(plr))
+        {
+            BrainHttp.SetOrder(name, "rest", 0, 0, "night", 600);
+            Plugin.Log($"[needs-hybrid] {name}: rest night");
+            return;
+        }
+
+        if (FindNearestWoodOrStone(plr, out int tx, out int ty, out string trade))
+        {
+            BrainHttp.SetOrder(name, "gather", tx, ty, trade, 900);
+            Plugin.Log($"[needs-hybrid] {name}: gather {trade} ({tx},{ty})");
+            return;
+        }
+
+        if (CopperUnits(plr) < 15)
+        {
+            if (FindNearestTile(plr, TileID.Copper, out tx, out ty))
+            {
+                BrainHttp.SetOrder(name, "gather", tx, ty, "copper", 900);
+                return;
+            }
+        }
+
+        int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
+        int wx = cx + (Main.rand.Next(24) - 12), wy = cy + (Main.rand.Next(12) - 6);
+        BrainHttp.SetOrder(name, "explore", wx, wy, state.CurrentStage, 900);
+        Plugin.Log($"[needs-hybrid] {name}: explore ({wx},{wy})");
+    }
+
+    private static NPC? FindNearestEnemy(Player plr)
+    {
+        NPC? result = null;
+        float best = EnemyNearTiles * 16f;
+        for (int i = 0; i < Main.maxNPCs; i++)
+        {
+            var npc = Main.npc[i];
+            if (npc == null || !npc.active || npc.friendly || npc.townNPC || npc.life <= 0) continue;
+            if (npc.type == NPCID.TargetDummy || npc.catchItem > 0) continue;
+            float distance = Vector2.Distance(npc.Center, plr.Center);
+            if (distance <= best) { best = distance; result = npc; }
+        }
+        return result;
+    }
+
+    private static bool FindNearestWoodOrStone(Player plr, out int tx, out int ty, out string trade)
+    {
+        int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
+        if (FindNearestTile(plr, TileID.Trees, out tx, out ty)) { trade = "wood"; return true; }
+        if (FindNearestTile(plr, TileID.Stone, out tx, out ty)) { trade = "stone"; return true; }
+        tx = cx; ty = cy; trade = ""; return false;
+    }
+
+    private static bool FindNearestTile(Player plr, int tileType, out int tx, out int ty)
+    {
+        int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
+        tx = cx; ty = cy;
+        for (int radius = 2; radius <= 60; radius += 2)
+        {
+            for (int dy = -radius; dy <= radius; dy += 4)
+                for (int dx = -radius; dx <= radius; dx += 4)
+                {
+                    int x = cx + dx, y = cy + dy;
+                    if (!WorldGen.InWorld(x, y, 2)) continue;
+                    if (Main.tile[x, y]?.type == tileType) { tx = x; ty = y; return true; }
+                }
+        }
+        return false;
+    }
+
     private sealed class StationDef
     {
         public string Key { get; }
