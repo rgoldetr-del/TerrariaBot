@@ -475,8 +475,7 @@ internal class MyCmd
         {
             // п.2 ТЗ: только стартовый набор (медный меч, кирка, топор), без ролевых 18 предметов.
             StartingKit.Apply(dp);
-            if (!Config.HybridMode)
-                LegacyRepelFake(dp);
+            LegacyRepelFake(dp);
         });
 
         dp.On<LoadPlayer>(p =>

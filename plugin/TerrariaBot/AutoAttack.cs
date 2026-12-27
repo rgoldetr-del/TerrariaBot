@@ -106,7 +106,6 @@ public static class AutoAttack
     /// Примечание.
     internal static bool TryAtk(DummyPlayer dp, NPC npc)
     {
-        if (Config.HybridMode) return false;
         var plr = dp.TSPlayer.TPlayer;
         if (plr == null) return false;
 
@@ -457,7 +456,6 @@ public static class AutoAttack
     /// Примечание.
     public static void UpdateProj(ProjectileAiUpdateEventArgs args)
     {
-        if (Config.HybridMode) return;
         var proj = args.Projectile;
         if (proj == null || !proj.active) return;
 

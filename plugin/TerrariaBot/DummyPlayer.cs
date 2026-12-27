@@ -529,7 +529,6 @@ internal class DummyPlayer
 
     internal void StrikeNPC(Terraria.NPC npc, int da = 0, float kb = 0f, bool crit = false)
     {
-        if (Config.HybridMode) return;
         var tPlayer = TSPlayer?.TPlayer;
         if (tPlayer == null) return;
         DamageDealtTotal += da;

@@ -35,7 +35,6 @@ internal static class DummyWork
     /// Примечание.
     public static void DoWork(DummyPlayer dp)
     {
-        if (Config.HybridMode) return;
         // Примечание.
         var plr = dp.TSPlayer?.TPlayer;
         if (plr == null) return;
@@ -449,7 +448,6 @@ internal static class DummyWork
     #region LegacyRepelFake - совместимый режим старого фейка
     public static void LegacyRepelFake(DummyPlayer dp)
     {
-        if (Config.HybridMode) return;
         if (!dp.Active || !dp.IsPlaying || Fakes is null) return;
 
         var p1 = dp.TSPlayer.TPlayer;
@@ -484,7 +482,6 @@ internal static class DummyWork
     /// Примечание.
     public static void LegacyRepelNpc(DummyPlayer dp)
     {
-        if (Config.HybridMode) return;
         if (!dp.Active || !dp.IsPlaying || !Config.RepelNpc) return;
 
         var plr = dp.TSPlayer.TPlayer;
@@ -829,7 +826,6 @@ internal static class DummyWork
 
     internal static void LegacySimulateIncomingDamage(DummyPlayer dp, Player plr)
     {
-        if (Config.HybridMode) return;
         if (plr.dead || plr.immuneTime > 0) return;
         var pr = new Rectangle((int)plr.position.X, (int)plr.position.Y, plr.width, plr.height);
         for (int i = 0; i < Main.npc.Length; i++)
