@@ -328,8 +328,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
             if (!dp.HoldPosition)
             {
-                DummyWork.RepelFake(dp);
-                if (!GoalDriver.IsActive(dp)) DummyWork.RepelNpc(dp);
+                DummyWork.RepelFake(dp);   // только бот-об-бота; мобов не отталкиваем
             }
             DummyWork.DoWork(dp);      // kaishigongzuo
 

@@ -394,7 +394,9 @@ internal class DummyPlayer
         {
             Plugin.Log($"<- [{PlayerInfo.Name}] StartPlaying");
             SendPacket(new RequestWorldInfo());
+            // 6c: тот же удар уже учтён через RegisterHurt (SimulateIncomingDamage) — не считаем дважды.
             DummyWork.SetNoPick(this);
+            Plugin.Log($"[bot] {TSPlayer?.Name} EncumberingStone set, slot={PlayerSlot}");
         });
 
         // ItemOwner (сервер назначил владельца предмета) НЕ трогаем: раньше здесь отправлялся
