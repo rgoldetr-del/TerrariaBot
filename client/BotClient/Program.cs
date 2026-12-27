@@ -292,6 +292,13 @@ internal sealed class BotSession
     private Timer? _brainTimer;
     private long _lastOrderSeq = -1;
     private string _lastTelState = "";
+    private string _activeOrderKind = "idle";
+    private string _activeOrderArg = "";
+    private int _activeOrderX;
+    private int _activeOrderY;
+    private byte _activePickPower = 35;
+    private int _activePickAnimation = 15;
+    private bool _activeOrderDone;
     private readonly object _stateLock = new();
 
     private byte _slot;
@@ -506,6 +513,7 @@ internal sealed class BotSession
             if (_physicsActive)
             {
                 _exec.Tick(_body);
+                TickActiveOrder();
                 _body.Tick(Environment.TickCount64);
                 doorRequest = _body.TakePendingDoor();
             }
@@ -535,83 +543,161 @@ internal sealed class BotSession
         string kind = doc.RootElement.GetProperty("kind").GetString() ?? "idle";
         lock (_stateLock)
         {
-            if (kind == "goto")
+            _activeOrderKind = kind;
+            _activeOrderX = doc.RootElement.TryGetProperty("x", out var xp) ? xp.GetInt32() : 0;
+            _activeOrderY = doc.RootElement.TryGetProperty("y", out var yp) ? yp.GetInt32() : 0;
+            _activeOrderArg = doc.RootElement.TryGetProperty("arg", out var ap) ? ap.GetString() ?? "" : "";
+            _activeOrderDone = false;
+            _activePickPower = 35;
+            _activePickAnimation = 15;
+            if (kind == "gather")
             {
-                int sx = (int)Math.Floor(_body.Center.X / 16f), sy = (int)Math.Floor(_body.Center.Y / 16f);
-                int x = doc.RootElement.GetProperty("x").GetInt32(), y = doc.RootElement.GetProperty("y").GetInt32();
-                var path = PathFinder.FindPath(_grid, new Microsoft.Xna.Framework.Point(sx, sy), new Microsoft.Xna.Framework.Point(x, y));
-                _exec.SetPath(path, new Microsoft.Xna.Framework.Point(x, y));
-                Program.Log($"[order] seq={seq} goto ({x},{y}) path={(path == null ? "null" : path.Count.ToString())}");
+                var gatherArgs = _activeOrderArg.Split('|', StringSplitOptions.TrimEntries);
+                if (gatherArgs.Length > 1 && byte.TryParse(gatherArgs[1], out byte pickPower))
+                    _activePickPower = pickPower;
+                if (gatherArgs.Length > 2 && int.TryParse(gatherArgs[2], out int animation))
+                    _activePickAnimation = Math.Clamp(animation, 1, 120);
             }
-            else if (kind is "gather" or "build" or "chest" or "item")
+
+            var target = new Microsoft.Xna.Framework.Point(_activeOrderX, _activeOrderY);
+            if (kind is "goto" or "explore")
             {
-                int x = doc.RootElement.TryGetProperty("x", out var xp) ? xp.GetInt32() : 0;
-                int y = doc.RootElement.TryGetProperty("y", out var yp) ? yp.GetInt32() : 0;
-                string arg = doc.RootElement.TryGetProperty("arg", out var ap) ? ap.GetString() ?? "" : "";
-                if (kind == "gather")
-                        _worldActions.Mine(new Microsoft.Xna.Framework.Point(x, y), 100, 15);
-                else if (kind == "build" && int.TryParse(arg, out int tileType))
-                        _worldActions.PlaceTile(_body.Center, new Microsoft.Xna.Framework.Point(x, y), (short)tileType, 0);
-                else if (kind == "chest")
-                    _worldActions.OpenChest(new Microsoft.Xna.Framework.Point(x, y));
-                else if (kind == "item")
-                {
-                    if (arg.StartsWith("pickup", StringComparison.OrdinalIgnoreCase))
-                    {
-                        (short slot, Vector2 position, short type, short stack, byte prefix) nearest = (-1, default, 0, 0, 0);
-                        float best = 7f * 16f;
-                        lock (_stateLock)
-                        {
-                            foreach (var pair in _droppedItems)
-                            {
-                                float distance = Vector2.Distance(_body.Center, pair.Value.Position);
-                                if (distance <= best) { best = distance; nearest = (pair.Key, pair.Value.Position, pair.Value.ItemType, pair.Value.Stack, pair.Value.Prefix); }
-                            }
-                        }
-                        if (nearest.slot >= 0)
-                            _worldActions.Pickup(_body.Center, nearest.position, nearest.slot, nearest.type, nearest.stack, nearest.prefix);
-                    }
-                    else
-                        _worldActions.DropItem(_body.Position, 1, 1, 0);
-                }
-                Program.Log($"[order] seq={seq} {kind} ({x},{y}) arg='{arg}'");
+                var path = PathFinder.FindPath(_grid, CurrentTile(), target);
+                _exec.SetPath(path, target);
+                Program.Log($"[order] seq={seq} {kind} ({target.X},{target.Y}) path={(path == null ? "null" : path.Count.ToString())}");
             }
-            else if (kind == "say")
+            else if (kind is "gather" or "build" or "chest" or "item" or "fight")
             {
-                string arg = doc.RootElement.TryGetProperty("arg", out var ap) ? ap.GetString() ?? "" : "";
-                if (arg.Length > 0)
+                var path = FindActionPath(target);
+                _exec.SetPath(path, target);
+                Program.Log($"[order] seq={seq} {kind} ({target.X},{target.Y}) arg='{_activeOrderArg}' path={(path == null ? "null" : path.Count.ToString())}");
+            }
+            else
+            {
+                _exec.Clear();
+            }
+
+            if (kind == "say")
+            {
+                if (_activeOrderArg.Length > 0)
                 {
                     Send(new TrProtocol.NetPackets.Modules.NetTextModule
                     {
                         IsServerSide = false,
-                        TextC2S = new TrProtocol.NetPackets.Modules.TextC2S { Command = "", Text = arg },
+                        TextC2S = new TrProtocol.NetPackets.Modules.TextC2S { Command = "", Text = _activeOrderArg },
                     });
                 }
-                Program.Log($"[order] seq={seq} say '{arg}'");
+                _activeOrderDone = true;
+                Program.Log($"[order] seq={seq} say '{_activeOrderArg}'");
             }
-            else if (kind == "fight")
-            {
-                string arg = doc.RootElement.TryGetProperty("arg", out var ap) ? ap.GetString() ?? "" : "";
-                int npcSlot = 0;
-                if (arg.Length > 0)
+        }
+    }
+
+    private Microsoft.Xna.Framework.Point CurrentTile()
+        => new((int)Math.Floor(_body.Center.X / 16f), (int)Math.Floor(_body.Center.Y / 16f));
+
+    private List<Microsoft.Xna.Framework.Point>? FindActionPath(Microsoft.Xna.Framework.Point target)
+    {
+        const float interactionRange = 7f * 16f;
+        var targetCenter = new Vector2(target.X * 16 + 8, target.Y * 16 + 8);
+        if (Vector2.Distance(_body.Center, targetCenter) <= interactionRange - 24f)
+            return new List<Microsoft.Xna.Framework.Point>();
+
+        var candidates = new[]
+        {
+            new Microsoft.Xna.Framework.Point(target.X - 1, target.Y),
+            new Microsoft.Xna.Framework.Point(target.X + 1, target.Y),
+            new Microsoft.Xna.Framework.Point(target.X, target.Y - 1),
+            new Microsoft.Xna.Framework.Point(target.X, target.Y + 1),
+            new Microsoft.Xna.Framework.Point(target.X - 2, target.Y),
+            new Microsoft.Xna.Framework.Point(target.X + 2, target.Y),
+            new Microsoft.Xna.Framework.Point(target.X, target.Y - 2),
+            new Microsoft.Xna.Framework.Point(target.X, target.Y + 2),
+        };
+        List<Microsoft.Xna.Framework.Point>? best = null;
+        foreach (var candidate in candidates)
+        {
+            var path = PathFinder.FindPath(_grid, CurrentTile(), candidate);
+            if (path != null && (best == null || path.Count < best.Count)) best = path;
+        }
+        return best;
+    }
+
+    private void TickActiveOrder()
+    {
+        if (_activeOrderDone || _exec.State is "moving" or "failed" or "idle") return;
+        var target = new Microsoft.Xna.Framework.Point(_activeOrderX, _activeOrderY);
+        switch (_activeOrderKind)
+        {
+            case "gather":
+                if (!_grid.IsActiveAt(target.X, target.Y))
                 {
-                    string[] parts = arg.Split(',', StringSplitOptions.TrimEntries);
-                    int.TryParse(parts[0], out npcSlot);
+                    _activeOrderDone = true;
+                    _exec.Clear();
+                    return;
                 }
-                Vector2 npcPosition;
-                lock (_stateLock) _npcPositions.TryGetValue(npcSlot, out npcPosition);
-                bool critical = Random.Shared.Next(100) < 10;
-                _combatActions.Strike(npcSlot, 10, 2f, critical, npcPosition, _body.Center, 15);
-                Program.Log($"[order] seq={seq} fight npc={npcSlot}");
-            }
-            else { _exec.Clear(); Program.Log($"[order] seq={seq} idle"); }
+                _worldActions.Mine(target, _activePickPower, _activePickAnimation);
+                break;
+            case "build":
+                if (_grid.IsActiveAt(target.X, target.Y))
+                {
+                    _activeOrderDone = true;
+                    _exec.Clear();
+                    return;
+                }
+                if (short.TryParse(_activeOrderArg, out short tileType))
+                    _worldActions.PlaceTile(_body.Center, target, tileType, 0);
+                break;
+            case "chest":
+                _worldActions.OpenChest(target);
+                _activeOrderDone = true;
+                break;
+            case "item":
+                if (!_activeOrderArg.StartsWith("pickup", StringComparison.OrdinalIgnoreCase))
+                {
+                    _worldActions.DropItem(_body.Position, 1, 1, 0);
+                    _activeOrderDone = true;
+                    break;
+                }
+                (short slot, Vector2 position, short type, short stack, byte prefix) nearest = (-1, default, 0, 0, 0);
+                float bestDistance = 7f * 16f;
+                foreach (var pair in _droppedItems)
+                {
+                    float distance = Vector2.Distance(_body.Center, pair.Value.Position);
+                    if (distance <= bestDistance)
+                    {
+                        bestDistance = distance;
+                        nearest = (pair.Key, pair.Value.Position, pair.Value.ItemType, pair.Value.Stack, pair.Value.Prefix);
+                    }
+                }
+                if (nearest.slot >= 0)
+                {
+                    _worldActions.Pickup(_body.Center, nearest.position, nearest.slot, nearest.type, nearest.stack, nearest.prefix);
+                    _activeOrderDone = true;
+                }
+                break;
+            case "fight":
+                if (!int.TryParse(_activeOrderArg.Split(',', StringSplitOptions.TrimEntries)[0], out int npcSlot))
+                    break;
+                if (_npcPositions.TryGetValue(npcSlot, out Vector2 npcPosition))
+                    _combatActions.Strike(npcSlot, 10, 2f, Random.Shared.Next(100) < 10, npcPosition, _body.Center, 15);
+                break;
         }
     }
 
     private void MaybeTelemetry()
     {
         string state; long seq; int tx, ty;
-        lock (_stateLock) { state = _exec.State; seq = _lastOrderSeq; tx = (int)Math.Floor(_body.Center.X / 16f); ty = (int)Math.Floor(_body.Center.Y / 16f); }
+        lock (_stateLock)
+        {
+            state = _exec.State;
+            if (!_activeOrderDone && state == "arrived" &&
+                _activeOrderKind is "gather" or "build" or "chest" or "item" or "fight")
+                state = "acting";
+            seq = _lastOrderSeq;
+            tx = (int)Math.Floor(_body.Center.X / 16f);
+            ty = (int)Math.Floor(_body.Center.Y / 16f);
+        }
         if (state == _lastTelState || _brain == null) return;
         _lastTelState = state;
         var json = $"{{\"name\":{System.Text.Json.JsonSerializer.Serialize(_opt.Name)},\"seq\":{seq},\"state\":\"{state}\",\"posTile\":[{tx},{ty}]}}";

@@ -88,7 +88,7 @@ internal static class NeedsDriver
 
         if (FindNearestWoodOrStone(plr, out int tx, out int ty, out string trade))
         {
-            BrainHttp.SetOrder(name, "gather", tx, ty, trade, 900);
+            BrainHttp.SetOrder(name, "gather", tx, ty, GatherOrderArg(plr, trade), 900);
             Plugin.Log($"[needs-hybrid] {name}: gather {trade} ({tx},{ty})");
             return;
         }
@@ -97,7 +97,7 @@ internal static class NeedsDriver
         {
             if (FindNearestTile(plr, TileID.Copper, out tx, out ty))
             {
-                BrainHttp.SetOrder(name, "gather", tx, ty, "copper", 900);
+                BrainHttp.SetOrder(name, "gather", tx, ty, GatherOrderArg(plr, "copper"), 900);
                 return;
             }
         }
@@ -106,6 +106,22 @@ internal static class NeedsDriver
         int wx = cx + (Main.rand.Next(24) - 12), wy = cy + (Main.rand.Next(12) - 6);
         BrainHttp.SetOrder(name, "explore", wx, wy, state.CurrentStage, 900);
         Plugin.Log($"[needs-hybrid] {name}: explore ({wx},{wy})");
+    }
+
+    private static string GatherOrderArg(Player plr, string trade)
+    {
+        int power = 35;
+        int animation = 15;
+        if (plr.inventory != null)
+        {
+            foreach (var item in plr.inventory)
+            {
+                if (item == null || item.IsAir || item.pick <= 0 || item.pick < power) continue;
+                power = item.pick;
+                animation = Math.Max(1, item.useAnimation);
+            }
+        }
+        return $"{trade}|{power}|{animation}";
     }
 
     private static NPC? FindNearestEnemy(Player plr)

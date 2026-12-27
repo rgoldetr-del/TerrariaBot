@@ -9,6 +9,7 @@ internal static class BrainHttp
 {
     private static HttpListener? _l; private static Thread? _t;
     private static long _seq;
+    private static readonly object OrderGate = new();
     private static readonly ConcurrentDictionary<string, (long seq, string kind, int x, int y, string arg, int ttlTicks)> _orders = new();
     private static readonly ConcurrentDictionary<string, string> _tel = new();
     private static readonly ConcurrentDictionary<string, string> _say = new();
@@ -23,7 +24,19 @@ internal static class BrainHttp
     internal static void SetOrder(string name, string kind, int x, int y)
         => SetOrder(name, kind, x, y, "", 0);
     internal static void SetOrder(string name, string kind, int x, int y, string arg, int ttlTicks)
-        => _orders[name] = (Interlocked.Increment(ref _seq), kind, x, y, arg ?? "", Math.Max(0, ttlTicks));
+    {
+        arg ??= "";
+        lock (OrderGate)
+        {
+            if (_orders.TryGetValue(name, out var current) &&
+                current.kind == kind && current.x == x && current.y == y && current.arg == arg)
+            {
+                _orders[name] = (current.seq, kind, x, y, arg, Math.Max(0, ttlTicks));
+                return;
+            }
+            _orders[name] = (Interlocked.Increment(ref _seq), kind, x, y, arg, Math.Max(0, ttlTicks));
+        }
+    }
     internal static string? Tel(string name) => _tel.TryGetValue(name, out var s) ? s : null;
     internal static void Say(string name, string text) => _say[name] = text;
 
