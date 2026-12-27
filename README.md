@@ -27,7 +27,7 @@ TShock-плагин. Проект является форком **FakePlayer** �
         │
         ├── PathFinder + PathExecutor  (поиск пути и движение)
         ├── TileDigger / Builder       (копка и стройка)
-        ├── AutoAttack / DummyWork     (бой, урон, экипировка)
+        ├── CombatActions / WorldActions (команды телу)
         └── CraftHandler / ChestHandler / ItemHandler
         │
         ▼
