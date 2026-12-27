@@ -59,6 +59,17 @@ internal static class NeedsDriver
             return;
         }
 
+        for (int i = 0; i < Main.maxItems; i++)
+        {
+            var item = Main.item[i];
+            if (item == null || !item.active || item.stack <= 0) continue;
+            if (Vector2.Distance(item.position, plr.Center) > 7f * 16f) continue;
+            int ix = (int)(item.Center.X / 16f), iy = (int)(item.Center.Y / 16f);
+            BrainHttp.SetOrder(name, "item", ix, iy, "pickup", 300);
+            Plugin.Log($"[needs-hybrid] {name}: pickup item={i}");
+            return;
+        }
+
         if (!Main.dayTime && IsSurface(plr))
         {
             BrainHttp.SetOrder(name, "rest", 0, 0, "night", 600);

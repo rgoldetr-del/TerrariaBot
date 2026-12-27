@@ -74,6 +74,24 @@ internal sealed class WorldActions
         });
     }
 
+    public void Pickup(Vector2 bodyPosition, Vector2 itemPosition, short itemSlot, short itemType, short stack, byte prefix)
+    {
+        Vector2 position = bodyPosition;
+        float reach = 7f * 16f;
+        if (Vector2.Distance(bodyPosition, itemPosition) > reach) return;
+        _send(new SyncItemDespawn { ItemSlot = itemSlot });
+        _send(new SyncItem
+        {
+            ItemSlot = itemSlot,
+            Ownership = NewItemOwnership.ReserveForLocalPlayer,
+            Position = position,
+            Velocity = new Vector2(),
+            Stack = stack,
+            Prefix = prefix,
+            ItemType = itemType,
+        });
+    }
+
     public void DropItem(Vector2 position, short itemType, short stack, byte prefix)
     {
         _send(new SyncItem

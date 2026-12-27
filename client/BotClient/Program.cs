@@ -303,6 +303,7 @@ internal sealed class BotSession
     private volatile bool _stopRequested;
     private int _timerErrorLogged;
     private bool _physicsActive;
+    private readonly Dictionary<short, (Vector2 Position, short ItemType, short Stack, byte Prefix)> _droppedItems = new();
 
     private Thread? _tickThread;
     private Timer? _heartbeatTimer;
@@ -553,7 +554,25 @@ internal sealed class BotSession
                 else if (kind == "chest")
                     _worldActions.OpenChest(new Microsoft.Xna.Framework.Point(x, y));
                 else if (kind == "item")
-                    _worldActions.DropItem(_body.Position, 1, 1, 0);
+                {
+                    if (arg.StartsWith("pickup", StringComparison.OrdinalIgnoreCase))
+                    {
+                        (short slot, Vector2 position, short type, short stack, byte prefix) nearest = (-1, default, 0, 0, 0);
+                        float best = 7f * 16f;
+                        lock (_stateLock)
+                        {
+                            foreach (var pair in _droppedItems)
+                            {
+                                float distance = Vector2.Distance(_body.Center, pair.Value.Position);
+                                if (distance <= best) { best = distance; nearest = (pair.Key, pair.Value.Position, pair.Value.ItemType, pair.Value.Stack, pair.Value.Prefix); }
+                            }
+                        }
+                        if (nearest.slot >= 0)
+                            _worldActions.Pickup(_body.Center, nearest.position, nearest.slot, nearest.type, nearest.stack, nearest.prefix);
+                    }
+                    else
+                        _worldActions.DropItem(_body.Position, 1, 1, 0);
+                }
                 Program.Log($"[order] seq={seq} {kind} ({x},{y}) arg='{arg}'");
             }
             else if (kind == "say")
@@ -701,6 +720,15 @@ internal sealed class BotSession
             case PlayerDeathV2 death:
                 if (IsOwnSlot(death.PlayerSlot))
                     Program.Log($"[combat] смерть, урон={death.Damage}");
+                break;
+
+            case SyncItem item:
+                lock (_stateLock)
+                    _droppedItems[item.ItemSlot] = (item.Position, item.ItemType, item.Stack, item.Prefix);
+                break;
+
+            case SyncItemDespawn item:
+                lock (_stateLock) _droppedItems.Remove(item.ItemSlot);
                 break;
         }
     }
