@@ -9,12 +9,12 @@ using static FakePlayer.Plugin;
 namespace FakePlayer;
 using static FakePlayer.TileUtil;
 
-/// <summary>
+/// Примечание.
 /// Детерминированный исполнитель автономных целей (GATHER / FIGHT / EXPLORE).
 /// LLM выбирает цель, а этот слой сам ищет тайлы/мобов, строит путь (PathFinder),
 /// копает по пути (TryDigBlockingTile) и доводит действие до результата.
 /// Результат пишется в дневник и возвращается в чат (TALK/decision log).
-/// </summary>
+/// Примечание.
 internal static class GoalDriver
 {
     private const int SearchRadius = 60;
@@ -71,7 +71,7 @@ internal static class GoalDriver
         dp.PathTargetPoint = new Point(-1, -1);
     }
 
-    /// <summary>Нормализация названия ресурса для GATHER. null — неизвестный ресурс.</summary>
+    /// Примечание.Нормализация названия ресурса для GATHER. null — неизвестный ресурс.</summary>
     internal static string? NormalizeTrade(string? arg)
     {
         var a = (arg ?? "").Trim().ToLowerInvariant();
@@ -145,7 +145,7 @@ internal static class GoalDriver
         catch (Exception ex) { Plugin.LogError("[needs] finish integration failed", ex); }
     }
 
-    // ===================== GATHER =====================
+    // Примечание.
 
     private static bool TileMatches(int tileType, string trade) => trade switch
     {
@@ -331,7 +331,7 @@ internal static class GoalDriver
         return best;
     }
 
-    // ===================== EXPLORE =====================
+    // Примечание.
 
     private static int ResolveDungeonSide()
     {
@@ -488,7 +488,7 @@ internal static class GoalDriver
         tarPos = new Vector2(dx * 16 + 8, dy * 16 + 8);
     }
 
-    // ===================== FIGHT =====================
+    // Примечание.
 
     private static void DriveFight(DummyPlayer dp, Player plr, ref Vector2 tarPos, ref NPC? npc)
     {
@@ -658,7 +658,7 @@ internal static class GoalDriver
     /// Копает твёрдый тайл в колонке waypoint (тело ny или голова ny-1), чтобы бот мог пройти.
     /// Возвращает true, если копка идёт/начата — боту нужно стоять на месте.
     /// Целевой тайл добычи (goalTx, goalTy) не трогаем — его копает DriveGather через TileDigger.
-    /// </summary>
+/// </summary>
     private static bool DigForPath(DummyPlayer dp, Player plr, Vector2 wp, int goalTx, int goalTy)
     {
         int nx = (int)(wp.X / 16f);

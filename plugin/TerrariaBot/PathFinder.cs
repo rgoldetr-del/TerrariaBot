@@ -7,7 +7,7 @@ using Terraria.ID;
 namespace FakePlayer;
 using static FakePlayer.TileUtil;
 
-/// <summary>
+/// Примечание.
 /// Tile A* для навигации бота (задача 2: умное передвижение).
 /// Узел — тайл центра тела бота; тело занимает 2 тайла (center + head).
 /// Переходы: шаг (dy=0), прыжок вверх на 1–2 тайла (dy=-1,-2, стоимость + высота),
@@ -15,7 +15,7 @@ using static FakePlayer.TileUtil;
 /// Активные твёрдые тайлы копаемы (вес CostDigSoft), лава — impassable.
 /// Платформы/верёвки/открытые двери проходимы (вес 1), закрытые двери — вес 2,
 /// вода — вес 2 (медленнее). Возвращает список точек от следующей после старта до цели.
-/// </summary>
+/// Примечание.
 internal static class PathFinder
 {
     private const int MaxSearchRadius = 120;

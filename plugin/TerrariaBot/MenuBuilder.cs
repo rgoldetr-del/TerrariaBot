@@ -13,12 +13,12 @@ internal class ParsedAction
     public string? Error { get; set; }
 }
 
-/// <summary>
+/// Примечание.
 /// Меню действий для LLM: 14 функций + NONE.
 /// Старые (STOP/JUMP/STATUS/SAY/DIG) сохранены для совместимости со smoke-тестами.
 /// Новые: GATHER, FIGHT, EXPLORE, CRAFT, CHECK, REST, REMEMBER, CHEST, ITEM.
 /// FOLLOW удалён (задача 1): бот больше не ходит за игроком по чату.
-/// </summary>
+/// Примечание.
 internal static class MenuBuilder
 {
     internal static readonly string[] Functions =
@@ -28,10 +28,10 @@ internal static class MenuBuilder
         "BUILD", "GOTO", "NONE"
     };
 
-    /// <summary>
+    /// Примечание.
     /// Задача 5: JSON-схема плана для llama.cpp (json_schema).
-    /// {"blocks":[{"type":"say|do|wait","value":"..."}],"goal":{"fn":"...","arg":"..."},"on_fail":"..."}
-    /// </summary>
+    /// Примечание.
+    /// Примечание.
     internal static JObject BuildPlanSchema() => new()
     {
         ["type"] = "object",

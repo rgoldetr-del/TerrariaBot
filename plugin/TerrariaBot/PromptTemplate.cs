@@ -5,9 +5,9 @@ using System.Text;
 
 namespace FakePlayer;
 
-/// <summary>
+/// Примечание.
 /// Сборка промпта для LLM: system prompt + few-shot + компактный снапшот + новое сообщение.
-/// </summary>
+/// Примечание.
 internal static class PromptTemplate
 {
     internal static string SystemPrompt => """

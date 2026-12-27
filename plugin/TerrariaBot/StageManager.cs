@@ -6,12 +6,12 @@ using static FakePlayer.Plugin;
 
 namespace FakePlayer;
 
-/// <summary>
+/// Примечание.
 /// Задача 6b: стадии развития бота (п.17 ТЗ). Детерминированно вычисляются по инвентарю/миру:
 /// wood_age (стартовый набор: медная кирка 35) → copper_age (есть медь/олово или кирка ≥35)
 /// → iron_age (кирка ≥40 или железо/свинец/серебро/золото) → hardmode.
 /// Стадия хранится в BotState.CurrentStage и влияет на порядок AVAILABLE GOALS; смена стадии — триггер проактивного вызова.
-/// </summary>
+/// Примечание.
 internal static class StageManager
 {
     internal static readonly string[] Order = { "wood_age", "copper_age", "iron_age", "hardmode" };

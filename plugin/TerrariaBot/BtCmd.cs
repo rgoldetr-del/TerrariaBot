@@ -6,10 +6,10 @@ using static FakePlayer.Plugin;
 
 namespace FakePlayer;
 
-/// <summary>
+/// Примечание.
 /// Console/REST-safe управление ботом: без проверок RealPlayer.
-/// bt equip &lt;index&gt; &lt;role&gt; | bt boss &lt;name|id&gt; | bt hold &lt;index&gt; &lt;on|off&gt;
-/// </summary>
+/// Примечание.
+/// Примечание.
 internal static class BtCmd
 {
     public static string cmd => "bt";
@@ -365,7 +365,7 @@ internal static class BtCmd
         {
             if (!BossAliases.TryGetValue(arg, out type))
             {
-                // Fallback: TShock name lookup (same internal data used by /spawnmob).
+                // Примечание.
                 var found = TShock.Utils.GetNPCByIdOrName(arg);
                 if (found == null || found.Count == 0)
                 {
@@ -384,7 +384,7 @@ internal static class BtCmd
             return;
         }
 
-        // Spawn at the first active bot position (or world spawn if no bot).
+        // Примечание.
         int tileX = Main.spawnTileX, tileY = Main.spawnTileY;
         string anchor = "worldspawn";
         for (int i = 0; i < Fakes.Length; i++)

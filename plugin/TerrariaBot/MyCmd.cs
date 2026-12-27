@@ -107,7 +107,7 @@ internal class MyCmd
     {
         var plr = args.Player;
 
-        // wucanshu：zhichuangjianyigejiaren
+        // Примечание.
         if (args.Parameters.Count == 1)
         {
             CreateOne();
@@ -120,26 +120,26 @@ internal class MyCmd
             return;
         }
 
-        // lianggecanshu：jianchashifouwei "all"
+        // Примечание.
         if (args.Parameters.Count == 2 && args.Parameters[1].ToLower() == "all")
         {
-            // 1. guanbisuoyouxianyoujiaren
+            // Примечание.
             for (int i = 0; i < Fakes.Length; i++)
             {
                 Fakes[i]?.Close();
                 Fakes[i] = null;
             }
 
-            // 2. huoqusuoyoujiarenpeizhi
+            // Примечание.
             var fakes = DummyInfo.LoadAll();
             int success = 0;
             foreach (var info in fakes)
             {
-                // chuangjianqianjianchatongmingwanjiashifouyizaixian，ruozaixianzetiaoguo
+                // Примечание.
                 if (TShock.Players.Any(p => p?.Name == info.Name))
                 {
                     SendMess(plr, $"{info.Name} yizaixian，tiaoguochuangjian");
-                    continue; // huojilushibaicishu
+                    continue; // Примечание.
                 }
 
                 AddDummy(info);
@@ -149,7 +149,7 @@ internal class MyCmd
             return;
         }
 
-        // zhidingsuoyinzhonglian
+        // Примечание.
         if (args.Parameters.Count == 2 && int.TryParse(args.Parameters[1], out var index))
         {
             var fake = Fakes[index];
@@ -164,12 +164,12 @@ internal class MyCmd
             return;
         }
 
-        // diergecanshuweizidingyimingzi（jindengluyicunzaidepeizhiwenjian）
+        // Примечание.
         if (args.Parameters.Count == 2)
         {
             string name = args.Parameters[1];
 
-            // jianchamingzishifouyibeizhanyong（qitajiarenhuozhenshiwanjia）
+            // Примечание.
             if (TShock.Players.Any(p => p != null && p.Name == name) ||
                 Fakes.Any(f => f?.TSPlayer?.Name == name && f.Active))
             {
@@ -177,7 +177,7 @@ internal class MyCmd
                 return;
             }
 
-            // chazhaoshifouyiyougaimingzidejiarenpeizhiwenjian
+            // Примечание.
             var info = DummyInfo.Load(name);
             if (info == null)
             {
@@ -232,14 +232,14 @@ internal class MyCmd
 
         if (param == "all")
         {
-            // guanbisuoyouxianyoujiarenbingqingkongshuzu
+            // Примечание.
             var count = 0;
             for (int i = 0; i < Fakes.Length; i++)
             {
                 if (Fakes[i] != null)
                 {
-                    Fakes[i]?.Close();   // guanbijiarenlianjie
-                    Fakes[i] = null;    // qingchuyinyong
+                    Fakes[i]?.Close();   // Примечание.
+                    Fakes[i] = null;    // Примечание.
                     count++;
                 }
             }
@@ -283,7 +283,7 @@ internal class MyCmd
 
         string param = args.Parameters[1].ToLower();
 
-        // chuli all：qiehuansuoyouhuoyuejiarendegensuizhuangtai（gensuiziji ↔ tingzhi）
+        // Примечание.
         if (param == "all")
         {
             List<string> names = new();
@@ -300,7 +300,7 @@ internal class MyCmd
             return;
         }
 
-        // chulisuoyin：qiehuanzhidingjiarendegensuizhuangtai
+        // Примечание.
         if (!int.TryParse(param, out int idx) || idx < 0 || idx >= Fakes.Length || Fakes[idx] == null)
         {
             SendMess(plr, "wuxiaodejiarensuoyin");
@@ -348,7 +348,7 @@ internal class MyCmd
 
         void AddRange(string title, int startSlot, int count, int maxPerLine = 8)
         {
-            // xianshoujisuoyoufeikongwupindexianshizifuchuan
+            // Примечание.
             var items = new List<string>();
             for (int i = 0; i < count; i++)
             {
@@ -362,13 +362,13 @@ internal class MyCmd
                 }
             }
 
-            // meiyourenhewupinzetiaoguobiaoti
+            // Примечание.
             if (items.Count == 0) return;
 
-            // shuchubiaoti
+            // Примечание.
             sb.AppendLine($"\n[c/AD89D5:{title}:]");
 
-            // anxingshuchuwupin
+            // Примечание.
             for (int i = 0; i < items.Count; i++)
             {
                 sb.Append(items[i] + " ");
@@ -392,7 +392,7 @@ internal class MyCmd
     #region chuangjiandangejiaren
     public static void CreateOne(TSPlayer? lookAt = null)
     {
-        // huoquxiayigeweishiyongdejiarenpeizhi（anshunxudiyigeweibeishiyongdejiarenmingcheng）
+        // Примечание.
         var all = DummyInfo.LoadAll();
         var Names = new HashSet<string>();
         foreach (var f in Fakes)
@@ -413,7 +413,7 @@ internal class MyCmd
 
         if (newInfo == null)
         {
-            // suoyoujiarenpeizhidouyizaixian，dongtaishengchengyigelinshijiaren
+            // Примечание.
             newInfo = new FInfo();
             newInfo.SetRandom(all.Count + 1);
         }
@@ -502,7 +502,7 @@ internal class MyCmd
         int idx = -1;
         int slot = -1;
 
-        // qingkuang1：suoyoujiaren
+        // Примечание.
         if (firstParam == "all")
         {
             setAll = true;
@@ -514,7 +514,7 @@ internal class MyCmd
         }
         else
         {
-            // qingkuang2：zhidingsuoyin
+            // Примечание.
             if (!int.TryParse(args.Parameters[1], out idx))
             {
                 SendMess(plr, "wuxiaodejiarensuoyin");
@@ -532,11 +532,11 @@ internal class MyCmd
             }
         }
 
-        // caoweimorenzhi：ruguomeizhiding，shiyongwanjiadangqianxuanzhongcaowei
+        // Примечание.
         if (slot == -1)
             slot = PlayerItemSlotID.Inventory0 + plr.TPlayer.selectedItem;
 
-        int maxBaseSlot = PlayerItemSlotID.MiscDye0 + 5; // 98
+        int maxBaseSlot = PlayerItemSlotID.MiscDye0 + 5; // Примечание.
         if (slot < 0 || slot >= maxBaseSlot)
         {
             SendMess(plr, $"caowei {slot} buketongbu（jinzhichizhubeibao/kuijia/ranliao/shipin/gongjulan）");
@@ -593,8 +593,8 @@ internal class MyCmd
         string name = args.Parameters[1];
         var data = new FakeRole();
 
-        // jiexijiejishucanshu
-        int tier = -1; // morenzhi
+        // Примечание.
+        int tier = -1; // Примечание.
         if (args.Parameters.Count >= 3 && int.TryParse(args.Parameters[2], out int Tier))
         {
             tier = Tier;
@@ -616,18 +616,18 @@ internal class MyCmd
             }
         }
 
-        // zhibaocunjichucaowei（0~97）
+        // Примечание.
         CopyToRole(t.inventory, PlayerItemSlotID.Inventory0);
         CopyToRole(t.armor, PlayerItemSlotID.Armor0);
         CopyToRole(t.dye, PlayerItemSlotID.Dye0);
         CopyToRole(t.miscEquips, PlayerItemSlotID.Misc0);
         CopyToRole(t.miscDyes, PlayerItemSlotID.MiscDye0);
 
-        // lajicaodanduchuli
+        // Примечание.
         if (PlayerItemSlotID.TrashItem < data.Items.Length)
             data.Items[PlayerItemSlotID.TrashItem] = new NetItem(t.trashItem.type, t.trashItem.stack, t.trashItem.prefix, t.trashItem.favorited);
 
-        // qitacaowei（xukongdai、shizhuangdeng）bubaocun，bimianjiazaishiyuejie
+        // Примечание.
         if (RoleMgr.Save(name, data))
             SendMess(plr, $"juese [{name}] yibaocun！");
         else
@@ -685,7 +685,7 @@ internal class MyCmd
                 return;
             }
 
-            // jianchajindutiaojian
+            // Примечание.
             if (!CheckConds(data.Limit, plr.TPlayer))
             {
                 SendMess(plr, $"juese [{roleName}] dejindu/huanjingxianzhiweimanzu，wufajiazai！");
@@ -749,8 +749,8 @@ internal class MyCmd
     public static void ApplyRole(DummyPlayer dp, NetItem[] items)
     {
         if (items == null) return;
-        // zhitongbujichucaowei：zhubeibao(0-57)、kuijiayushipin(59-77)、ranliao(78-87)、shipin(88-92)、gongjulanranliao(93-97)、lajicao(dandu)
-        int maxSlot = PlayerItemSlotID.MiscDye0 + 5; // 98
+        // Примечание.
+        int maxSlot = PlayerItemSlotID.MiscDye0 + 5; // Примечание.
         if (maxSlot > items.Length) maxSlot = items.Length;
 
         for (int slot = 0; slot < maxSlot; slot++)
@@ -758,7 +758,7 @@ internal class MyCmd
             var itm = items[slot];
             Item item = ContentSamples.ItemsByType[itm.NetId];
 
-            // jinzhikongwupin yu zhaohuanpucongwuqi
+            // Примечание.
             if (itm.NetId <= 0 || item.sentry ||
                 (item.summon && !item.noMelee && item.useStyle == 1))
             {
@@ -790,11 +790,11 @@ internal class MyCmd
         dp.VerifyEquipRole = "role";
     }
 
-    /// <summary>
+    /// Примечание.
     /// Осознанный выбор оружия из роли: лучший по урону предмет горячей панели (слоты 0..9),
     /// исключая инструменты, стражей, посохи-призывы и хлысты-без-melee (их не носит ApplyRole).
     /// При равенстве урона — меньший слот. Если оружия нет — слот 0.
-    /// </summary>
+    /// Примечание.
     public static int PickBestWeaponSlot(NetItem[] items)
     {
         if (items == null) return 0;
@@ -826,14 +826,14 @@ internal class MyCmd
     #region shezhizhidingcaoweiwupin
     public static void SetSlotItem(DummyPlayer dp, int slot, Item item)
     {
-        // paichukongwupinyubianzi
+        // Примечание.
         if (item == null || item.IsAir || item.sentry ||
            (item.summon && !item.noMelee && item.useStyle == 1))
         {
             return;
         }
 
-        // zhiyunxujichucaowei
+        // Примечание.
         int maxBaseSlot = PlayerItemSlotID.MiscDye0 + 5;
         if (slot < 0 || slot >= maxBaseSlot) return;
 
@@ -845,7 +845,7 @@ internal class MyCmd
                 var slotRef = new PlayerItemSlotID.SlotReference(plr, slot);
                 slotRef.Item = item.Clone();
             }
-            catch { /* hulvetongbucuowu */ }
+            catch { /* Примечание. */ }
         }
 
         var pkt = new SyncEquipment
@@ -870,7 +870,7 @@ internal class MyCmd
             return;
         }
 
-        // 1. duankaisuoyoujiarenlianjiebingqingkongshuzu
+        // Примечание.
         for (int i = 0; i < Fakes.Length; i++)
         {
             var f = Fakes[i];
@@ -881,48 +881,48 @@ internal class MyCmd
             }
         }
 
-        // 2. shanchujiarenzhanghu（yonghumingyi“jiaren”kaitou）
+        // Примечание.
         var allAcc = TShock.UserAccounts.GetUserAccounts();
         var accs = allAcc.Where(a => a.Name.StartsWith(Config.Names)).ToList();
         foreach (var acc in accs)
             TShock.UserAccounts.RemoveUserAccount(acc);
 
-        // 3. shanchujiarenwaimaopeizhiwenjian
+        // Примечание.
         string dummyDir = Path.Combine(TShock.SavePath, PluginName, "jiaren");
         if (Directory.Exists(dummyDir))
             foreach (var f in Directory.GetFiles(dummyDir, "*.json")) File.Delete(f);
 
-        // 4. shanchujuesemubanwenjian
+        // Примечание.
         string roleDir = Path.Combine(TShock.SavePath, PluginName, "juesemuban");
         if (Directory.Exists(roleDir))
             foreach (var f in Directory.GetFiles(roleDir, "*.json")) File.Delete(f);
 
-        // 5. chongxinshengchengmorenjiarenpeizhiwenjian
+        // Примечание.
         DummyInfo.SetDefault();
 
-        // 6. qingliliebiao
+        // Примечание.
         BadSpots.Clear();
         ActiveNPCs.Clear();
         AutoAttack.MyProj.Clear();
 
-        // 7. qinglidanmuxitonghuancunhebangdingyingshe
+        // Примечание.
         AutoAttack.SpawnCache.Clear();
         AutoAttack.UpdCache.Clear();
         AutoAttack.BindMap.Clear();
 
-        // 8. chongxinchushihuadanmuxitong（chongxinshengchengmorenpeizhibingjiazai）
-        AutoAttack.Init();   // huichongxinchuangjianmorenpeizhi（ruguowenjianbeishanchu）
-        AutoAttack.Reload(); // chongxinjiazaibangdinghehuancun
+        // Примечание.
+        AutoAttack.Init();   // Примечание.
+        AutoAttack.Reload(); // Примечание.
 
         SendMess(plr, "yizhongzhisuoyoujiarenshujuhejuesemuban，bingqinglilejiarenzhanghu");
     }
     #endregion
 
     #region chazhaokongcaowei
-    /// <summary>
-    /// cong 254 xiangxiachazhaodiyigeweijihuodewanjiacaowei
-    /// </summary>
-    /// <returns>caoweisuoyin，ruomeiyoukongweizefanhui -1</returns>
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
     private static int FindEmptySlot()
     {
         for (int i = 254; i > 0; i--)

@@ -9,12 +9,12 @@ using static FakePlayer.Plugin;
 
 namespace FakePlayer;
 
-/// <summary>
+/// Примечание.
 /// Задача 6d: RAG по вики Terraria. Индекс — <c>tshock/TerrariaBot/wiki/*_chunks.jsonl</c>
 /// (собирается scripts/build-wiki.py: чанки 300–500 токенов, en = terraria.wiki.gg, ru = русская вики).
 /// Поиск — BM25 по словам (без внешних зависимостей и без ML-рантайма в C#);
 /// мультиязычный запрос ищет и по ru-, и по en-чанкам одновременно.
-/// </summary>
+/// Примечание.
 internal static class WikiRag
 {
     private sealed class Chunk

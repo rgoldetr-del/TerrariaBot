@@ -53,7 +53,7 @@ public class ChatMsg
 
 public class WorldSnapshot
 {
-    // Position / vitals
+    // Примечание.
     public int PosTileX { get; set; }
     public int PosTileY { get; set; }
     public int Hp { get; set; }
@@ -63,7 +63,7 @@ public class WorldSnapshot
     public bool Dead { get; set; }
     public int Defense { get; set; }
 
-    // World
+    // Примечание.
     public bool IsDay { get; set; }
     public bool BloodMoon { get; set; }
     public int MoonPhase { get; set; }
@@ -72,19 +72,19 @@ public class WorldSnapshot
     public bool BossAlive { get; set; }
     public string? BossName { get; set; }
 
-    // Depth / biome
+    // Примечание.
     public float DepthTiles { get; set; }     // >0 — вглубь от поверхности
     public string Biome { get; set; } = "forest";
     public string Layer { get; set; } = "surface";
 
-    // Lists
+    // Примечание.
     public List<ItemInfo> NearbyItems { get; set; } = new();
     public List<EnemyInfo> NearbyEnemies { get; set; } = new();
     public List<ChestInfo> NearbyChests { get; set; } = new();
     public List<InvSlot> Inventory { get; set; } = new();
     public List<InvSlot> Armor { get; set; } = new();
 
-    // State
+    // Примечание.
     public string CurrentStage { get; set; } = "none";
     public string CurrentGoal { get; set; } = "";
     public float GoalProgress { get; set; }
@@ -92,7 +92,7 @@ public class WorldSnapshot
     public PendingQuestion? PendingQuestion { get; set; }
     public Dictionary<string, int> Trust { get; set; } = new();
 
-    // Recent context
+    // Примечание.
     public List<LearnedQa> RecentLearned { get; set; } = new();
     public List<ChatMsg> RecentChat { get; set; } = new();
     public List<DiaryEntry> RecentDiary { get; set; } = new();
@@ -119,7 +119,7 @@ public class WorldSnapshot
             HardMode = Main.hardMode,
         };
 
-        // Boss alive?
+        // Примечание.
         for (int i = 0; i < Main.maxNPCs; i++)
         {
             var n = Main.npc[i];
@@ -135,7 +135,7 @@ public class WorldSnapshot
         s.Layer = LayerOf(plr);
         s.Biome = BiomeOf(plr);
 
-        // Items on ground (Main.item[i] is WorldItem in 1.4.6 — access .type/.stack directly)
+        // Примечание.
         for (int i = 0; i < Main.maxItems; i++)
         {
             var it = Main.item[i];
@@ -160,7 +160,7 @@ public class WorldSnapshot
             });
         }
 
-        // Enemies
+        // Примечание.
         for (int i = 0; i < Main.maxNPCs; i++)
         {
             var n = Main.npc[i];
@@ -178,7 +178,7 @@ public class WorldSnapshot
             });
         }
 
-        // Chests
+        // Примечание.
         for (int i = 0; i < Main.maxChests; i++)
         {
             var c = Main.chest[i];
@@ -200,7 +200,7 @@ public class WorldSnapshot
             });
         }
 
-        // Inventory (hotbar 0..9 + backpack 10..57)
+        // Примечание.
         if (plr.inventory != null)
         {
             for (int i = 0; i < plr.inventory.Length && i < 58; i++)
@@ -218,7 +218,7 @@ public class WorldSnapshot
             }
         }
 
-        // Armor + accessories
+        // Примечание.
         if (plr.armor != null)
         {
             for (int i = 0; i < plr.armor.Length; i++)

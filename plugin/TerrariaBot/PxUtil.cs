@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.Utilities;
@@ -6,127 +6,127 @@ using TShockAPI;
 
 namespace FakePlayer;
 
-/// <summary>
-/// xiangsuzhuanhuanheyouxishitigongjulei
-/// tigongxiangsuyugeshudezhuanhuan、shitiyanzheng、julijisuandengchangyonggongneng
-/// </summary>
+/// Примечание.
+/// Примечание.
+/// Примечание.
+/// Примечание.
 public static class PxUtil
 {
     #region jichuzhuanhuanfangfa
-    // geshuzhuanxiangsu
+    // Примечание.
     public static float ToPx(float tiles) => tiles * 16f;
-    // geshuzhuanxiangsu
+    // Примечание.
     public static Vector2 ToPx(Vector2 tiles) => tiles * 16f;
-    // geshuzhuanxiangsu
+    // Примечание.
     public static int ToPx(int tiles) => tiles * 16;
-    // xiangsuzhuangeshu
+    // Примечание.
     public static float ToTiles(float pixels) => pixels / 16f;
-    // xiangsuzhuangeshu
+    // Примечание.
     public static Vector2 ToTiles(Vector2 pixels) => pixels / 16f;
-    // xiangsuzhuangeshu
+    // Примечание.
     public static int ToTiles(int pixels) => pixels / 16;
     #endregion
 
     #region kuozhanfangfa
-    // kuozhanfangfa：geshuzhuanxiangsu
+    // Примечание.
     public static Vector2 ToPx2(this Vector2 tiles) => PxUtil.ToPx(tiles);
-    // kuozhanfangfa：geshuzhuanxiangsu
+    // Примечание.
     public static float ToPx2(this float tiles) => PxUtil.ToPx(tiles);
-    // kuozhanfangfa：geshuzhuanxiangsu
+    // Примечание.
     public static int ToPx2(this int tiles) => PxUtil.ToPx(tiles);
-    // kuozhanfangfa：xiangsuzhuangeshu
+    // Примечание.
     public static Vector2 ToTiles2(this Vector2 pixels) => PxUtil.ToTiles(pixels);
-    // kuozhanfangfa：xiangsuzhuangeshu
+    // Примечание.
     public static float ToTiles2(this float pixels) => PxUtil.ToTiles(pixels);
-    // kuozhanfangfa：xiangsuzhuangeshu
+    // Примечание.
     public static int ToTiles2(this int pixels) => PxUtil.ToTiles(pixels);
-    // kuozhanfangfa：jianchashifouzaixiangsufanweinei
+    // Примечание.
     public static bool IsInRangeOf(this Vector2 from, Vector2 to, float rangePx) => 
         InRange(from, to, rangePx);
-    // kuozhanfangfa：jianchashifouzaigeshufanweinei
+    // Примечание.
     public static bool IsInRangeOfTiles(this Vector2 from, Vector2 to, float rangeTiles) => 
         InRangeTiles(from, to, rangeTiles);
     #endregion
 
     #region shuxuegongjufangfa
-    // xianxingchazhi
+    // Примечание.
     public static float Lerp(float from, float to, float amount) => MathHelper.Lerp(from, to, amount);
-    // xianzhifudianshufanwei
+    // Примечание.
     public static float Clamp(float value, float min, float max) => MathHelper.Clamp(value, min, max);
-    // xianzhizhengshufanwei
+    // Примечание.
     public static int Clamp(int value, int min, int max) => value < min ? min : (value > max ? max : value);
-    // pinghuachazhi
+    // Примечание.
     public static float SmoothStep(float min, float max, float x) => Terraria.Utils.SmoothStep(min, max, x);
-    // huoquchazhibili
+    // Примечание.
     public static float GetLerpValue(float from, float to, float t, bool clamped = false) => 
         Terraria.Utils.GetLerpValue(from, to, t, clamped);
     #endregion
 
     #region julijisuan
-    // jisuanliangdianjianjulipingfang（xingnenggenghao）
+    // Примечание.
     public static float DistanceSquared(Vector2 from, Vector2 to) => Vector2.DistanceSquared(from, to);
-    // jisuanliangdianjianshijijuli
+    // Примечание.
     public static float Distance(Vector2 from, Vector2 to) => Vector2.Distance(from, to);
-    // jisuancongqidiandaomubiaodiandejiaodu
+    // Примечание.
     public static float AngleTo(Vector2 from, Vector2 to) => (float)Math.Atan2(to.Y - from.Y, to.X - from.X);
     #endregion
 
     #region fanweijiancha
-    // jianchaliangdianshifouzaizhidingxiangsufanweinei
+    // Примечание.
     public static bool InRange(Vector2 from, Vector2 to, float rangePx) => 
         Vector2.DistanceSquared(from, to) <= rangePx * rangePx;
     
-    // jianchaliangdianshifouzaizhidinggeshufanweinei
+    // Примечание.
     public static bool InRangeTiles(Vector2 from, Vector2 to, float rangeTiles) => 
         InRange(from, to, ToPx(rangeTiles));
     
-    // shiyongpingfangjulijianchafanwei（bimiankaifangyunsuan）
+    // Примечание.
     public static bool InRangeSquared(Vector2 from, Vector2 to, float rangePx) => 
         Vector2.DistanceSquared(from, to) <= rangePx * rangePx;
     #endregion
 
     #region fangxiangjisuan
     
-    // huoqucongqidianzhixiangmubiaodiandefangxiangxiangliang
+    // Примечание.
     public static Vector2 DirectionTo(Vector2 from, Vector2 to)
     {
         if (from == to) return Vector2.UnitX;
         return Vector2.Normalize(to - from);
     }
     
-    // anquanhuoqufangxiangxiangliang（bimianchulingcuowu）
+    // Примечание.
     public static Vector2 SafeDirectionTo(Vector2 from, Vector2 to, Vector2 defaultValue = default) => 
         (to - from).SafeNormalize(defaultValue);
     
     #endregion
 
     #region shitiyanzheng
-    // yanzhengNPCshifouyouxiao
+    // Примечание.
     public static bool IsValidMst(NPC mst, NPC excludeNpc = null!) => 
         mst?.active == true && (excludeNpc == null || mst.whoAmI != excludeNpc.whoAmI);
     
-    // yanzhengwanjiashifouyouxiao（Playerduixiang）
+    // Примечание.
     public static bool IsValidPlr(Player plr) => 
         plr?.active == true && !plr.dead && plr.statLife > 0;
     
-    // yanzhengwanjiashifouyouxiao（TSPlayerduixiang）
+    // Примечание.
     public static bool IsValidPlr(TSPlayer plr) => 
         plr?.Active == true && !plr.Dead && plr.TPlayer != null && plr.TPlayer.statLife > 0;
     
-    // yanzhengpaoshewushifouyouxiao
+    // Примечание.
     public static bool IsValidProj(Projectile proj) => 
         proj?.active == true && proj.owner == Main.myPlayer;
     #endregion
 
     #region shengmingzhijisuan
-    // huoquNPCshengmingzhibaifenbi
+    // Примечание.
     public static float GetLifeRatio(NPC npc)
     {
         if (npc?.active != true || npc.lifeMax <= 0) return 0f;
         return MathHelper.Clamp(npc.life * 100f / npc.lifeMax, 0f, 100f);
     }
     
-    // huoquwanjiashengmingzhibaifenbi
+    // Примечание.
     public static float GetLifeRatio(Player plr)
     {
         if (plr?.active != true || plr.statLifeMax2 <= 0) return 0f;
@@ -135,7 +135,7 @@ public static class PxUtil
     #endregion
 
     #region xiangliangheweizhigongju
-    // shengchengsuijipianyixiangliang（duichenfanwei）
+    // Примечание.
     public static Vector2 RandomOffset(float maxOffset)
     {
         if (maxOffset <= 0) return Vector2.Zero;
@@ -145,7 +145,7 @@ public static class PxUtil
         );
     }
     
-    // shengchengsuijipianyixiangliang（zhidingfanwei）
+    // Примечание.
     public static Vector2 RandomOffset(float minOffset, float maxOffset)
     {
         if (minOffset > maxOffset) 
@@ -160,34 +160,34 @@ public static class PxUtil
         );
     }
     
-    // yuceshitiweilaiweizhi
+    // Примечание.
     public static Vector2 PredictPos(Vector2 currentPos, Vector2 velocity, float time) => 
         currentPos + velocity * Math.Max(0, time);
     
-    // xuanzhuanxiangliang
+    // Примечание.
     public static Vector2 RotateVector(Vector2 vector, float radians) => vector.RotatedBy(radians);
     
-    // huoqushitizhongxinweizhi
+    // Примечание.
     public static Vector2 GetEntityCenter(Entity entity) => entity?.Center ?? Vector2.Zero;
     
-    // huoqushitipengzhuangxiang
+    // Примечание.
     public static Rectangle GetEntityHitbox(Entity entity) => entity?.Hitbox ?? new Rectangle(0, 0, 0, 0);
     
     #endregion
 
     #region shijiebianjiejiancha
     
-    // jianchaweizhishifouzaishijiebianjienei
+    // Примечание.
     public static bool InWorldBounds(Vector2 position, float margin = 0f) => 
         position.X >= margin && position.X <= Main.maxTilesX * 16f - margin &&
         position.Y >= margin && position.Y <= Main.maxTilesY * 16f - margin;
     
-    // jianchageshuweizhishifouzaishijiebianjienei
+    // Примечание.
     public static bool InWorldBoundsTiles(Vector2 tilePosition, float margin = 0f) => 
         tilePosition.X >= margin && tilePosition.X <= Main.maxTilesX - margin &&
         tilePosition.Y >= margin && tilePosition.Y <= Main.maxTilesY - margin;
     
-    // jiangweizhixianzhizaishijiebianjienei
+    // Примечание.
     public static Vector2 ClampToWorld(Vector2 position, float margin = 16f)
     {
         float maxX = Main.maxTilesX * 16f;
@@ -201,7 +201,7 @@ public static class PxUtil
     #endregion
 
     #region youxiluojigongju
-    // huoquNPCdeyouxiaomubiaowanjia
+    // Примечание.
     public static Player? GetValidTarget(NPC npc)
     {
         if (npc?.active != true || npc.target < 0 || npc.target >= Main.maxPlayers) return null;
@@ -209,15 +209,15 @@ public static class PxUtil
         return IsValidPlr(plr) ? plr : null;
     }
     
-    // jianchawanjiashengmingzhitiaojian
+    // Примечание.
     public static bool CheckHPCondition(Player plr, int hpValue, int hpRatio) => 
         plr != null && CheckHPCondition(hpValue, hpRatio, plr.statLife, plr.statLifeMax2);
     
-    // jianchaTSPlayershengmingzhitiaojian
+    // Примечание.
     public static bool CheckHPCondition(TSPlayer plr, int hpValue, int hpRatio) => 
         plr?.TPlayer != null && CheckHPCondition(hpValue, hpRatio, plr.TPlayer.statLife, plr.TPlayer.statLifeMax2);
     
-    // jianchashuliangtiaojianbingjiluxiaoxi
+    // Примечание.
     public static bool CheckCountCondition(int required, int actual, string typeName, StringBuilder message = null)
     {
         if (required == 0) return true;
@@ -240,7 +240,7 @@ public static class PxUtil
     #endregion
 
     #region fuzagongjufangfa
-    // jiexifanweizifuchuan（ru "1,10"）
+    // Примечание.
     public static (bool success, T min, T max) ParseRange<T>(string rangeStr, Func<string, T> parser) where T : IComparable<T>
     {
         if (string.IsNullOrWhiteSpace(rangeStr)) return (false, default, default)!;
@@ -262,15 +262,15 @@ public static class PxUtil
         }
     }
     
-    // jiexifudianshufanwei
+    // Примечание.
     public static (bool success, float min, float max) ParseFloatRange(string rangeStr) => 
         ParseRange(rangeStr, float.Parse);
     
-    // jiexizhengshufanwei
+    // Примечание.
     public static (bool success, int min, int max) ParseIntRange(string rangeStr) => 
         ParseRange(rangeStr, int.Parse);
     
-    // neibufangfa：jianchashengmingzhitiaojian
+    // Примечание.
     private static bool CheckHPCondition(int hpValue, int hpRatio, int currentHP, int maxHP)
     {
         if (maxHP <= 0) return false;
@@ -291,10 +291,10 @@ public static class PxUtil
     #endregion
     
     #region jiaodujisuan（weiTarLockbuchong）
-    // jisuancongyuandianchufadelianggexiangliangzhijiandejiaoducha
+    // Примечание.
     public static float AngleTo(Vector2 origin, Vector2 v1, Vector2 v2)
     {
-        // guiyihuaxiangliang
+        // Примечание.
         v1 = Vector2.Normalize(v1 - origin);
         v2 = Vector2.Normalize(v2 - origin);
         
@@ -312,16 +312,16 @@ public static class PxUtil
 
         try
         {
-            // andouhaofengezifuchuan
+            // Примечание.
             var parts = vecStr.Split(',', StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length != 2)
                 return val;
 
-            // jiexiweifudianshu，baochiyuanshishunxu
+            // Примечание.
             float x = float.Parse(parts[0].Trim());
             float y = float.Parse(parts[1].Trim());
 
-            // fanhuixiangsuzuobiao（ruguoshurushigeshu）
+            // Примечание.
             return ToPx(new Vector2(x, y));
         }
         catch (Exception)
@@ -341,7 +341,7 @@ public static class PxUtil
     #endregion
 
     #region gongjuhanshu：jiexipianyi/xiangliang（geshuzhuanxiangsu）
-    // jieximoshicanshu：shuliang, canshu1, canshu2
+    // Примечание.
     public static (int cnt, float p1, float p2) GetMode(string args)
     {
         if (string.IsNullOrWhiteSpace(args)) return (1, 0f, 0f);
@@ -356,7 +356,7 @@ public static class PxUtil
     #endregion
 
     #region jiexifanweizifuchuan，fanhuisuijizhi（ruguozhigeiyigeshuzefanhuigudingzhi）
-    // jiexifanweizifuchuan，fanhuisuijizhi（ruguozhigeiyigeshuzefanhuigudingzhi）
+    // Примечание.
     public static float GetRngFloat(string s, UnifiedRandom rand)
     {
         if (string.IsNullOrWhiteSpace(s)) return 0;
@@ -368,7 +368,7 @@ public static class PxUtil
     }
     #endregion
 
-    // jiexixiangliangfanwei，fanhuisuiji Vector2（geshu，xuzhuanxiangsu）
+    // Примечание.
     #region jiexixiangliangfanwei，fanhuisuiji Vector2（geshu，xuzhuanxiangsu）
     public static Vector2 GetRngVec(string s, UnifiedRandom rand)
     {
@@ -376,13 +376,13 @@ public static class PxUtil
         var p = s.Split(',');
         if (p.Length == 2)
         {
-            // "x,y" gudingzhi
+            // Примечание.
             if (float.TryParse(p[0], out float x) && float.TryParse(p[1], out float y))
                 return new Vector2(x, y);
         }
         else if (p.Length == 4)
         {
-            // "xMin,xMax,yMin,yMax" suijifanwei
+            // Примечание.
             if (float.TryParse(p[0], out float xMin) && float.TryParse(p[1], out float xMax) &&
                 float.TryParse(p[2], out float yMin) && float.TryParse(p[3], out float yMax))
             {
@@ -403,11 +403,11 @@ public static class PxUtil
         float min = Range * 16f;
         float max = min * min;
 
-        // genjuEntityleixingjuedingchazhaodemubiaoleixing
+        // Примечание.
         switch (Entity)
         {
             case NPC npcEt:
-                // chazhaoNPC
+                // Примечание.
                 var npc = Main.npc
                     .Where(n => n.active && !n.friendly && n.life > 0)
                     .Where(n => n.DistanceSQ(Center) <= max)
@@ -416,7 +416,7 @@ public static class PxUtil
                 return npc?.Distance(Center);
 
             case Projectile projEt:
-                // chazhaodanmu
+                // Примечание.
                 var projectile = Main.projectile
                     .Where(p => p.active && !p.friendly)
                     .Where(p => p.DistanceSQ(Center) <= max)
@@ -425,7 +425,7 @@ public static class PxUtil
                 return projectile?.Distance(Center);
 
             case Player plrEt:
-                // chazhaowanjia（paichuziji）
+                // Примечание.
                 var plr = TShock.Players
                     .Where(p => p != null && p.Active && p.TPlayer.whoAmI != plrEt.whoAmI)
                     .Where(p => p.TPlayer.DistanceSQ(Center) <= max)
@@ -434,7 +434,7 @@ public static class PxUtil
                 return plr?.TPlayer.Distance(Center);
 
             case WorldItem itemEt:
-                // chazhaowupin
+                // Примечание.
                 var item = Main.item
                     .Where(i => i.active)
                     .Where(i => i.DistanceSQ(Center) <= max)
@@ -442,7 +442,7 @@ public static class PxUtil
                     .FirstOrDefault();
                 return item?.Distance(Center);
 
-            // chazhaowukuai
+            // Примечание.
             case ITile tileEt:
                 return FindTile(Center, Range);
             default:
@@ -459,7 +459,7 @@ public static class PxUtil
         int startY = (int)(Center.Y / 16) - Range;
         int endY = (int)(Center.Y / 16) + Range;
 
-        // quebaozaibianjienei
+        // Примечание.
         startX = Math.Max(0, startX);
         endX = Math.Min(Main.maxTilesX - 1, endX);
         startY = Math.Max(0, startY);
@@ -473,7 +473,7 @@ public static class PxUtil
                 ITile tile = Main.tile[x, y];
                 if (tile != null && tile.active())
                 {
-                    Vector2 tileCenter = new Vector2(x * 16 + 8, y * 16 + 8); // wukuaizhongxin
+                    Vector2 tileCenter = new Vector2(x * 16 + 8, y * 16 + 8); // Примечание.
                     float distance = Vector2.Distance(Center, tileCenter);
 
                     if (!Distance.HasValue || distance < Distance.Value)
@@ -496,11 +496,11 @@ public static class PxUtil
         float min = Range * 16f;
         float max = min * min;
 
-        // genjuEntityleixingjuedingchazhaodemubiaoleixing
+        // Примечание.
         switch (Entity)
         {
             case NPC npcEt:
-                // chazhaoNPC
+                // Примечание.
                 var npc = Main.npc
                     .Where(n => n.active && !n.friendly && n.life > 0)
                     .Where(n => n.DistanceSQ(Center) <= max)
@@ -509,7 +509,7 @@ public static class PxUtil
                 return npc;
 
             case Projectile projEt:
-                // chazhaodanmu
+                // Примечание.
                 var projectile = Main.projectile
                     .Where(p => p.active && !p.friendly)
                     .Where(p => p.DistanceSQ(Center) <= max)
@@ -518,7 +518,7 @@ public static class PxUtil
                 return projectile;
 
             case Player plrEt:
-                // chazhaowanjia（paichuziji）
+                // Примечание.
                 var plr = Main.player
                     .Where(p => p != null && p.active && p.whoAmI != plrEt.whoAmI)
                     .Where(p => p.DistanceSQ(Center) <= max)
@@ -527,7 +527,7 @@ public static class PxUtil
                 return plr;
 
             case WorldItem itemEt:
-                // chazhaowupin
+                // Примечание.
                 var item = Main.item
                     .Where(i => i.active)
                     .Where(i => i.DistanceSQ(Center) <= max)

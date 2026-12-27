@@ -5,9 +5,9 @@ using TrProtocol;
 
 namespace TerrariaBot.Client;
 
-/// <summary>
+/// Примечание.
 /// Транспорт клиента: TCP-соединение с сервером и сериализация пакетов TrProtocol.
-/// </summary>
+/// Примечание.
 internal sealed class ProtocolConnection : IDisposable
 {
     private readonly TcpClient _tcp = new();

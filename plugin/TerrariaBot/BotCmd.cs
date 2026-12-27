@@ -4,10 +4,10 @@ using static FakePlayer.Plugin;
 
 namespace FakePlayer;
 
-/// <summary>
+/// Примечание.
 /// Админская команда /bot (п.1 ТЗ): бот заходит на сервер только после /bot add.
 /// Право: fake.admin (консоль — всегда). Регистрируется в Plugin.Initialize.
-/// </summary>
+/// Примечание.
 internal static class BotCmd
 {
     public const string cmd = "bot";

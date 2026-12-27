@@ -4,10 +4,10 @@ using System.Text;
 
 namespace FakePlayer;
 
-/// <summary>
+/// Примечание.
 /// Библиотека готовых фраз (п.7 ТЗ: бот отвечает без задержек, LLM выбирает индекс).
 /// Плейсхолдеры: {biome}, {layer}, {enemy}, {ore}, {goal}, {stage}, {task}.
-/// </summary>
+/// Примечание.
 internal static class Phrases
 {
     internal static readonly Dictionary<string, string[]> Data = new(StringComparer.OrdinalIgnoreCase)

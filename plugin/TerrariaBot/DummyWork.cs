@@ -23,19 +23,19 @@ using Vector2 = Microsoft.Xna.Framework.Vector2;
 namespace FakePlayer;
 using static FakePlayer.TileUtil;
 
-/// <summary>
-/// jiarenxingdongluoji（yidong、gongji、tugejiaohu、paichideng）
-/// </summary>
+/// Примечание. Примечание.
+/// Примечание.
+/// Примечание.
 internal static class DummyWork
 {
     #region DoWork - zhuxingweirukou
-    /// <summary>
-    /// jiarenmeizhendezhuxingweirukou（yidong、gongji、gongzuo、chuansong）
-    /// </summary>
-    /// <param name="dp">yaokongzhidejiarenwanjiashili</param>
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
     public static void DoWork(DummyPlayer dp)
     {
-        // huoqujiarenduiyingde Terraria wanjiaduixiang
+        // Примечание.
         var plr = dp.TSPlayer.TPlayer;
         if (plr == null) return;
 
@@ -70,7 +70,7 @@ internal static class DummyWork
         if (plr2 == null && !GoalDriver.IsActive(dp) && PathExecutor.HasActivePath(dp))
             PathExecutor.ClearPath(dp);
 
-        // 1. quedingyidongmubiaodianhegongjimubiao NPC
+        // Примечание.
         Vector2 tarPos; NPC? npc;
         GetTaget(dp, plr, plr2, out tarPos, out npc);
 
@@ -88,24 +88,24 @@ internal static class DummyWork
         // Явный прыжок по команде (JUMP): удерживаем прыжок несколько вызовов.
         bool jumpNow = dp.JumpFrames > 0;
 
-        // 2. yidongkasijiance（ruguokazhubingchuansongchenggong，zetiaoguobenciyidong）
+        // Примечание.
         bool proceed = Stuck(dp, plr, hold ? null : plr2, npc, ref tarPos);
         if (!proceed && !jumpNow) return;
 
-        // 3. goujianwanjiakongzhishujubaosuoxudejiegou
-        var ctrl = new PlayerControlData();   // jichukongzhi（zuoyou、tiaoyue、shiyongwupindeng）
-        var misc1 = new PlayerMiscData1();    // zaxiangshuju1（rushifouyousudu）
-        var misc2 = new PlayerMiscData2();    // zaxiangshuju2（xuanting、tiaoyuexiangguan）
-        var misc3 = new PlayerMiscData3();    // zaxiangshuju3（zidonglianfa、shangcishiyongwupinchenggongdeng）
+        // Примечание.
+        var ctrl = new PlayerControlData();   // Примечание.
+        var misc1 = new PlayerMiscData1();    // Примечание.
+        var misc2 = new PlayerMiscData2();    // Примечание.
+        var misc3 = new PlayerMiscData3();    // Примечание.
 
-        // danmuduobi（yingxiangyidongmubiaodianhekongzhibiaozhi）
+        // Примечание.
         Dodge(dp, plr, npc, ref tarPos, ref ctrl, ref misc2);
 
-        // jichenggensuimubiaodesudu（rangjiarendeyidonggengpinghua）
+        // Примечание.
         var vel = plr2?.TPlayer?.velocity ?? plr.velocity;
         if (vel.LengthSquared() > 0.01f) misc1.HasVelocity = true;
 
-        // yidongjuece（shuipingyidong、tiaoyue、feixing）
+        // Примечание.
         ApplyMove(dp, plr, tarPos, ref vel, ref ctrl, ref misc1, ref misc2);
 
         // Явный прыжок по команде (JUMP): перекрываем управление и держим прыжок.
@@ -183,7 +183,7 @@ internal static class DummyWork
             dp.SendPacket(new ItemUseSound { PlayerSlot = dp.PlayerSlot });
         }
 
-        // tongyifasongwanjiakongzhibao（baohanwupinshiyongbiaozhi）
+        // Примечание.
         dp.SendPacket(new PlayerControls
         {
             PlayerSlot = dp.PlayerSlot,
@@ -211,7 +211,7 @@ internal static class DummyWork
             return;
         }
 
-        // ----- yidongmubiao -----
+        // Примечание.
         // Если идём за игроком:
         //   - далеко от него (> 12 тайлов) — сначала догоняем, мобов игнорируем
         //   - близко — можно отбиваться, но только в радиусе ~16 тайлов от бота
@@ -237,23 +237,23 @@ internal static class DummyWork
 
         if (npc != null && npc.active)
         {
-            // xianjiancha NPC zhongxinshifouzaishijienei（liu 100 gehuanchong）
+            // Примечание.
             int tileX = (int)(npc.Center.X / 16);
             int tileY = (int)(npc.Center.Y / 16);
             if (!WorldGen.InWorld(tileX, tileY, 100) || IsSky(npc) || IsBanNpc(npc))
             {
-                // ruguo NPC chaochushijie，bukezuoweimubiao
+                // Примечание.
                 tarPos = p.Center;
                 npc = null;
             }
             else if (npc.boss)
             {
-                // shiboss baochigongjijuli
+                // Примечание.
                 tarPos = BoxEdge(npc, p.Center, Config.StopDist);
             }
             else
             {
-                // bushiboss zhijietieliangan
+                // Примечание.
                 tarPos = npc.Center;
             }
         }
@@ -306,7 +306,7 @@ internal static class DummyWork
         {
             var now = DateTime.UtcNow;
             int moveDir = (dp.TSPlayer.TPlayer.velocity.X > 0) ? 1 : (dp.TSPlayer.TPlayer.velocity.X < 0 ? -1 : 0);
-            // manyoumoshi
+            // Примечание.
             if (GenRoam(p, moveDir, out Vector2 newPos))
             {
                 dp.RoamPos = newPos;
@@ -339,7 +339,7 @@ internal static class DummyWork
         float diffY = Math.Abs(tarPos.Y - plr.position.Y);
         if (diffX <= Config.StopDist * 16 && diffY <= Config.StopDist * 16)
         {
-            return true; // yidaodamubiao，wuxuchulikazhu
+            return true; // Примечание.
         }
 
         // Телепорт полностью удалён. Если застряли — просто продолжаем попытки движения/прыжков.
@@ -360,9 +360,9 @@ internal static class DummyWork
             return;
         }
 
-        // meizhengengxin doorHelper（zidongchulikaimenheguanmen）
+        // Примечание.
         plr.doorHelper.Update(plr);
-        plr.doorHelper.AllowOpeningDoorsByVelocityAloneForATime(20); // yunxuyongsudukaimendeshijian
+        plr.doorHelper.AllowOpeningDoorsByVelocityAloneForATime(20); // Примечание.
 
         Vector2 myPos = plr.position;
         // [move] диагностика режима: jump / fall / door / walk
@@ -378,14 +378,14 @@ internal static class DummyWork
         float dif = tarPos.Y - myPos.Y;
         float hopeX = (ctrl.FaceDirection ? 1f : -1f) * Speed;
 
-        // shuipingyidong
+        // Примечание.
         if (Math.Abs(tarPos.X - myPos.X) > Config.StopDist * 16)
         {
             ctrl.ControlRight = hopeX > 0;
             ctrl.ControlLeft = hopeX < 0;
         }
 
-        // jianceshifoushouzu（shiyongzidingyihulvebanzhuan/xiepodepengzhuang）
+        // Примечание.
         float realMoveX = MoveIgnore(myPos, hopeX, plr.width, plr.height);
         bool blocked = !dp.HoldPosition && Math.Abs(realMoveX) < Math.Abs(hopeX) * 0.2f;
         dp.BlockedTimer = blocked ? dp.BlockedTimer + 1 : 0;
@@ -400,7 +400,7 @@ internal static class DummyWork
                 dp.BlockedTimer = 0;
         }
 
-        // ---- chuizhiyidong ----
+        // Примечание.
         // Держим прыжок, пока цель выше (>1 тайла) или упёрлись.
         // Убрали !plr.controlJump и CanJump: они обрывали прыжок через 4 тика.
         if (blocked || dif < -16)
@@ -409,7 +409,7 @@ internal static class DummyWork
         }
         else if (dif > 32 || plr.ZoneSkyHeight)
         {
-            // xialuo
+            // Примечание.
             ctrl.ControlUp = ctrl.ControlJump = misc2.TryHoveringUp = false;
             plr.releaseJump = ctrl.ControlDown = misc2.TryHoveringDown = true;
         }
@@ -447,7 +447,7 @@ internal static class DummyWork
         if (!dp.Active || !dp.IsPlaying || Fakes is null) return;
 
         var p1 = dp.TSPlayer.TPlayer;
-        // kuodajiarenpengzhuangxiang (lirukuoda 8 xiangsu, yue 0.5 ge)
+        // Примечание.
         int expand = 8;
         Rectangle rect1 = p1.Hitbox;
         rect1.Inflate(expand, expand);
@@ -462,7 +462,7 @@ internal static class DummyWork
             rect2.Inflate(expand, expand);
             if (!rect1.Intersects(rect2)) continue;
 
-            // jisuanfantanfangxiang
+            // Примечание.
             Vector2 dir = p1.Center - p2.Center;
             if (dir != Vector2.Zero) dir.Normalize();
             p1.velocity += dir * 2f;
@@ -473,16 +473,16 @@ internal static class DummyWork
     #endregion
 
     #region LegacyRepelNpc - совместимый режим старого фейка
-    /// <summary>
-    /// dangjiarenyuguaiwupengzhuangxiangchongdieshi，kuaisudankai
-    /// </summary>
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
     public static void LegacyRepelNpc(DummyPlayer dp)
     {
         if (!dp.Active || !dp.IsPlaying || !Config.RepelNpc) return;
 
         var plr = dp.TSPlayer.TPlayer;
 
-        // kuodajiarendepengzhuangxiang
+        // Примечание.
         Rectangle rect = plr.Hitbox;
         rect.Inflate(16, 16);
         for (int i = 0; i < ActiveNPCs.Count; i++)
@@ -505,20 +505,20 @@ internal static class DummyWork
     #endregion
 
     #region SendRepel - fasongpaichiyidongbao
-    /// <summary>
-    /// xiangfuwuqifasongjiarendeyidongshuju，yongyushixianpaichishidetiaoyue/yidong。
-    /// </summary>
-    /// <param name="dp">jiarenshili</param>
-    /// <param name="jump">shifoutongshichufatiaoyue</param>
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
     public static void SendRepel(DummyPlayer dp, bool jump = false)
     {
         var c = new PlayerControlData();
         var m = new PlayerMiscData2();
         if (jump) Jump(dp.TSPlayer.TPlayer, ref c, ref m);
-        SendRepel(dp, c, m);  // diaoyongxiamiandezhongzai
+        SendRepel(dp, c, m);  // Примечание.
     }
 
-    // zhongzai：chuanrukongzhishuju
+    // Примечание.
     public static void SendRepel(DummyPlayer dp, PlayerControlData c, PlayerMiscData2 m)
     {
         var plr = dp.TSPlayer.TPlayer;
@@ -537,19 +537,19 @@ internal static class DummyWork
     private static void Dodge(DummyPlayer dp, Player plr, NPC? npc,
         ref Vector2 tarPos, ref PlayerControlData ctrl, ref PlayerMiscData2 misc2)
     {
-        // lengquezhong yupeizhikaiqi buchuli
+        // Примечание.
         if (dp.DodgeCD > 0 || !Config.DodgeProj) return;
 
-        // jianceshifouyouweixiandedanmu
+        // Примечание.
         bool danger = NeedDg(plr, out Vector2 dd);
         if (!danger) return;
         dp.DodgeCount++;
         Plugin.Log($"[combat] {dp.TSPlayer?.Name} dodge #{dp.DodgeCount} dir=({dd.X:0.00},{dd.Y:0.00}) pos=({plr.Center.X:0},{plr.Center.Y:0})");
 
-        // 2. gouzaolixiangdian（wanjiazhongxin + fangxiang * 80xiangsu）
+        // Примечание.
         Vector2 ideal = plr.Center + dd * 80f;
 
-        // 3. xunzhaozuijindeanquandian
+        // Примечание.
         var spot = SafeSpot(plr, ideal);
         if (spot.HasValue)
         {
@@ -558,17 +558,17 @@ internal static class DummyWork
         }
         else if (!plr.controlJump && CanJump(dp))
         {
-            // meiyouanquandianjiutiao
+            // Примечание.
             Jump(plr, ref ctrl, ref misc2, true);
-            // fasongshanbibao
+            // Примечание.
             dp.SendPacket(new Dodge { PlayerSlot = dp.PlayerSlot, DodgeType = 2 });
         }
         else
         {
-            // tiaowanjiuxiajiang
+            // Примечание.
             ctrl.ControlUp = ctrl.ControlJump = misc2.TryHoveringUp = false;
             plr.releaseJump = ctrl.ControlDown = misc2.TryHoveringDown = true;
-            // fasongshanbibao
+            // Примечание.
             dp.SendPacket(new Dodge { PlayerSlot = dp.PlayerSlot, DodgeType = 2 });
         }
 
@@ -581,7 +581,7 @@ internal static class DummyWork
         float closest = float.MaxValue;
         bool found = false;
 
-        // kuodahoudewanjiayujingpengzhuangxiang
+        // Примечание.
         int expand = (int)((Config.DodgeRange + Config.DgExpand) * 16f);
         Rectangle plrBox = plr.Hitbox;
         plrBox.Inflate(expand, expand);
@@ -592,7 +592,7 @@ internal static class DummyWork
             if (!p.active || !p.hostile || p.damage <= 0)
                 continue;
 
-            // yuceweilaipengzhuangxiang
+            // Примечание.
             Vector2 fut = PredictPos(p.Center, p.velocity, Config.DodgeLook);
             Rectangle futBox = new Rectangle(
                 (int)(fut.X - p.width / 2f),
@@ -604,7 +604,7 @@ internal static class DummyWork
             if (!plrBox.Intersects(futBox))
                 continue;
 
-            // huoqufangxiang：congdanmuweilaizhongxinzhixiangwanjiazhongxin
+            // Примечание.
             Vector2 dir = plr.Center - fut;
             float dist = dir.LengthSquared();
             if (dist < closest)
@@ -636,7 +636,7 @@ internal static class DummyWork
                 int ty = (int)(plr.Center.Y / 16) + dy;
                 if (!WorldGen.InWorld(tx, ty, 2)) continue;
 
-                // wanjiazuoshangjiao
+                // Примечание.
                 Vector2 pos = new Vector2(tx * 16 + 8 - w / 2, ty * 16 + 8 - h / 2);
                 if (Collision.SolidCollision(pos, w, h)) continue;
 
@@ -670,22 +670,22 @@ internal static class DummyWork
     #endregion
 
     #region MoveIgnore - shuipingyidongpengzhuangjiance
-    /// <summary>
-    /// /// shuipingyidongpengzhuangjiance，hulveyixiadixing：
-    /// - banzhuan (halfBrick)
-    /// - xiepo (slope != 0)
-    /// - beizhidongdezhuankuai (inActive)
-    /// - guanbidemen (ClosedDoors)
-    /// - pingtai (Main.tileSolidTop)
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
     ///
-    /// tongshibaochiyuyuan TileCollision xiangtongdezhuxiangsubujinfangshi，
-    /// qiewanquanbuyingxiangchuizhifangxiang（Y zhoubudong，jintiaozheng X）
-    /// </summary>
-    /// <param name="pos">shitidangqianweizhi（zuoshangjiao）</param>
-    /// <param name="velX">qiwangdeshuipingyidongsudu（zhengzhixiangyou，fuzhixiangzuo）</param>
-    /// <param name="w">shitikuandu</param>
-    /// <param name="h">shitigaodu</param>
-    /// <returns>shijikexingdeshuipingweiyi（daifuhao）</returns>
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
     public static float MoveIgnore(Vector2 pos, float velX, int w, int h)
     {
         if (velX == 0f) return 0f;
@@ -694,7 +694,7 @@ internal static class DummyWork
         float remain = Math.Abs(velX);
         float moved = 0f;
 
-        // quedingpengzhuangjiancefanwei（shaoweikuoda）
+        // Примечание.
         int startX = (int)(pos.X / 16f) - 1;
         int endX = (int)((pos.X + w) / 16f) + 2;
         int startY = (int)(pos.Y / 16f) - 1;
@@ -705,7 +705,7 @@ internal static class DummyWork
         startY = Math.Max(0, startY);
         endY = Math.Min(Main.maxTilesY - 40, endY);
 
-        // zhuxiangsuyidong，meicizuiduo 1 xiangsu
+        // Примечание.
         while (remain > 0f)
         {
             float step = Math.Min(1f, remain);
@@ -719,16 +719,16 @@ internal static class DummyWork
                 {
                     ITile tile = Main.tile[i, j];
                     if (tile == null) continue;
-                    if (!tile.active() || tile.inActive()) continue;     // hulvebeizhidongdezhuankuai
-                    if (tile.halfBrick()) continue;                     // hulvebanzhuan
-                    if (tile.slope() != 0) continue;                    // hulvexiepo
-                    if (TileID.Sets.ForAdvancedCollision.ClosedDoors[tile.type]) continue; // hulveguanbidemen
-                    if (!Main.tileSolid[tile.type] || Main.tileSolidTop[tile.type]) continue; // hulvepingtaijifeishixinkuai
+                    if (!tile.active() || tile.inActive()) continue;     // Примечание.
+                    if (tile.halfBrick()) continue;                     // Примечание.
+                    if (tile.slope() != 0) continue;                    // Примечание.
+                    if (TileID.Sets.ForAdvancedCollision.ClosedDoors[tile.type]) continue; // Примечание.
+                    if (!Main.tileSolid[tile.type] || Main.tileSolidTop[tile.type]) continue; // Примечание.
 
-                    // gulidangejiance（shiyong WorldGen.SolidTile）
+                    // Примечание.
                     bool leftSolid = i - 1 >= 0 && WorldGen.SolidTile(i - 1, j);
                     bool rightSolid = i + 1 < Main.maxTilesX && WorldGen.SolidTile(i + 1, j);
-                    if (!leftSolid && !rightSolid) continue; // gulidange，hulvezudang
+                    if (!leftSolid && !rightSolid) continue; // Примечание.
 
                     Rectangle tileRect = new Rectangle(i * 16, j * 16, 16, 16);
                     if (rect.Intersects(tileRect))
@@ -751,7 +751,7 @@ internal static class DummyWork
     #endregion
 
     #region GenRoam - shengchengsuijimanyoudian
-    /// <summary>shengchengsuijimanyoudian,youxianxuanzeyudangqianyidongfangxiangyizhidedian，chenggongfanhui true</summary>
+    /// Примечание.
     private static bool GenRoam(Player plr, int dir, out Vector2 pos)
     {
         int rad = Config.RoamDist;
@@ -762,12 +762,12 @@ internal static class DummyWork
         int minY = Math.Max(100, cy - (int)(rad * Config.RoamVert));
         int maxY = Math.Min(Main.maxTilesY - 100, cy + (int)(rad * Config.RoamVert));
 
-        // changshi5ci，youxianchangshiyu dir tongcededian
+        // Примечание.
         for (int i = 0; i < 5; i++)
         {
             int offX = Main.rand.Next(-rad, rad + 1);
 
-            // changshiqian2cidangqianyidongfangxiangyizhidefangxiangdian
+            // Примечание.
             if (dir != 0 && i < 2)
                 offX = Math.Abs(offX) * dir;
 
@@ -806,9 +806,9 @@ internal static class DummyWork
     #endregion
 
     #region GetV2 - xiangliangzhuanhuanfuzhufangfa
-    /// <summary>
-    /// jiang TrProtocol shiyongde Color zhuanhuanwei XNA Color。
-    /// </summary>
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
     // === Смертность бота: серверный расчёт урона и правила респауна ===
     private static bool BossAlive()
     {

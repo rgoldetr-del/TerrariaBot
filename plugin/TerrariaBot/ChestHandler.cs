@@ -12,12 +12,12 @@ using static FakePlayer.Plugin;
 
 namespace FakePlayer;
 
-/// <summary>
+/// Примечание.
 /// Обработка CHEST-действий (п.13 ТЗ): list / search / take / store.
 /// Бот работает с Main.chest[] напрямую (in-process fake player),
 /// синхронизация клиентов — PacketTypes.ChestItem, инвентарь — SyncEquipment.
 /// Если сундук дальше 4 тайлов — телепорт (до шага 5 с pathfinding).
-/// </summary>
+/// Примечание.
 internal static class ChestHandler
 {
     private const float UseRangeTiles = 4f;
@@ -91,7 +91,7 @@ internal static class ChestHandler
         return false;
     }
 
-    // ===== list =====
+    // Примечание.
     private static string List(DummyPlayer dp)
     {
         var plr = dp.TSPlayer?.TPlayer;
@@ -128,7 +128,7 @@ internal static class ChestHandler
         return $"ok-list:{found.Count}";
     }
 
-    // ===== search / take =====
+    // Примечание.
     private static string Search(DummyPlayer dp, string name)
     {
         var plr = dp.TSPlayer?.TPlayer;
@@ -179,7 +179,7 @@ internal static class ChestHandler
         int freeInv = FindFreeInvSlot(plr);
         if (freeInv < 0) { Reply(dp, "Инвентарь полон."); return "inventory-full"; }
 
-        // chest -> inventory
+        // Примечание.
         c2.item[foundSlot].TurnToAir();
         TSPlayer.All.SendData(PacketTypes.ChestItem, "", foundChest, foundSlot, 0, 0, 0);
 
@@ -201,7 +201,7 @@ internal static class ChestHandler
         return "ok";
     }
 
-    // ===== store =====
+    // Примечание.
     private static string Store(DummyPlayer dp, string name)
     {
         var plr = dp.TSPlayer?.TPlayer;

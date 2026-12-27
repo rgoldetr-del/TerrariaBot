@@ -25,8 +25,8 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     public override void Initialize()
     {
         LoadConfig();
-        // NOTE: start the server with the -forceupdate flag so the world keeps ticking
-        // even when no human players are online (needed for the bot).
+        // Примечание.
+        // Примечание.
         GeneralHooks.ReloadEvent += ReloadConfig;
         ServerApi.Hooks.ServerJoin.Register(this, OnServerJoin);
         ServerApi.Hooks.GameUpdate.Register(this, OnGameUpdate);
@@ -57,7 +57,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             BotBridge.Shutdown();
             BotCmd.StopAllBodies();
 
-            // 1. duankaisuoyoujiarenlianjiebingqingkongshuzu
+            // Примечание.
             for (int i = 0; i < Fakes.Length; i++)
             {
                 if (Fakes[i] != null)
@@ -94,8 +94,8 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         try
         {
             RoleMgr.Init();
-            AutoAttack.Init();     // neibuyibaohan：muluchuangjian、morenpeizhishengcheng、mingchengbuquan、bangdingjiazai
-            AutoAttack.Reload();   // qingkonghuancun，chongxinjiazaibangding（buchongfuchuangjianwenjian）
+            AutoAttack.Init();     // Примечание.
+            AutoAttack.Reload();   // Примечание.
             RoleMgr.SetDefaultRoles();
             RoleMgr.SaveAll();
             // 6c: Config.Read() ДО DummyInfo.SetDefault() (шаблоны зависят от конфига).
@@ -115,20 +115,20 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     #region jiarufuwuqishijian（zhiduijiarenzidongzhuce，youxianshiyongwenjianzidaimima）
     private void OnServerJoin(JoinEventArgs args)
     {
-        // meikaiqizidongzhuce buchuli
+        // Примечание.
         if (!Config.AutoRegister) return;
 
         var plr = TShock.Players[args.Who];
         if (plr is null) return;
 
-        // zhiduimingziyi"jiaren"kaitoudewanjiajinxingzidongzhuce
+        // Примечание.
         if (!plr.Name.StartsWith(Config.Names.TrimEnd() + " ", StringComparison.Ordinal)) return;
 
-        // jiazaisuoyoujiarenpeizhi，chazhaotongmingjiaren
+        // Примечание.
         var all = DummyInfo.LoadAll();
         var info = all.FirstOrDefault(f => f.Name == plr.Name);
 
-        // jianchashifouyicunzaizhanghao
+        // Примечание.
         var user = TShock.UserAccounts.GetUserAccountByName(plr.Name);
         if (user is not null)
         {
@@ -137,7 +137,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             return;
         }
 
-        // mimayouxianji：wenjianzhongdemima > morenmima "123456"
+        // Примечание.
         string password = info?.Password ?? Config.DefPass;
         var group = TShock.Config.Settings.DefaultRegistrationGroupName;
         var newUser = new UserAccount(plr.Name, password, plr.UUID, group,
@@ -161,7 +161,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     #region wanjialikaifuwuqiqinglishujufangfa
     internal static void OnLeave(LeaveEventArgs args)
     {
-        // qinglidanmumingzhongshuju
+        // Примечание.
         AutoAttack.MyProj.RemoveAll(p => p != null && p.Owner == args.Who);
 
         if (Fakes != null && Fakes.Length != 0)
@@ -203,7 +203,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     {
         if (ActiveNPCs.Contains(args.npc) && args.npc.boss)
         {
-            // 1. huoqusuoyoujuesemuban
+            // Примечание.
             var allRoles = new List<(string name, FakeRole role)>();
             foreach (var name in RoleMgr.ListNames())
             {
@@ -212,7 +212,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
                     allRoles.Add((name, role));
             }
 
-            // 2. shaixuanjindutiaojianmanzudemuban，bingan Tier jiangxupaixu
+            // Примечание.
             // 6c: CheckConds с игроком (бот) — проверки прогресса/биома от имени бота.
             var botWho = Fakes.FirstOrDefault(f => f != null && f.Active && f.TSPlayer?.TPlayer != null)?.TSPlayer?.TPlayer;
             var matched = allRoles.Where(x => Utils.CheckConds(x.role.Limit, botWho)).
@@ -220,12 +220,12 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
             if (matched.Count == 0) return;
 
-            // 3. qudiyige（Tier zuidade）
+            // Примечание.
             var sel = matched.First();
             var roleName = sel.name;
             var data = sel.role;
 
-            // 4. yingyongdaosuoyouhuoyuejiaren
+            // Примечание.
             int apCout = 0;
             for (int i = 0; i < Fakes.Length; i++)
             {
@@ -262,7 +262,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         if (Tick == 1 || Tick == 301)
             TShock.Log.ConsoleInfo($"[TerrariaBot] tick={Tick} world='{Main.worldName}' autostart={Config.AutoStart}");
 
-        // Auto-start one fake player after the world is loaded.
+        // Примечание.
         if (Config.AutoStart && !_autoStartDone && Tick > 300 && !string.IsNullOrEmpty(Main.worldName))
         {
             _autoStartDone = true;
@@ -278,7 +278,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             }
         }
 
-        // mei10miaoqinglidanmujilu
+        // Примечание.
         if (Tick % 600 == 0)
         {
             ClearProj();
@@ -292,12 +292,12 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             if (Config.HybridMode)
                 continue;
 
-            // dijianwuqilengque
+            // Примечание.
             if (dp.UseTime > 0) dp.UseTime--;
 
             if (dp.DigSwingCD > 0) dp.DigSwingCD--;
 
-            // duobilengque
+            // Примечание.
             if (dp.DodgeCD > 0) dp.DodgeCD--;
 
             // вход в аккаунт: ожидание ответа и fallback на DefPass
@@ -329,14 +329,14 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             try { NeedsDriver.Tick(dp); }
             catch (Exception ex) { Plugin.LogError("[needs] tick failed", ex); }
 
-            // fangdou：kongzhigengxinpinlv
+            // Примечание.
             if (Tick - dp.LastAction < Config.UpdateTime) continue;
 
             if (!dp.HoldPosition)
             {
                 DummyWork.LegacyRepelFake(dp);   // только совместимый фейк-режим
             }
-            DummyWork.DoWork(dp);      // kaishigongzuo
+            DummyWork.DoWork(dp);      // Примечание.
 
             dp.LastAction = Tick;
         }
@@ -346,11 +346,11 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     #region xianzhijingtailiebiaodaxiao
     public static void AddBadSpot(Point p)
     {
-        // bimianchongfutianjia
+        // Примечание.
         if (BadSpots.Contains(p)) return;
         BadSpots.Add(p);
 
-        // yichuzuizaotianjiadehuaidian
+        // Примечание.
         while (BadSpots.Count > 50)
             BadSpots.RemoveAt(0);
     }
@@ -359,11 +359,11 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     {
         // 6c: чистка протухших записей (мертвые/неактивные NPC).
         ActiveNPCs.RemoveAll(n => n == null || !n.active || n.life <= 0);
-        // bimianchongfutianjia
+        // Примечание.
         if (ActiveNPCs.Contains(npc)) return;
         ActiveNPCs.Add(npc);
 
-        // chaoguo 50 geshi，yichuzuizaotianjiadenpc
+        // Примечание.
         while (ActiveNPCs.Count > 50)
             ActiveNPCs.RemoveAt(0);
     }
@@ -373,11 +373,11 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         AutoAttack.MyProj.RemoveAll(rec =>
         {
             if (rec == null) return true;
-            // huoqudanmu
+            // Примечание.
             if (rec.Idx < 0 || rec.Idx >= Main.maxProjectiles) return true;
             var proj = Main.projectile[rec.Idx];
 
-            // danmubucunzai、buhuoyue、huosuoyouzhebupipei -> qingli
+            // Примечание.
             if (proj == null || !proj.active || proj.owner != rec.Owner) return true;
             // danmubucunzai、buhuoyue, или слот переиспользован (generation) -> qingli
             if (proj == null || !proj.active || rec.Generation != Projectile.slotGenerations[rec.Idx]) return true;

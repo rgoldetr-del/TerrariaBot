@@ -1,4 +1,4 @@
-﻿extern alias TrAlias;
+extern alias TrAlias;
 using System.Text;
 using Microsoft.Xna.Framework;
 using Newtonsoft.Json;
@@ -11,74 +11,74 @@ using static FakePlayer.Plugin;
 namespace FakePlayer;
 
 #region danmushengchengpeizhilei
-/// <summary>danmushengchengpeizhi（JSONyingshe）</summary>
+/// Примечание.danmushengchengpeizhi（JSONyingshe）</summary>
 public class ProjSpawnCfg
 {
-    [JsonProperty("danmuming", Order = 1)] public string Name { get; set; } = "";     // danmuxianshiming（zidongtianxie）
-    [JsonProperty("danmuID", Order = 2)] public int Type = -1;                      // -1 jichengwuqidanmuleixingID
+    [JsonProperty("danmuming", Order = 1)] public string Name { get; set; } = "";     // Примечание.
+    [JsonProperty("danmuID", Order = 2)] public int Type = -1;                      // Примечание.
     [JsonProperty("yiNPCweizhongxin", Order = 3)] public bool NpcCenter = false;
-    [JsonProperty("shanghai", Order = 3)] public int Dmg = -1;                         // -1 jichengwuqishanghai
-    [JsonProperty("jitui", Order = 4)] public float Kb = -1f;                       // -1 jichengwuqijitui
-    [JsonProperty("chixushijianzhen", Order = 5)] public int Life = 180;                 // cunhuozhenshu
-    [JsonProperty("fashesudu", Order = 6)] public float Spd = 0f;                  // fashesudu（ge/zhen）
-    [JsonProperty("suduxiangliangXY/ge", Order = 7)] public string VelXY = "0,0";        // suduxiangliang（ge）
-    [JsonProperty("fashepianyiXY/ge", Order = 8)] public string OffXY = "0,0";        // fasheweizhipianyi（ge）
-    [JsonProperty("fashejiaodu", Order = 9)] public string Ang = "0";                 // fashejiaodu（du）
-    [JsonProperty("moshi", Order = 10)] public string Mode = "danfa";                // fashemoshi：danfa/pingxing/sanshe/yuanxing/xialuo
-    [JsonProperty("moshicanshu", Order = 11)] public string ModeArgs = "";            // moshicanshu：shuliang[,canshu1[,canshu2]]
-    [JsonProperty("gengxinliebiao", Order = 12)] public List<string> UpList = new();     // gengxinpeizhiwenjianmingliebiao
-    [JsonProperty("shuoming", Order = 13)] public string Desc { get; set; } = "";      // zidongshengchengdeshuoming
+    [JsonProperty("shanghai", Order = 3)] public int Dmg = -1;                         // Примечание.
+    [JsonProperty("jitui", Order = 4)] public float Kb = -1f;                       // Примечание.
+    [JsonProperty("chixushijianzhen", Order = 5)] public int Life = 180;                 // Примечание.
+    [JsonProperty("fashesudu", Order = 6)] public float Spd = 0f;                  // Примечание.
+    [JsonProperty("suduxiangliangXY/ge", Order = 7)] public string VelXY = "0,0";        // Примечание.
+    [JsonProperty("fashepianyiXY/ge", Order = 8)] public string OffXY = "0,0";        // Примечание.
+    [JsonProperty("fashejiaodu", Order = 9)] public string Ang = "0";                 // Примечание.
+    [JsonProperty("moshi", Order = 10)] public string Mode = "danfa";                // Примечание.
+    [JsonProperty("moshicanshu", Order = 11)] public string ModeArgs = "";            // Примечание.
+    [JsonProperty("gengxinliebiao", Order = 12)] public List<string> UpList = new();     // Примечание.
+    [JsonProperty("shuoming", Order = 13)] public string Desc { get; set; } = "";      // Примечание.
 }
 #endregion
 
 #region danmugengxinpeizhilei
-/// <summary>danmugengxinjieduanpeizhi（JSONyingshe）</summary>
+/// Примечание.danmugengxinjieduanpeizhi（JSONyingshe）</summary>
 public class ProjUpdCfg
 {
     [JsonProperty("danmuming", Order = 1)] public string Name { get; set; } = "";
-    [JsonProperty("xindanmuID", Order = 2)] public int NewId = 0;                    // bianweixindedanmuID（0bubian）
-    [JsonProperty("shanghai", Order = 3)] public int Dmg = 40;                         // xinshanghai
-    [JsonProperty("jitui", Order = 4)] public float Kb = 5f;                        // xinjitui
-    [JsonProperty("gengxinjiangehaomiao", Order = 5)] public double Intvl = 500;           // duojiuzhixingyicigengxin（haomiao）
-    [JsonProperty("jiashizhen", Order = 6)] public int PlusLife = 0;                   // ewaizengjiachixushijian（zhen）
-    [JsonProperty("xinsudu", Order = 7)] public float Spd = 0f;                     // xinfashesudu
-    [JsonProperty("xinsuduxiangliang", Order = 8)] public string VelXY = "0,0";           // xinsuduxiangliang（ge）
-    [JsonProperty("weizhipianyi", Order = 9)] public string OffXY = "0,0";             // weizhipianyi（ge）
-    [JsonProperty("xuanzhuanjiaodu", Order = 10)] public float Rot = 0f;                  // xuanzhuanjiaodu（du）
-    [JsonProperty("banjingpianyi", Order = 11)] public float Rad = 0f;                  // banjingpianyi（ge）
-    [JsonProperty("jiuzhuizongqiangdu", Order = 12)] public float Homing = 0f;             // jianrongjiubanzhuizongqiangdu（yiguoshi）
-    [JsonProperty("AIfuzhi", Order = 13)] public Dictionary<int, float> AI = new(); // xiugaidanmudeAIshuzu
-    [JsonProperty("qiyongzhuizong", Order = 14)] public bool TrkEn = false;              // shifouqiyongzhuizong
-    [JsonProperty("zhuizongqiangdu", Order = 15)] public float TrkStr = 0.05f;            // meizhenzhuanxiangbili
-    [JsonProperty("zhuizongfanweige", Order = 16)] public float TrkRng = 80f;            // zhuizongfanwei（ge）
-    [JsonProperty("zuidazhuanxiangdu", Order = 17)] public float MaxAng = 15f;            // meizhenzuidazhuanxiangjiaodu（du）
+    [JsonProperty("xindanmuID", Order = 2)] public int NewId = 0;                    // Примечание.
+    [JsonProperty("shanghai", Order = 3)] public int Dmg = 40;                         // Примечание.
+    [JsonProperty("jitui", Order = 4)] public float Kb = 5f;                        // Примечание.
+    [JsonProperty("gengxinjiangehaomiao", Order = 5)] public double Intvl = 500;           // Примечание.
+    [JsonProperty("jiashizhen", Order = 6)] public int PlusLife = 0;                   // Примечание.（zhen）
+    [JsonProperty("xinsudu", Order = 7)] public float Spd = 0f;                     // Примечание.
+    [JsonProperty("xinsuduxiangliang", Order = 8)] public string VelXY = "0,0";           // Примечание.
+    [JsonProperty("weizhipianyi", Order = 9)] public string OffXY = "0,0";             // Примечание.（ge）
+    [JsonProperty("xuanzhuanjiaodu", Order = 10)] public float Rot = 0f;                  // Примечание.
+    [JsonProperty("banjingpianyi", Order = 11)] public float Rad = 0f;                  // Примечание.
+    [JsonProperty("jiuzhuizongqiangdu", Order = 12)] public float Homing = 0f;             // Примечание.
+    [JsonProperty("AIfuzhi", Order = 13)] public Dictionary<int, float> AI = new(); // Примечание.
+    [JsonProperty("qiyongzhuizong", Order = 14)] public bool TrkEn = false;              // Примечание.
+    [JsonProperty("zhuizongqiangdu", Order = 15)] public float TrkStr = 0.05f;            // Примечание.
+    [JsonProperty("zhuizongfanweige", Order = 16)] public float TrkRng = 80f;            // Примечание.
+    [JsonProperty("zuidazhuanxiangdu", Order = 17)] public float MaxAng = 15f;            // Примечание.
     [JsonProperty("shuoming", Order = 18)] public string Desc { get; set; } = "";
 }
 #endregion
 
 #region wuqibangdingpeizhi
-/// <summary>wuqiyudanmudebangdingguanxi（JSONyingshe）</summary>
+/// Примечание.wuqiyudanmudebangdingguanxi（JSONyingshe）</summary>
 public class ProjWeaponBind
 {
-    [JsonProperty("wupinming", Order = 1)] public string Name { get; set; } = "";      // wuqixianshiming（zidongbuquan）
-    [JsonProperty("wupinID", Order = 2)] public string Ids { get; set; } = "";       // wupinID（zhichidouhaofengeduoge）
-    [JsonProperty("danmuliebiao", Order = 3)] public List<string> Names { get; set; } = new(); // danmupeizhiwenjianming（xunhuanfashe）
+    [JsonProperty("wupinming", Order = 1)] public string Name { get; set; } = "";      // Примечание.
+    [JsonProperty("wupinID", Order = 2)] public string Ids { get; set; } = "";       // Примечание.
+    [JsonProperty("danmuliebiao", Order = 3)] public List<string> Names { get; set; } = new(); // Примечание.
 }
 #endregion
 
 #region danmuzhuangtaijilu
-/// <summary>jilujiarenfashededanmuzhuangtai，yongyugengxinhepengzhuang</summary>
+/// Примечание.
 internal class ProjUpSt
 {
-    public DummyPlayer? fake;      // suoshujiaren
-    public int Owner;              // jiarencaowei
-    public int Idx;                // danmusuoyin
+    public DummyPlayer? fake;      // Примечание.
+    public int Owner;              // Примечание.
+    public int Idx;                // Примечание.
     public int Generation;         // поколение слота (защита от переиспользования)
-    public int CurUp;              // dangqiangengxinjieduansuoyin
-    public int Dmg;                // cunchudeshanghaizhi（pengzhuangyong）
-    public float Kb;               // cunchudejituizhi
-    public List<ProjUpdCfg>? UpList; // gengxinpeizhiliebiao
-    public DateTime NextUp;        // xiacigengxinshijian
+    public int CurUp;              // Примечание.
+    public int Dmg;                // Примечание.
+    public float Kb;               // Примечание.
+    public List<ProjUpdCfg>? UpList; // Примечание.
+    public DateTime NextUp;        // Примечание.
 }
 #endregion
 
@@ -86,33 +86,33 @@ internal class ProjUpSt
 public static class AutoAttack
 {
     #region jingtaishuju
-    public static readonly string CfgDir = Path.Combine(TShock.SavePath, PluginName, "danmuku"); // peizhigenmulu
+    public static readonly string CfgDir = Path.Combine(TShock.SavePath, PluginName, "danmuku"); // Примечание.
     private static string HelpFile => Path.Combine(AutoAttack.CfgDir, "shiyongshuoming.txt");
-    private static string BindFile => Path.Combine(TShock.SavePath, PluginName, "wuqibangding.json"); // zhupeizhitongjimulu
-    private static string UpdDir => Path.Combine(CfgDir, "gengxindanmu");                           // gengxinpeizhizimulu
-    internal static List<ProjUpSt> MyProj = new();                                              // suoyouhuoyuededanmujilu
-    public static Dictionary<int, List<string>> BindMap = new();                                // wuqiID -> danmupeizhimingliebiao
-    public static Dictionary<string, ProjSpawnCfg> SpawnCache = new();                          // shengchengpeizhihuancun
-    public static Dictionary<string, List<ProjUpdCfg>> UpdCache = new();                        // gengxinpeizhihuancun
+    private static string BindFile => Path.Combine(TShock.SavePath, PluginName, "wuqibangding.json"); // Примечание.
+    private static string UpdDir => Path.Combine(CfgDir, "gengxindanmu");                           // Примечание.
+    internal static List<ProjUpSt> MyProj = new();                                              // Примечание.
+    public static Dictionary<int, List<string>> BindMap = new();                                // Примечание.
+    public static Dictionary<string, ProjSpawnCfg> SpawnCache = new();                          // Примечание.
+    public static Dictionary<string, List<ProjUpdCfg>> UpdCache = new();                        // Примечание.
     #endregion
 
     #region TryAtk - jiarengongjiNPC
     /// <summary>
-    /// jiarengongjizhidingdeNPC（shiyongzhushouwuqi，zhichiyuancheng、jinzhan、mofadeng）。
-    /// gongjichenggonghouhuizidongqingkonggongzuozhuangtai。
-    /// </summary>
-    /// <param name="dp">jiarenshili</param>
-    /// <param name="npc">gongjimubiao</param>
-    /// <returns>shifouchenggongfadonggongji</returns>
+/// </summary>
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
     internal static bool TryAtk(DummyPlayer dp, NPC npc)
     {
         var plr = dp.TSPlayer.TPlayer;
         if (plr == null) return false;
 
-        // wuqilengquejiancha：ruguolengqueweijieshu，bunenggongji
+        // Примечание.
         if (dp.UseTime > 0) return false;
 
-        // shixianjiance（CanHit）
+        // Примечание.
         if (!Collision.CanHit(plr.position, plr.width, plr.height, npc.position, npc.width, npc.height))
             return false;
 
@@ -130,7 +130,7 @@ public static class AutoAttack
         int ammoID = 0;
         plr.PickAmmo(wpn, ref type, ref speed, ref canShoot, ref da, ref kb, out ammoID);
 
-        // huoquwuqibaoji(paichubianzi)
+        // Примечание.
         bool isCrit = false;
         if (!ItemID.Sets.SummonerWeaponThatScalesWithAttackSpeed[wpn.type])
         {
@@ -139,27 +139,27 @@ public static class AutoAttack
             if (isCrit) da = (int)(da * 1.5);
         }
 
-        // huoquwuqijitui
+        // Примечание.
         kb = plr.GetWeaponKnockback(wpn, kb);
 
-        // jisuandanmufangxiang（congwanjiazhixiang NPC zhongxin）
+        // Примечание.
         Vector2 direction = npc.Center - plr.Center;
         if (direction != Vector2.Zero) direction.Normalize();
         else direction = new Vector2(plr.direction, 0f);
         Vector2 vel = direction * speed;
 
-        // tianjiaweixiaosanshe
+        // Примечание.
         float spread = wpn.useAmmo == AmmoID.Arrow ? 0.05f : 0.02f;
         vel = vel.RotatedByRandom(spread);
 
-        // danmuwuqideshanghaidaodanmuAIshijianchuli
+        // Примечание.
         Strike(dp, npc, plr, wpn, type, da, kb, isCrit, vel);
 
-        //  jinzhanhezhaohuanbianyong useAnimation yuanchengyong useTime
+        // Примечание.
         int delay = ItemID.Sets.SummonerWeaponThatScalesWithAttackSpeed[wpn.type] ||
                     wpn.melee ? wpn.useAnimation : wpn.useTime;
 
-        dp.UseTime = delay;  // gengxingongjilengque
+        dp.UseTime = delay;  // Примечание.
 
         return true;
     }
@@ -168,7 +168,7 @@ public static class AutoAttack
     #region Strike - shengchengshanghaifangfa
     private static void Strike(DummyPlayer dp, NPC npc, Player plr, Item wpn, int type, int dmg, float kb, bool crit, Vector2 vel)
     {
-        // yifashezidingyidanmu，buzaizhixingyuanbangongjiluoji
+        // Примечание.
         if (TryShoot(dp, npc, plr, wpn, vel, dmg, kb)) return;
 
         var slot = Projectile.NewProjectile(plr.GetProjectileSource_Item(wpn),
@@ -180,7 +180,7 @@ public static class AutoAttack
 
             if (wpn.magic || wpn.ranged)
             {
-                // wugengxinpeizhi，jinjilupengzhuangyong
+                // Примечание.
                 MyProj.Add(new ProjUpSt
                 {
                     fake = dp,
@@ -195,7 +195,7 @@ public static class AutoAttack
                 });
             }
             else
-                // jinzhanwuqizhijiezaochengshanghai
+                // Примечание.
                 dp.StrikeNPC(npc, dmg, kb, crit);
         }
     }
@@ -203,62 +203,62 @@ public static class AutoAttack
 
     #region GetAtkRange - wuqigongjifanwei（xiangsu）
     /// <summary>
-    /// jisuandangqianwuqiduitedingmubiaodetuijiangongjijuli（xiangsu）
-    /// </summary>
+/// </summary>
+    /// Примечание.
     public static float GetAtkRange(Item wpn, NPC target)
     {
-        // ruguowuqibangdinglezidingyidanmu，zeshiweiyuanchenggongji，shiyongyuanchengfanwei（rangjiarenzaiyuanchujikegongji）
+        // Примечание.
         if (AutoAttack.BindMap.ContainsKey(wpn.type))
             return Config.RangeRng * 16 * Config.AtkDistMul;
 
-        // jinzhanwuqi：moniyuanbanpengzhuangxiangzuidafanwei
+        // Примечание.
         if (wpn.melee || (wpn.summon && !wpn.noMelee))
         {
-            float scale = 1.0f;                     // jiarenwugongjusudujiacheng
+            float scale = 1.0f;                     // Примечание.
             int baseW = (int)(32 * scale);
             int baseH = (int)(32 * scale);
-            // morenchaoxiangyouce（shijigongjishihuigenjufangxiangtiaozheng，zhelizhiquchangdu）
+            // Примечание.
             int dir = 1;
             Rectangle rect = new Rectangle(0, 0, baseW, baseH);
             if (dir == -1)
                 rect.X -= rect.Width;
 
-            // genju useStyle monigongjizhonghouqikuozhan（zuidafanwei）
-            if (wpn.useStyle == 1)      // huikan
+            // Примечание.
+            if (wpn.useStyle == 1)      // Примечание.
             {
                 if (dir == -1)
                     rect.X -= (int)(rect.Width * 0.2);
                 rect.Width = (int)(rect.Width * 2);
                 rect.Height = (int)(rect.Height * 1.4);
             }
-            else if (wpn.useStyle == 3) // changmaotuci
+            else if (wpn.useStyle == 3) // Примечание.
             {
                 if (dir == -1)
                     rect.X -= (int)(rect.Width * 0.4);
                 rect.Width = (int)(rect.Width * 1.4);
                 rect.Height = (int)(rect.Height * 0.6);
             }
-            // qita useStyle baochijichufanwei
+            // Примечание.
             float baseRange = (dir == 1) ? rect.Right : (rect.Left + rect.Width);
             float npcHalf = target.width / 2f;
             float range = baseRange + npcHalf;
 
-            // shangxian 20 ge（320xiangsu）
+            // Примечание.
             return Math.Min(range, 20 * 16);
         }
 
-        // morenshiyongyuanchengpeizhidoudi
+        // Примечание.
         return Config.RangeRng * 16 * Config.AtkDistMul;
     }
     #endregion
 
     #region FindTar - chazhaozuijindediduiNPC
     /// <summary>
-    /// zaiwanjiazhouweizhidingfanweineixunzhaozuijinde、huoyuedediduiNPC。
-    /// </summary>
-    /// <param name="plr">wanjiaduixiang</param>
-    /// <param name="range">gongjifanwei（xiangsu）</param>
-    /// <returns>zuijindeNPC，ruguomeiyouzefanhui null</returns>
+/// </summary>
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
+    /// Примечание.
     internal static NPC? FindTar(Player plr, float range)
     {
         NPC? best = null;
@@ -272,7 +272,7 @@ public static class AutoAttack
             if (!PxUtil.InWorldBounds(n.Center, 200f)) continue;
 
             float d = n.Distance(plr.Center);
-            // dangpeizhiwenjianyaoqiushixianshi，caijianchapengzhuang；fouzezhijiesuankejian
+            // Примечание.
             bool canSee = !Config.CanSeeNpc || Collision.CanHitLine(plr.Center, 1, 1, n.Center, 1, 1);
             if (d < bestDist && canSee)
             {
@@ -285,15 +285,15 @@ public static class AutoAttack
     #endregion
 
     #region Fire - fashezidingyidanmu
-    /// <summary>shijifashedanmudehexinluoji（shanghaiqiangzhishewei0）</summary>
+    /// Примечание.
     private static void Fire(DummyPlayer dp, Player plr, ProjSpawnCfg s, Vector2 baseVel, int shoot, int wpnDmg, float wpnKb, NPC? npc = null)
     {
-        // juedingzuizhongdanmuleixing、shanghaihejitui：peizhizhi >=0 shiyongpeizhi，fouzejichengwuqi
+        // Примечание.
         int type = s.Type > 0 ? s.Type : shoot;
         int dmg = s.Dmg >= 0 ? s.Dmg : wpnDmg;
         float kb = s.Kb >= 0 ? s.Kb : wpnKb;
 
-        // fashepianyi（suijifanwei）
+        // Примечание.
         Vector2 off = PxUtil.GetRngVec(s.OffXY, Main.rand);
         Vector2 cen;
         if (s.NpcCenter && npc != null && npc.active)
@@ -301,13 +301,13 @@ public static class AutoAttack
         else
             cen = plr.Center + PxUtil.ToPx(off);
 
-        // fashejiaodu（suijifanwei）
+        // Примечание.
         float angDeg = PxUtil.GetRngFloat(s.Ang, Main.rand);
         Vector2 dir = baseVel.SafeNormalize(Vector2.Zero);
         if (dir == Vector2.Zero) dir = Vector2.UnitX;
         dir = dir.RotatedBy(angDeg * Math.PI / 180);
 
-        // sudujisuan
+        // Примечание.
         Vector2 vel = PxUtil.GetRngVec(s.VelXY, Main.rand);
         float spd = s.Spd > 0 ? s.Spd : baseVel.Length();
         if (vel != Vector2.Zero)
@@ -315,27 +315,27 @@ public static class AutoAttack
         else
             vel = dir * spd;
 
-        // jieximoshicanshu（shuliang,canshu1,canshu2）
+        // Примечание.
         var (stack, p1, p2) = PxUtil.GetMode(s.ModeArgs);
-        List<Vector2> vels = new();    // cunchumeigedanmudesudu
-        List<Vector2> poses = new();   // cunchumeigedanmudeshengchengweizhi（yongyuxialuomoshi）
+        List<Vector2> vels = new();    // Примечание.
+        List<Vector2> poses = new();   // Примечание.
 
-        // genjufashemoshishengchengsuduliebiaoheweizhiliebiao
+        // Примечание.
         switch (s.Mode)
         {
-            case "pingxing": // pingxingpailie，jianju step hudu
+            case "pingxing": // Примечание.
                 float step = p1;
                 int start = -(stack - 1) / 2;
                 for (int i = 0; i < stack; i++)
                     vels.Add(dir.RotatedBy((start + i) * step) * spd);
                 break;
-            case "sanshe": // shanxingsanshe，zongjiaodu (stack-1)*p1 hudu
+            case "sanshe": // Примечание.
                 float total = p1 * (stack - 1);
                 float angStart = -total / 2;
                 for (int i = 0; i < stack; i++)
                     vels.Add(dir.RotatedBy(angStart + i * p1) * spd);
                 break;
-            case "yuanxing": // junyunfenbuzaiyuanzhoushang
+            case "yuanxing": // Примечание.
                 for (int i = 0; i < stack; i++)
                 {
                     float ang = MathHelper.TwoPi / stack * i;
@@ -351,13 +351,13 @@ public static class AutoAttack
                     Vector2 tar;
                     if (npc != null && npc.active)
                     {
-                        // zhixiangmubiao NPC
+                        // Примечание.
                         tar = npc.Center + new Vector2(offX, 0) - pos;
                         if (tar != Vector2.Zero) tar.Normalize();
                     }
                     else
                     {
-                        // zhixiangwanjiazhongxinshuipingpianyichu
+                        // Примечание.
                         tar = plr.Center + new Vector2(offX, 0) - pos;
                         if (tar != Vector2.Zero) tar.Normalize();
                     }
@@ -366,7 +366,7 @@ public static class AutoAttack
                 }
                 break;
             case "xianxing":
-                float stepX = p1, stepY = p2; // pianyizengliang（ge）
+                float stepX = p1, stepY = p2; // Примечание.
                 for (int i = 0; i < stack; i++)
                 {
                     Vector2 pos = cen + new Vector2(stepX * i, stepY * i) * 16f;
@@ -374,31 +374,31 @@ public static class AutoAttack
                     vels.Add(dir * spd);
                 }
                 break;
-            default: // danfa
+            default: // Примечание.
                 vels.Add(dir * spd);
                 break;
         }
 
-        // ruguoweizhidingshengchengweizhi（feixialuomoshi），zesuoyoudanmudoucongzhongxindianfashe
+        // Примечание.
         if (poses.Count == 0)
             for (int i = 0; i < vels.Count; i++) poses.Add(cen);
 
-        // zhugeshengchengdanmu
+        // Примечание.
         for (int i = 0; i < vels.Count; i++)
         {
-            // shengchengdanmushishanghaiqiangzhiwei0，bimianyuanbanzaochengshanghai
+            // Примечание.
             var slot = Projectile.NewProjectile(plr.GetProjectileSource_Item(plr.inventory[Math.Clamp(dp.WeaponSlot, 0, plr.inventory.Length - 1)]),
                 poses[i], vels[i], type, 0, kb, Main.myPlayer);
             if (slot < 0 || slot >= Main.maxProjectiles) continue;
 
             var proj = Main.projectile[slot];
-            proj.timeLeft = s.Life;     // shezhichixushijian
-            proj.friendly = true;       // sheweiyoufang，danshanghaiwei0gushijiwuhai
+            proj.timeLeft = s.Life;     // Примечание.
+            proj.friendly = true;       // Примечание.
 
-            // fasongdanmutongbubaogeisuoyoukehuduan（baozhengshanghaitongbuwei0）
+            // Примечание.
             dp.SyncProj((short)slot, proj.position, proj.velocity, type, 0, kb);
 
-            // jiazaigengxinpeizhi（ruguopeizhile UpList）
+            // Примечание.
             List<ProjUpdCfg>? upList = null;
             if (s.UpList != null)
             {
@@ -413,7 +413,7 @@ public static class AutoAttack
                 }
             }
 
-            // jiludanmuzhuangtai，gonghouxupengzhuanghegengxinshiyong
+            // Примечание.
             MyProj.Add(new ProjUpSt
             {
                 fake = dp,
@@ -429,46 +429,46 @@ public static class AutoAttack
         }
     }
 
-    /// <summary>jiarengongjishidiaoyong，changshifashezidingyidanmu</summary>
+    /// Примечание.
     internal static bool TryShoot(DummyPlayer dp, NPC npc, Player plr, Item wpn, Vector2 aim, int wpnDmg, float wpnKb)
     {
-        // chushihuawuqixunhuansuoyinzidian（ruoweinull）
+        // Примечание.
         if (dp.ProjCycleIdx == null) dp.ProjCycleIdx = new Dictionary<int, int>();
-        // chazhaowuqibangdingdedanmumingliebiao
+        // Примечание.
         if (!BindMap.TryGetValue(wpn.type, out var names) || names.Count == 0) return false;
 
-        // huoqudangqianxunhuansuoyin，qumohuodebencishiyongdedanmuming，ranhousuoyin+1
+        // Примечание.
         int idx = dp.ProjCycleIdx.GetValueOrDefault(wpn.type);
         string projName = names[idx % names.Count];
         dp.ProjCycleIdx[wpn.type] = idx + 1;
 
-        // jiazaidanmushengchengpeizhi
+        // Примечание.
         var spawn = LoadSpawn(projName);
         if (spawn == null) return false;
 
-        // fashezidingyidanmu
+        // Примечание.
         Fire(dp, plr, spawn, aim, wpn.shoot, wpnDmg, wpnKb, npc);
         return true;
     }
     #endregion
 
     #region UpdateProj - danmugengxinshijian（pengzhuang+jieduangengxin）
-    /// <summary>meizhenyoufuwuqigouzidiaoyong，chulizidingyidanmudepengzhuanghejieduangengxin</summary>
+    /// Примечание.
     public static void UpdateProj(ProjectileAiUpdateEventArgs args)
     {
         var proj = args.Projectile;
         if (proj == null || !proj.active) return;
 
-        // xianyichusuoyouyijingshixiaodejilu（qingliangji，meizhenzhijianchadangqiandanmu）
+        // Примечание.
         MyProj.RemoveAll(rec => rec.Idx == proj.whoAmI && (rec.fake == null || !rec.fake.Active));
 
-        // chazhaoduiyingdedanmuzhuangtaijilu
+        // Примечание.
         var rec = MyProj.FirstOrDefault(p => p != null
             && p.Idx == proj.whoAmI
             && p.Generation == Projectile.slotGenerations[proj.whoAmI]);
         if (rec == null) return;
 
-        // danmuyishixiao，zhijieqinglijilu
+        // Примечание.
         if (!proj.active)
         {
             MyProj.Remove(rec);
@@ -478,37 +478,37 @@ public static class AutoAttack
         var dp = rec.fake;
         if (dp == null || !dp.Active)
         {
-            MyProj.Remove(rec);   // jiarenyiduankai，qinglijilu
+            MyProj.Remove(rec);   // Примечание.
             return;
         }
 
-        // ========== pengzhuangshanghaijiance ==========
+        // Примечание.
         var box = proj.Hitbox;
-        box.Inflate(32, 32);       // kuodapengzhuangxiang，tigaomingzhongpandingshushidu
+        box.Inflate(32, 32);       // Примечание.
         for (int i = 0; i < ActiveNPCs.Count; i++)
         {
             var n = ActiveNPCs[i];
             if (n == null || !n.active || n.life <= 0)
             {
-                ActiveNPCs.RemoveAt(i);      // jishiqingli
+                ActiveNPCs.RemoveAt(i);      // Примечание.
                 continue;
             }
 
             if (!n.Hitbox.Intersects(box)) continue;
-            int dmg = rec.Dmg > 0 ? rec.Dmg : 30;   // morenshanghai30
-            dp.StrikeNPC(n, dmg, rec.Kb);           // jiarenzaochengshanghai
-            dp.KillProj((short)proj.whoAmI);        // yichudanmu
-            MyProj.Remove(rec);                     // qingchujilu
+            int dmg = rec.Dmg > 0 ? rec.Dmg : 30;   // Примечание.
+            dp.StrikeNPC(n, dmg, rec.Kb);           // Примечание.
+            dp.KillProj((short)proj.whoAmI);        // Примечание.
+            MyProj.Remove(rec);                     // Примечание.
             return;
         }
 
-        // ========== jieduangengxin（ruguoyouxiayigegengxinjieduanqieshijiandao） ==========
+        // Примечание.
         if (rec.UpList != null && rec.CurUp < rec.UpList.Count && DateTime.UtcNow >= rec.NextUp)
         {
             var up = rec.UpList[rec.CurUp];
-            bool changed = false;     // biaojidanmushifouyoubianhua，yijuedingshifoufasongtongbubao
+            bool changed = false;     // Примечание.
 
-            // genghuandanmuleixing
+            // Примечание.
             if (up.NewId != 0 && up.NewId != proj.type)
             {
                 proj.type = up.NewId;
@@ -520,24 +520,24 @@ public static class AutoAttack
                 proj.timeLeft += up.PlusLife;
                 changed = true;
             }
-            // genggaisudu（biaoliang）
+            // Примечание.
             if (up.Spd > 0f && proj.velocity != Vector2.Zero)
             {
                 proj.velocity = proj.velocity.SafeNormalize(Vector2.Zero) * up.Spd;
                 changed = true;
             }
-            // genggaisudu（xiangliang）
+            // Примечание.
             if (!string.IsNullOrEmpty(up.VelXY) && up.VelXY != "0,0")
             {
                 var v = PxUtil.ToVec(up.VelXY);
                 if (v != Vector2.Zero) { proj.velocity = v; changed = true; }
             }
 
-            // zhuizongmoshi：xunzhaozuijindediduiNPCbingzhuanxiang
+            // Примечание.
             if (up.TrkEn)
             {
                 NPC? target = null;
-                float bestSq = up.TrkRng * up.TrkRng * 256f; // fanweizhuanxiangsupingfang
+                float bestSq = up.TrkRng * up.TrkRng * 256f; // Примечание.
                 for (int i = 0; i < ActiveNPCs.Count; i++)
                 {
                     var n = ActiveNPCs[i];
@@ -555,10 +555,10 @@ public static class AutoAttack
                     if (toTar != Vector2.Zero) toTar.Normalize();
                     float curAng = (float)Math.Atan2(proj.velocity.Y, proj.velocity.X);
                     float tarAng = (float)Math.Atan2(toTar.Y, toTar.X);
-                    float delta = PxUtil.NormAng(tarAng - curAng);        // jiaoduchaguiyihua
-                    float maxDelta = MathHelper.ToRadians(up.MaxAng);     // zuidazhuanxiangjiao（hudu）
+                    float delta = PxUtil.NormAng(tarAng - curAng);        // Примечание.
+                    float maxDelta = MathHelper.ToRadians(up.MaxAng);     // Примечание.
                     delta = MathHelper.Clamp(delta, -maxDelta, maxDelta);
-                    float newAng = curAng + delta * up.TrkStr;            // yingyongzhuizongqiangdu
+                    float newAng = curAng + delta * up.TrkStr;            // Примечание.
                     Vector2 newVel = new Vector2((float)Math.Cos(newAng), (float)Math.Sin(newAng)) * proj.velocity.Length();
                     if (newVel != proj.velocity)
                     {
@@ -568,7 +568,7 @@ public static class AutoAttack
                 }
             }
 
-            // xuanzhuansuduxiangliang
+            // Примечание.
             if (up.Rot != 0f)
             {
                 proj.velocity = proj.velocity.RotatedBy(up.Rot * Math.PI / 180);
@@ -580,26 +580,26 @@ public static class AutoAttack
                 proj.position += PxUtil.ToVec(up.OffXY);
                 changed = true;
             }
-            // banjinghuanrao（raoyuanzhouyundong）
+            // Примечание.
             if (up.Rad > 0f)
             {
                 float ang = (float)(DateTime.UtcNow.Ticks % 360) * MathHelper.Pi / 180;
                 proj.position += new Vector2((float)Math.Cos(ang), (float)Math.Sin(ang)) * up.Rad * 16f;
                 changed = true;
             }
-            // AIshuzufuzhi
+            // Примечание.
             foreach (var kv in up.AI)
                 if (kv.Key < proj.ai.Length) { proj.ai[kv.Key] = kv.Value; changed = true; }
 
-            // gengxincunchudeshanghaihejitui（yongyuhouxupengzhuang）
+            // Примечание.
             if (up.Dmg != 0) { rec.Dmg = up.Dmg; changed = true; }
             if (up.Kb != 0f) { rec.Kb = up.Kb; changed = true; }
 
-            // ruodanmuyourenhebianhua，zexiangkehuduanfasongtongbubao
+            // Примечание.
             if (changed)
                 dp.SyncProj((short)rec.Idx, proj.position, proj.velocity, proj.type, 0, rec.Kb);
 
-            // yidongdaoxiayigegengxinjieduan，bingshedingxiacigengxinshijian
+            // Примечание.
             rec.CurUp++;
             rec.NextUp = DateTime.UtcNow.AddMilliseconds(up.Intvl);
         }
@@ -607,36 +607,36 @@ public static class AutoAttack
     #endregion
 
     #region wuqibangdingguanli
-    /// <summary>congwenjianduquwuqibangdingliebiao</summary>
+    /// Примечание.
     private static List<ProjWeaponBind> LoadBinds()
     {
-        if (!File.Exists(BindFile)) return new();                     // wenjianbucunzaizefanhuikongliebiao
-        var json = File.ReadAllText(BindFile);                        // duquwenjianneirong
-        return JsonConvert.DeserializeObject<List<ProjWeaponBind>>(json) ?? new(); // fanxuliehua，shibaizekongliebiao
+        if (!File.Exists(BindFile)) return new();                     // Примечание.zefanhuikongliebiao
+        var json = File.ReadAllText(BindFile);                        // Примечание.
+        return JsonConvert.DeserializeObject<List<ProjWeaponBind>>(json) ?? new(); // Примечание.
     }
 
-    /// <summary>baocunwuqibangdingliebiaodaowenjian</summary>
+    /// Примечание.
     private static void SaveBinds(List<ProjWeaponBind> binds)
     {
-        var json = JsonConvert.SerializeObject(binds, Formatting.Indented); // xuliehuaweidaisuojindeJSON
-        File.WriteAllText(BindFile, json);                                 // xieruwenjian
+        var json = JsonConvert.SerializeObject(binds, Formatting.Indented); // Примечание.
+        File.WriteAllText(BindFile, json);                                 // Примечание.
     }
 
-    /// <summary>shuaxinneicunzhongdewuqibangdingyingshe（BindMap）</summary>
+    /// Примечание.
     public static void RefreshMap()
     {
-        BindMap.Clear();                                          // qingkongyuanyouyingshe
-        var binds = LoadBinds();                                  // chongxinjiazaiwenjianzhongdebangdingliebiao
+        BindMap.Clear();                                          // Примечание.
+        var binds = LoadBinds();                                  // Примечание.
         foreach (var b in binds)
         {
-            if (string.IsNullOrWhiteSpace(b.Ids)) continue;       // meiyouwupinIDzetiaoguo
-            var ids = b.Ids.Split(',', StringSplitOptions.RemoveEmptyEntries); // fengeduogeID
+            if (string.IsNullOrWhiteSpace(b.Ids)) continue;       // Примечание.
+            var ids = b.Ids.Split(',', StringSplitOptions.RemoveEmptyEntries); // Примечание.
             foreach (var idStr in ids)
             {
-                if (!int.TryParse(idStr.Trim(), out int id)) continue; // jiexishibaizetiaoguo
-                if (!BindMap.ContainsKey(id)) BindMap[id] = new List<string>(); // ruogaiIDshangwutiaomuzechuangjian
+                if (!int.TryParse(idStr.Trim(), out int id)) continue; // Примечание.
+                if (!BindMap.ContainsKey(id)) BindMap[id] = new List<string>(); // Примечание.
 
-                // jiangdanmumingtianjiadaoyingshezhong（quzhong）
+                // Примечание.
                 foreach (var name in b.Names)
                     if (!BindMap[id].Contains(name))
                         BindMap[id].Add(name);
@@ -644,48 +644,48 @@ public static class AutoAttack
         }
     }
 
-    /// <summary>chuangjianmorenwuqibangdingwenjian（ruobucunzai）</summary>
+    /// Примечание.
     public static void SetDefBind()
     {
-        if (File.Exists(BindFile)) return;                        // wenjianyicunzaizetiaoguo
-        var def = new List<ProjWeaponBind>                        // morenbangdingliebiao
+        if (File.Exists(BindFile)) return;                        // Примечание.
+        var def = new List<ProjWeaponBind>                        // Примечание.
         {
             new() { Ids = $"{ItemID.Tsunami}", Names = new() { "lingyejian" } },
             new() { Ids = $"{ItemID.DaedalusStormbow}", Names = new() { "shengjian", "luoxing" } },
             new() { Ids = $"{ItemID.StarWrath}", Names = new() { "kuangxingzhinu" } },
             new() { Ids = $"{ItemID.BubbleGun}", Names = new() { "paopaoqiang" } }
         };
-        SaveBinds(def);                                            // baocundaowenjian
+        SaveBinds(def);                                            // Примечание.
     }
     #endregion
 
     #region danmushengchengpeizhiguanli
-    /// <summary>huoqushengchengpeizhiwenjiandewanzhenglujing</summary>
+    /// Примечание.
     private static string SpawnPath(string name) => Path.Combine(CfgDir, name + ".json");
 
-    /// <summary>baocundangeshengchengpeizhidaowenjianbinggengxinhuancun</summary>
+    /// Примечание.
     public static void SaveSpawn(string name, ProjSpawnCfg cfg)
     {
         var json = JsonConvert.SerializeObject(cfg, Formatting.Indented);
         File.WriteAllText(SpawnPath(name), json);
-        SpawnCache[name] = cfg;  // tongbugengxinhuancun
+        SpawnCache[name] = cfg;  // Примечание.
     }
 
-    /// <summary>jiazaishengchengpeizhi（youxianconghuancunduqu）</summary>
+    /// Примечание.
     public static ProjSpawnCfg? LoadSpawn(string name)
     {
-        if (SpawnCache.TryGetValue(name, out var cfg)) return cfg;   // huancunmingzhongzhijiefanhui
+        if (SpawnCache.TryGetValue(name, out var cfg)) return cfg;   // Примечание.
         var path = SpawnPath(name);
         if (!File.Exists(path)) return null;                         // wenjianbucunzai
         cfg = JsonConvert.DeserializeObject<ProjSpawnCfg>(File.ReadAllText(path));
-        if (cfg != null) SpawnCache[name] = cfg;                     // jiaruhuancun
+        if (cfg != null) SpawnCache[name] = cfg;                     // Примечание.
         return cfg;
     }
 
-    /// <summary>chuangjianmorendedanmushengchengpeizhi（ruobucunzai）</summary>
+    /// Примечание.
     public static void SetDefault()
     {
-        var defaults = new Dictionary<string, ProjSpawnCfg>          // yushedejigedanmu
+        var defaults = new Dictionary<string, ProjSpawnCfg>          // Примечание.
         {
             ["lingyejian"] = new() { Type = ProjectileID.IchorArrow, Life = 180, Mode = "sanshe", ModeArgs = "5,0.1" },
             ["shengjian"] = new() { Type = ProjectileID.HolyArrow, Life = 240, Mode = "xialuo", ModeArgs = "6,400" },
@@ -695,24 +695,24 @@ public static class AutoAttack
         };
 
         foreach (var kv in defaults)
-            if (!File.Exists(SpawnPath(kv.Key)))                     // wenjianbucunzaicaichuangjian
+            if (!File.Exists(SpawnPath(kv.Key)))                     // Примечание.
                 SaveSpawn(kv.Key, kv.Value);
     }
     #endregion
 
     #region danmugengxinpeizhiguanli
-    /// <summary>huoqugengxinpeizhiwenjiandewanzhenglujing</summary>
+    /// Примечание.
     private static string UpdPath(string name) => Path.Combine(UpdDir, name + ".json");
 
-    /// <summary>baocungengxinpeizhiliebiaodaowenjianbinggengxinhuancun</summary>
+    /// Примечание.
     public static void SaveUpd(string name, List<ProjUpdCfg> list)
     {
         var json = JsonConvert.SerializeObject(list, Formatting.Indented);
         File.WriteAllText(UpdPath(name), json);
-        UpdCache[name] = list;                                      // gengxinhuancun
+        UpdCache[name] = list;                                      // Примечание.
     }
 
-    /// <summary>jiazaigengxinpeizhiliebiao（youxianconghuancunduqu）</summary>
+    /// Примечание.
     public static List<ProjUpdCfg>? LoadUpd(string name)
     {
         if (UpdCache.TryGetValue(name, out var list)) return list;
@@ -723,7 +723,7 @@ public static class AutoAttack
         return list;
     }
 
-    /// <summary>chuangjianmorendedanmugengxinpeizhi（ruobucunzai）</summary>
+    /// Примечание.
     public static void SetDefUpd()
     {
         var defs = new Dictionary<string, List<ProjUpdCfg>>
@@ -766,33 +766,33 @@ public static class AutoAttack
     #endregion
 
     #region chushihuayuzhongzai
-    /// <summary>chushihuaxitong：chuangjianmuluhemorenpeizhiwenjian（bujiazaidaoneicun）</summary>
+    /// Примечание.
     public static void Init()
     {
-        if (!Directory.Exists(CfgDir)) Directory.CreateDirectory(CfgDir); // chuangjianzhumulu
-        if (!Directory.Exists(UpdDir)) Directory.CreateDirectory(UpdDir); // chuangjiangengxinmulu
-        SetDefBind();       // quebaowuqibangdingwenjiancunzai
-        SetDefault();      // quebaoshengchengpeizhicunzai
-        SetDefUpd();        // quebaogengxinpeizhicunzai
-        // quebaoshiyongshuomingwenjiancunzai（bufugaiyiyou）
+        if (!Directory.Exists(CfgDir)) Directory.CreateDirectory(CfgDir); // Примечание.
+        if (!Directory.Exists(UpdDir)) Directory.CreateDirectory(UpdDir); // Примечание.
+        SetDefBind();       // Примечание.
+        SetDefault();      // Примечание.
+        SetDefUpd();        // Примечание.
+        // Примечание.
         if (!File.Exists(HelpFile)) CreateHelp();
     }
 
-    /// <summary>rezhongzai：buquanmingcheng/shuoming，shuaxinneicunyingshe，qingkongpeizhihuancun</summary>
+    /// Примечание.
     public static void Reload()
     {
-        SpawnCache.Clear(); // qingkongshengchengdanmupeizhihuancun，xiacishiyongshichongxincongwenjianduqu
-        UpdCache.Clear();   // qingkonggengxindanmupeizhihuancun
-        BindMap.Clear();    // qingkongwuqibangdinghuancun
+        SpawnCache.Clear(); // Примечание.
+        UpdCache.Clear();   // Примечание.
+        BindMap.Clear();    // Примечание.
 
-        WeaponName();       // buquanwuqibangdingzhongqueshidewupinming（kenengxieruwenjian）
-        ProjName();         // buquandanmushengcheng/gengxinpeizhizhongqueshidemingchengheshuoming（kenengxieruwenjian）
-        RefreshMap();       // chongxinjiazaibangdingdao BindMap（duquyibuquandewenjian）
+        WeaponName();       // Примечание.
+        ProjName();         // Примечание.
+        RefreshMap();       // Примечание.
     }
     #endregion
 
     #region zidongbuquanmingchengheshuoming
-    /// <summary>buquanwuqibangdingzhongqueshidewupinming（congLanghuoqu）</summary>
+    /// Примечание.
     public static void WeaponName()
     {
         if (!File.Exists(BindFile)) return;
@@ -803,22 +803,22 @@ public static class AutoAttack
             b.Name = string.Empty;
             if (string.IsNullOrEmpty(b.Name))
             {
-                // qudiyigeIDzuoweidaibiao（zhichiduoID，zhiqudiyige）
+                // Примечание.
                 var first = b.Ids.Split(',')[0].Trim();
                 if (int.TryParse(first, out int id))
-                    b.Name = Lang.GetItemNameValue(id);    // huoquwupinxianshiming
+                    b.Name = Lang.GetItemNameValue(id);    // Примечание.
                 else
                     b.Name = "weizhi";
                 changed = true;
             }
         }
-        if (changed) SaveBinds(binds);                    // youxiugaizebaocundaowenjian
+        if (changed) SaveBinds(binds);                    // Примечание.
     }
 
-    /// <summary>chongxinshengchengsuoyoudanmupeizhidemingchengheshuoming（qiangzhifugai，bubaoliujiuzhi）</summary>
+    /// Примечание.
     public static void ProjName()
     {
-        // ========== 1. shengchengpeizhi ==========
+        // Примечание.
         var files = Directory.GetFiles(CfgDir, "*.json");
         foreach (var file in files)
         {
@@ -829,7 +829,7 @@ public static class AutoAttack
             string name = Path.GetFileNameWithoutExtension(file);
             SpawnCache[name] = cfg;
 
-            // qiangzhiqingkong，ranhouchongxinshengcheng
+            // Примечание.
             cfg.Name = string.Empty;
             cfg.Desc = string.Empty;
             bool needSave = false;
@@ -849,7 +849,7 @@ public static class AutoAttack
                 File.WriteAllText(file, JsonConvert.SerializeObject(cfg, Formatting.Indented));
         }
 
-        // ========== 2. gengxinpeizhi ==========
+        // Примечание.
         if (!Directory.Exists(UpdDir)) return;
         var updFiles = Directory.GetFiles(UpdDir, "*.json");
         foreach (var file in updFiles)
@@ -864,7 +864,7 @@ public static class AutoAttack
             bool needSave = false;
             foreach (var up in list)
             {
-                // qiangzhiqingkongmingchengheshuoming，ranhouchongxinshengcheng
+                // Примечание.
                 up.Name = string.Empty;
                 up.Desc = string.Empty;
 
@@ -884,12 +884,12 @@ public static class AutoAttack
                 File.WriteAllText(file, JsonConvert.SerializeObject(list, Formatting.Indented));
         }
     }
-    /// <summary>genjudanmushengchengpeizhizidongshengchengshuomingwenben</summary>
+    /// Примечание.
     private static string SpawnDesc(ProjSpawnCfg s)
     {
         var (cnt, p1, p2) = PxUtil.GetMode(s.ModeArgs);
         string baseName = !string.IsNullOrEmpty(s.Name) ? s.Name : (s.Type > 0 ? $"ID{s.Type}" : "jichengwuqi");
-        // moshimiaoshu
+        // Примечание.
         string mode = s.Mode switch
         {
             "danfa" => $"danfa {baseName}",
@@ -900,7 +900,7 @@ public static class AutoAttack
             "xianxing" => cnt == 1 ? $"danfa {baseName}" : $"xianxing {cnt}mei{baseName}，pianyi({p1:F1},{p2:F1})ge/mei",
             _ => $"fashe {baseName}"
         };
-        // shuzhimiaoshu
+        // Примечание.
         string dmg = s.Dmg >= 0 ? $"shanghai{s.Dmg}" : "shanghaijichengwuqi";
         string kb = s.Kb >= 0 ? $"jitui{s.Kb:F1}" : "jituijichengwuqi";
         string spd = s.Spd > 0 ? $"sudu{s.Spd}xiangsu/zhen" : "sudujichengwuqi";
@@ -909,7 +909,7 @@ public static class AutoAttack
         return $"{mode}；{dmg}；{kb}；{spd}；{life}。{upd}".TrimEnd('。');
     }
 
-    /// <summary>genjudanmugengxinpeizhizidongshengchengshuomingwenben</summary>
+    /// Примечание.
     private static string UpdDesc(ProjUpdCfg u)
     {
         var parts = new List<string>();
@@ -931,10 +931,10 @@ public static class AutoAttack
     #endregion
 
     #region shengchengshiyongshuomingwenjian
-    /// <summary>shengchengshiyongshuomingwenjian（ruobucunzai）</summary>
+    /// Примечание.
     public static void CreateHelp()
     {
-        if (File.Exists(HelpFile)) return; // yicunzai，bufugai（yonghukezixingxiugai）
+        if (File.Exists(HelpFile)) return; // Примечание.
 
         var sb = new StringBuilder();
         sb.AppendLine("═════════════════════════════════");

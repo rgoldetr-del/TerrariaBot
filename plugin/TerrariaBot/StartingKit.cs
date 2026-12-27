@@ -6,13 +6,13 @@ using SyncEquipment = TrAlias.TrProtocol.NetPackets.SyncEquipment;
 
 namespace FakePlayer;
 
-/// <summary>
+/// Примечание.
 /// Стартовый набор бота (п.2 ТЗ): медный короткий меч (кинжал), медная кирка, медный топор
 /// в слотах 0..2 и больше ничего. Защита/HP не трогаются — работают как у обычного игрока.
-/// </summary>
+/// Примечание.
 internal static class StartingKit
 {
-    // Copper Shortsword, Copper Pickaxe, Copper Axe
+    // Примечание.
     internal static readonly int[] Types =
     {
         ItemID.CopperShortsword,
@@ -26,7 +26,7 @@ internal static class StartingKit
         if (plr == null) return;
 
         // Очистить всё, что могло остаться от прошлой сессии/SSC (инвентарь, броня, аксессуары, красители).
-        int lastSlot = PlayerItemSlotID.MiscDye0 + 5; // 98
+        int lastSlot = PlayerItemSlotID.MiscDye0 + 5; // Примечание.
         for (int slot = 0; slot <= lastSlot; slot++)
         {
             dp.SendPacket(new SyncEquipment

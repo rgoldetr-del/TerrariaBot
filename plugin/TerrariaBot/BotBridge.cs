@@ -13,13 +13,13 @@ using static FakePlayer.Plugin;
 
 namespace FakePlayer;
 
-/// <summary>
+/// Примечание.
 /// Мост «чат → LLM (llama.cpp) → действие бота». v2: WorldSnapshot + MenuBuilder + BotMemory.
 /// Игровой поток не блокируется: воркер собирает снапшот, зовёт LLM, парсит через MenuBuilder,
 /// результат применяется в OnGameUpdate (главный поток).
 /// 6 старых функций работают ровно как раньше (smoke-тесты не трогаются).
 /// 7 новых: GATHER/FIGHT/EXPLORE/CRAFT (заглушки), CHECK/REST/REMEMBER (реальные handlers).
-/// </summary>
+/// Примечание.
 internal static class BotBridge
 {
     private sealed record BotRequest(TSPlayer? Speaker, string Text, bool Proactive = false);
@@ -37,7 +37,7 @@ internal static class BotBridge
     private const int MaxChatHistory = 50;
     private static readonly object ChatGate = new();
 
-    // decision log
+    // Примечание.
     private static readonly object LogGate = new();
     private static string? _decisionLogPath;
 
@@ -862,7 +862,7 @@ internal static class BotBridge
         string result = "ok";
         switch (act.Fn)
         {
-            // ---- legacy: STOP/JUMP/STATUS/SAY/DIG ----
+            // Примечание.
             // FOLLOW удалён (задача 1); состояние DummyPlayer.Follow оставлено reserved для будущих целей.
             case "STOP":
                 GoalDriver.Clear(dummy);

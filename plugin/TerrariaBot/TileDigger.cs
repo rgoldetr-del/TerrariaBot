@@ -10,11 +10,11 @@ using static FakePlayer.Plugin;
 namespace FakePlayer;
 using static FakePlayer.TileUtil;
 
-/// <summary>
+/// Примечание.
 /// Копка инструментом (задача 3): не мгновенное удаление тайла, а прогресс по времени
 /// (hardness * 60 / power тиков), выбор кирки/топора из инвентаря, дроп предметов
 /// через KillTile_GetItemDrops + Item.NewItem.
-/// </summary>
+/// Примечание.
 internal static class TileDigger
 {
     internal const float MaxStartReachTiles = 5.5f;

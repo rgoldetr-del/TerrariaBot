@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Xna.Framework;
 using Terraria;
@@ -15,7 +15,7 @@ internal class Utils
     public static void Log(string text)
     {
         TSPlayer.All.SendMessage(TextGrad(text),color);
-        TShock.Log.ConsoleInfo("{0}", text);  // shiyongzhanweifubimianjiexi
+        TShock.Log.ConsoleInfo("{0}", text);  // Примечание.
     }
     #endif
 
@@ -30,8 +30,8 @@ internal class Utils
     #endregion
 
     #region danseyusuijise
-    public static Color color => new(240, 250, 150); // naihuangse
-    public static Color c2 => new(Main.rand.Next(180, 250), // danxingsuijise
+    public static Color color => new(240, 250, 150); // Примечание.
+    public static Color c2 => new(Main.rand.Next(180, 250), // Примечание.
                               Main.rand.Next(180, 250),
                               Main.rand.Next(180, 250));
     #endregion
@@ -42,22 +42,22 @@ internal class Utils
         if (string.IsNullOrEmpty(text))
             return text;
 
-        // jianchashifouyibaohanyansebiaoqian
+        // Примечание.
         if (text.Contains("[c/") || text.Contains("[i:") || text.Contains("[i/s"))
         {
-            // ruguoyouyansebiaoqian，baoliutamenbingchuliqitabufen
+            // Примечание.
             return MixedText(text);
         }
         else
         {
-            // ruguomeiyouyansebiaoqian，zhijieyingyongjianbian
+            // Примечание.
             return Grad(text);
         }
     }
     #endregion
 
     #region hunhewenben
-    // pipeiyansebiaoqian [color/yanse:wenben] huo wupintubiaobiaoqian [i:wupinID] huo [i/sshuliang:wupinID]
+    // Примечание.
     private static readonly Regex regex = new Regex(@"(\[c/([0-9a-fA-F]+):([^\]]+)\]|\[i(?:/s\d+)?:\d+\])");
     private static string MixedText(string text)
     {
@@ -68,15 +68,15 @@ internal class Utils
         int idx = 0;
         foreach (Match m in mats.Cast<Match>())
         {
-            // tianjiabiaoqianqiandeputongwenben（yingyongjianbian）
+            // Примечание.
             if (m.Index > idx) res.Append(Grad(text.Substring(idx, m.Index - idx)));
 
-            // tianjiabiaoqianbenshen
+            // Примечание.
             res.Append(m.Value);
             idx = m.Index + m.Length;
         }
 
-        // tianjiazuihouyigebiaoqianhoudeputongwenben
+        // Примечание.
         if (idx < text.Length) res.Append(Grad(text.Substring(idx)));
 
         return res.ToString();
@@ -84,9 +84,9 @@ internal class Utils
     #endregion
 
     #region fanhuiwupintubiaofangfa
-    // genjuwupinIDfanhuiwupintubiao
+    // Примечание.
     public static string ItemIcon(int itemID) => $"[i:{itemID}]";
-    // fanhuidaishuliangdewupintubiao
+    // Примечание.
     public static string ItemIcon(int itemID, int stack = 1) => $"[i/s{stack}:{itemID}]";
     #endregion
 
@@ -99,13 +99,13 @@ internal class Utils
         var start = new Microsoft.Xna.Framework.Color(165, 210, 235);
         var end = new Microsoft.Xna.Framework.Color(245, 250, 175);
 
-        // jisuanyouxiaozifushu（paichuhuanhangfu）
+        // Примечание.
         int cnt = 0;
 
         foreach (char c in text)
             if (c != '\n' && c != '\r') cnt++;
 
-        // ruguomeiyouyouxiaozifu，zhijiefanhui
+        // Примечание.
         if (cnt == 0) return text;
 
         int idx = 0;
@@ -118,11 +118,11 @@ internal class Utils
                 continue;
             }
 
-            // jisuanjianbianbili
+            // Примечание.
             float ratio = (float)idx / (cnt - 1);
             var clr = Microsoft.Xna.Framework.Color.Lerp(start, end, ratio);
 
-            // tianjiadaojieguo
+            // Примечание.
             res.Append($"[c/{clr.Hex3()}:{c}]");
             idx++;
         }
@@ -168,7 +168,7 @@ internal class Utils
 
 
     #region jindutiaojian
-    // jianchatiaojianzuzhongdesuoyoutiaojianshifoudoumanzu
+    // Примечание.
     public static bool CheckConds(List<string> conds, Player? p = null)
     {
         foreach (var c in conds)
@@ -179,7 +179,7 @@ internal class Utils
         return true;
     }
 
-    // jianchadangetiaojianshifoumanzu - zhijiepipeizhongwen
+    // Примечание.
     public static bool CheckCond(string cond, Player? p = null)
     {
         switch (cond)
@@ -647,7 +647,7 @@ internal class Utils
         }
     }
 
-    // shifoujiesuoguaiwutujianyidadaojiesuowupindiaoluodechengdu（yongyudulipanduankenao、shitun）
+    // Примечание.
     private static bool IsDefeated(int type)
     {
         var unlockState = Main.BestiaryDB.FindEntryByNPCID(type).UIInfoProvider.GetEntryUICollectionInfo().UnlockState;

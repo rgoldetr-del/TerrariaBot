@@ -1,4 +1,4 @@
-﻿extern alias TrAlias;
+extern alias TrAlias;
 using System.Security.AccessControl;
 using Newtonsoft.Json;
 using Terraria;
@@ -16,9 +16,9 @@ public class FInfo
     public string Password { get; set; } = Config.DefPass;
     public string UUID { get; set; } = Guid.NewGuid().ToString();
     [JsonProperty("nandu", Order = 2)]
-    public byte Difficulty { get; set; } = 0;      // 0:ruanhe,1:zhonghe,2:yinghe,3:lvtu
+    public byte Difficulty { get; set; } = 0;      // Примечание.
     [JsonProperty("duiwu", Order = 3)]
-    public byte Team { get; set; } = 4;  // 0:wu, 1:hong, 2:lv, 3:lan, 4:huang, 5:fen
+    public byte Team { get; set; } = 4;  // Примечание.
     [JsonProperty("ewaishipinlan", Order = 5)]
     public bool ExtraAccessory { get; set; } = true;
     [JsonProperty("shiyongshengwuqunluohuoba", Order = 6)]
@@ -216,7 +216,7 @@ internal class DummyInfo
     {
         Init();
 
-        // ruguomuluweikong，shengcheng5gesuijijiaren
+        // Примечание.
         if (Directory.GetFiles(DummyDir, "*.json").Length == 0)
         {
             for (int i = 0; i < 5; i++)

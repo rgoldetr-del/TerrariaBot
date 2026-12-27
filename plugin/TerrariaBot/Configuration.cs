@@ -1,4 +1,4 @@
-﻿extern alias TrAlias;
+extern alias TrAlias;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using TShockAPI;
@@ -58,7 +58,7 @@ internal class Configuration
     [JsonProperty("StopDist", Order = 7)]
     public int StopDist { get; set; } = 2;
     [JsonProperty("MoveSpeed", Order = 8)]
-    public float MoveSpeed { get; set; } = 12f;  // tiles per second
+    public float MoveSpeed { get; set; } = 12f;  // Примечание.
 
     [JsonProperty("xundixuyaoshixian", Order = 11)]
     public bool CanSeeNpc { get; set; } = false;
@@ -96,7 +96,7 @@ internal class Configuration
     public int BrainPort { get; set; } = 7778;
 
     [JsonProperty("jinzhikaojinNPC", Order = 59)]
-    public List<int> BlockNpc { get; set; } = new();     // heimingdanNPC ID
+    public List<int> BlockNpc { get; set; } = new();     // Примечание.
     #endregion
 
     #region yushecanshufangfa
@@ -122,7 +122,7 @@ internal class Configuration
     #endregion
 
     #region duquyuchuangjianpeizhiwenjianfangfa
-    public static readonly string CfgPath = Path.Combine(TShock.SavePath, PluginName, $"peizhiwenjian.json"); // peizhiwenjianlujing
+    public static readonly string CfgPath = Path.Combine(TShock.SavePath, PluginName, $"peizhiwenjian.json"); // Примечание.
     public void Write()
     {
         string json = JsonConvert.SerializeObject(this, Formatting.Indented);
@@ -187,7 +187,7 @@ internal class Configuration
         if (string.IsNullOrEmpty(path))
             return path;
 
-        // shiyongzhengzebiaodashipipei "[shuzi]"
+        // Примечание.
         return Regex.Replace(path, @"\[(\d+)\]", match =>
         {
             int index = int.Parse(match.Groups[1].Value);

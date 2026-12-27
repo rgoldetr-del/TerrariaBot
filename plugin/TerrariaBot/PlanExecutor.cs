@@ -12,7 +12,7 @@ namespace FakePlayer;
 
 internal sealed class PlanStep
 {
-    public string Type { get; set; } = "";   // say | do | wait
+    public string Type { get; set; } = "";   // Примечание.
     public string Value { get; set; } = "";
 }
 
@@ -27,11 +27,11 @@ internal sealed class BotPlan
     public string Source { get; set; } = "llm";
 }
 
-/// <summary>
+/// Примечание.
 /// Задача 5: план LLM = blocks (0–4 instant: say/do/wait) + goal (опционально) + on_fail.
 /// Выполняется детерминированно в главном потоке (BotBridge.Update -> Tick).
 /// Логи: [plan] start / step i/n / goal / fail.
-/// </summary>
+/// Примечание.
 internal static class PlanExecutor
 {
     private static readonly ConcurrentQueue<BotPlan> Queue = new();

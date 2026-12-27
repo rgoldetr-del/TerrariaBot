@@ -1,4 +1,4 @@
-﻿extern alias TrAlias;
+extern alias TrAlias;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;

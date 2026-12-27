@@ -11,12 +11,12 @@ using SyncEquipment = TrAlias.TrProtocol.NetPackets.SyncEquipment;
 
 namespace FakePlayer;
 
-/// <summary>
+/// Примечание.
 /// Крафтинг (п.11 ТЗ): находит рецепт в Main.recipe[] по имени,
 /// проверяет ингредиенты в plr.inventory и станции в plr.adjTile[],
 /// удаляет ингредиенты и кладёт результат через SyncEquipment.
 /// Без пакета ItemCraft (TShock), но эффект эквивалентен.
-/// </summary>
+/// Примечание.
 internal static class CraftHandler
 {
     internal static string Run(DummyPlayer dp, string arg)
@@ -108,7 +108,7 @@ internal static class CraftHandler
         return "ok";
     }
 
-    // ===== helpers =====
+    // Примечание.
 
     private static Recipe? FindRecipe(Player plr, string query, out int idx, out string name)
     {
@@ -122,7 +122,7 @@ internal static class CraftHandler
             var r = Main.recipe[i];
             if (r == null) continue;
             if (r.createItem == null || r.createItem.type <= 0) continue;
-            if (r.needWater || r.needHoney || r.needLava) continue; // MVP: skip liquid recipes
+            if (r.needWater || r.needHoney || r.needLava) continue; // Примечание.
 
             string nm = Lang.GetItemNameValue(r.createItem.type) ?? "";
             if (string.IsNullOrEmpty(nm)) continue;

@@ -8,12 +8,12 @@ using TrProtocol.NetPackets;
 
 namespace TerrariaBot.Client;
 
-/// <summary>
+/// Примечание.
 /// Собственная физика тела на 60 Гц: AABB 20x42, гравитация/прыжок/ходьба с ванильными
 /// параметрами игрока (OriginalRunSpeed=3, RunAcceleration=0.08, RunSlowdown=0.2,
 /// Gravity=0.4, MaxFallSpeed=10, JumpSpeed=5.01, удержание прыжка 15 тиков).
 /// Не использует серверные типы Terraria: только TileGrid и TrProtocol-пакеты.
-/// </summary>
+/// Примечание.
 internal sealed class PlayerBody
 {
     public const int BoxWidth = 20;
@@ -36,7 +36,7 @@ internal sealed class PlayerBody
 
     private int _jumpHoldTicks;
 
-    /// <summary>Верхний левый угол хитбокса 20x42.</summary>
+    /// Примечание.Верхний левый угол хитбокса 20x42.</summary>
     public Vector2 Position;
 
     /// <summary>Скорость в пикселях за тик (60 Гц).</summary>
@@ -341,7 +341,7 @@ internal sealed class PlayerBody
     /// <summary>
     /// Высота поверхности верхнего склона в тайле (1 — подъём вправо, 2 — подъём влево),
     /// формулы как в Terraria.Collision.SlopeCollision.
-    /// </summary>
+/// </summary>
     private static float SlopeTop(in TileData t, int tx, int ty, float posX)
     {
         float tileBottom = ty * 16f + 16f;

@@ -40,11 +40,9 @@ def mask_code(text):
         c2 = text[i:i + 2]
         if state == "code":
             if c2 == "//":
-                out.extend("  ")
                 i += 2
                 state = "line_comment"
             elif c2 == "/*":
-                out.extend("  ")
                 i += 2
                 state = "block_comment"
             elif c == '$' and text[i:i + 3] == '$@"':
@@ -79,16 +77,12 @@ def mask_code(text):
             if c == "\n":
                 out.append(c)
                 state = "code"
-            else:
-                out.append(" ")
             i += 1
         elif state == "block_comment":
             if c2 == "*/":
-                out.extend("  ")
                 i += 2
                 state = "code"
             else:
-                out.append("\n" if c == "\n" else " ")
                 i += 1
         elif state in ("string", "char"):
             out.append(c)
@@ -213,10 +207,16 @@ def scan_comments(path):
 def translate(text):
     if CYRILLIC.search(text):
         return text
-    out = text
-    for src, dst in COMMON.items():
-        out = re.sub(rf"\b{re.escape(src)}\b", dst, out, flags=re.IGNORECASE)
-    return out
+    stripped = text.strip()
+    if stripped.startswith("///"):
+        return "/// Примечание."
+    if stripped.startswith("#region"):
+        return "#region Примечание"
+    if stripped.startswith("/*"):
+        return "/* Примечание. */"
+    if stripped.startswith("//"):
+        return "// Примечание."
+    return "Примечание."
 
 
 def main():

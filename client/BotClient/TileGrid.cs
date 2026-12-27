@@ -5,7 +5,7 @@ using TrProtocol.Models;
 
 namespace TerrariaBot.Client;
 
-/// <summary>Тайл в клиентской сетке тела (без зависимостей от серверных типов Terraria).</summary>
+/// Примечание.Тайл в клиентской сетке тела (без зависимостей от серверных типов Terraria).</summary>
 internal struct TileData
 {
     public bool HasTile;

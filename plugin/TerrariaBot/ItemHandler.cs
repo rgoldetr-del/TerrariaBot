@@ -11,10 +11,10 @@ using static FakePlayer.Plugin;
 
 namespace FakePlayer;
 
-/// <summary>
+/// Примечание.
 /// Обработка ITEM-действий (п.12 ТЗ): pickup / drop / wear / give.
 /// Всё через серверные операции + SyncEquipment, без клиентской физики подбора.
-/// </summary>
+/// Примечание.
 internal static class ItemHandler
 {
     internal static string Run(DummyPlayer dp, TSPlayer? speaker, string arg)
@@ -248,14 +248,14 @@ internal static class ItemHandler
         try
         {
             var cs = ContentSamples.ItemsByType[it.type];
-            if (cs.headSlot >= 0) targetSlot = PlayerItemSlotID.Armor0;          // 59
-            else if (cs.bodySlot >= 0) targetSlot = PlayerItemSlotID.Armor0 + 1; // 60
-            else if (cs.legSlot >= 0) targetSlot = PlayerItemSlotID.Armor0 + 2;  // 61
+            if (cs.headSlot >= 0) targetSlot = PlayerItemSlotID.Armor0;          // Примечание.
+            else if (cs.bodySlot >= 0) targetSlot = PlayerItemSlotID.Armor0 + 1; // Примечание.
+            else if (cs.legSlot >= 0) targetSlot = PlayerItemSlotID.Armor0 + 2;  // Примечание.
             else if (cs.accessory)
             {
                 for (int i = 0; i < 5; i++)
                 {
-                    int accSlot = PlayerItemSlotID.Armor0 + 3 + i; // 62..66
+                    int accSlot = PlayerItemSlotID.Armor0 + 3 + i; // Примечание.
                     var cur = plr.armor[3 + i];
                     if (cur == null || cur.IsAir) { targetSlot = accSlot; break; }
                 }

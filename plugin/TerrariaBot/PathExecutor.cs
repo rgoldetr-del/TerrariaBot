@@ -4,10 +4,10 @@ using Terraria;
 
 namespace FakePlayer;
 
-/// <summary>
+/// Примечание.
 /// Исполнитель пути: хранит CurrentPath/PathIndex в DummyPlayer,
 /// двигает индекс при достижении точки, возвращает следующую цель.
-/// </summary>
+/// Примечание.
 internal static class PathExecutor
 {
     // «дошли» до центра тайла. Должно быть БОЛЬШЕ дистанции остановки ApplyMove

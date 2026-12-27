@@ -6,11 +6,11 @@ using SyncEquipment = TrAlias.TrProtocol.NetPackets.SyncEquipment;
 
 namespace FakePlayer;
 
-/// <summary>
+/// Примечание.
 /// Общие операции с инвентарём серверного фейк-игрока:
 /// выдача предметов, поиск слота, списание одного предмета.
 /// Синхронизация клиентов — packet SyncEquipment (как в ApplyRole).
-/// </summary>
+/// Примечание.
 internal static class InventoryUtil
 {
     internal static void SyncSlot(DummyPlayer dp, int slot, int type, int stack, byte prefix = 0)

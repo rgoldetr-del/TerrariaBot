@@ -39,43 +39,43 @@ using Point = Microsoft.Xna.Framework.Point;
 
 namespace FakePlayer;
 
-/// <summary>
-/// jiarenwanjia，monizhenshiwanjiadewangluoxingwei
-/// </summary>
+/// Примечание.
+/// Примечание.
+/// Примечание.
 internal class DummyPlayer
 {
-    // jiarenzhanyongdecaowei（0~255）
+    // Примечание.
     public byte PlayerSlot { get; private set; }
-    // kehuduanbanbenbiaoshi，xuyufuwuqipipei
+    // Примечание.
     public string CurRelease = Config.Version;
 
-    // shifouyijinrushijie
+    // Примечание.
     public bool IsPlaying { get; private set; }
-    // jiarenshifouhuoyue（yilianjieqieweiguanbi）
+    // Примечание.
     public bool Active { get; private set; }
 
-    // TShock jiarenwanjiaduixiang
+    // Примечание.
     public TSPlayer TSPlayer => TShock.Players[this.PlayerSlot];
-    // gensuidemubiaowanjia
+    // Примечание.
     public TSPlayer? Follow { get; set; }
 
-    public byte Team;                     // jiarenduiwu
-    public long LastJump;                 // shangcitiaoyue
-    public long LastAction;               // xingdongjiangezhen
+    public byte Team;                     // Примечание.
+    public long LastJump;                 // Примечание.
+    public long LastAction;               // Примечание.
 
-    public Vector2 RoamPos { get; set; } = Vector2.Zero;  // manyouzuobiao
-    public DateTime NextRoamTime { get; set; } = DateTime.MinValue; // manyoushijian
+    public Vector2 RoamPos { get; set; } = Vector2.Zero;  // Примечание.
+    public DateTime NextRoamTime { get; set; } = DateTime.MinValue; // Примечание.
 
-    public long DodgeCD = 0;           // duobidanmulengqueshengyuzhenshu
+    public long DodgeCD = 0;           // Примечание.
 
-    public int BlockedTimer;            // lianxushouzuzhenshu
-    public Vector2 StuckPos;            // shangcijiludeweizhi
+    public int BlockedTimer;            // Примечание.
+    public Vector2 StuckPos;            // Примечание.
 
-    public int UseTime { get; set; }      // wuqishiyonglengqueshengyuzhenshu
-    public Dictionary<int, int> ProjCycleIdx { get; set; }     // danmuxunhuansuoyin
+    public int UseTime { get; set; }      // Примечание.
+    public Dictionary<int, int> ProjCycleIdx { get; set; }     // Примечание.
 
     public int RoleTier { get; set; } = -1;
-    public bool RoleLocked { get; set; }  // -1 biaoshiweijiazairenhejuese
+    public bool RoleLocked { get; set; }  // Примечание.
 
     // Осознанно выбранный слот оружия (горячая панель 0..9): из него бьёт TryAtk и его же
     // шлём в PlayerControls.SelectedItem. Выбирается ApplyRole по лучшему урону.
@@ -95,7 +95,7 @@ internal class DummyPlayer
     public int DamageTakenTotal { get; private set; }
     public int HitsDealt { get; private set; }
     public int HitsTaken { get; private set; }
-    /// <summary>6c: тик последнего RegisterHurt — защита от двойного счёта с PlayerHurtV2.</summary>
+    /// Примечание.6c: тик последнего RegisterHurt — защита от двойного счёта с PlayerHurtV2.</summary>
     public long LastHurtTick { get; set; } = -10;
     public int DeathCount { get; private set; }
     public int DodgeCount { get; set; }
@@ -168,13 +168,13 @@ internal class DummyPlayer
     internal void RegisterHurt(int dmg) { DamageTakenTotal += dmg; HitsTaken++; LastHurtTick = Plugin.Tick; }
     internal void RegisterDeath() { DeathCount++; }
 
-    private readonly string UUID;     // jiarenshebeiID
-    private readonly string Password;     // jiarenmima
+    private readonly string UUID;     // Примечание.
+    private readonly string Password;     // Примечание.
     private volatile bool _loginPending;
     private long _loginFallbackTick;
     private string _loginTried = "";
     private bool _loginFallbackSent;
-    private readonly SyncPlayer PlayerInfo;    // jiarenwaiguan
+    private readonly SyncPlayer PlayerInfo;    // Примечание.
     private readonly Dictionary<Type, Action<object>> handlers = [];
     private readonly TrClient client;
     private Timer timer = null!;
@@ -189,7 +189,7 @@ internal class DummyPlayer
         this.UUID = uuid;
         this.Password = password;
         this.client = new TrClient();
-        this.InternalOn(); // zhucebaochuliqi
+        this.InternalOn(); // Примечание.
 
         this.Team = team;
 
@@ -278,10 +278,10 @@ internal class DummyPlayer
     #endregion
 
     #region proverkavhoda
-    /// <summary>
+    /// Примечание.
     /// Проверка входа в аккаунт (вызывается из главного потока обновления мира):
     /// если сохранённый пароль не подошёл, пробуем DefPass для совместимости со старой БД.
-    /// </summary>
+    /// Примечание.
     internal void TickLogin()
     {
         if (!_loginPending) return;
@@ -389,7 +389,7 @@ internal class DummyPlayer
             }
         });
 
-        // yidenglufasongqingqiushijiexinxi
+        // Примечание.
         this.On<StartPlaying>(_ =>
         {
             Plugin.Log($"<- [{PlayerInfo.Name}] StartPlaying");
@@ -472,13 +472,13 @@ internal class DummyPlayer
 
     #region huoqujiarenzhuangtaixinxi
     /// <summary>
-    /// huoqujiarendangqianzhuangtai（gensui、gongzuo、zhandou、manyou、kongxian）
-    /// </summary>
+/// </summary>
+    /// Примечание.
     public string GetStatus()
     {
         if (!Active)
             return "weilianjie";
-        if (UseTime > 0)  // wuqilengquezhong，biaoshizuijingongjiguo
+        if (UseTime > 0)  // Примечание.
             return "zhandou";
         if (RoamPos != Vector2.Zero && NextRoamTime > DateTime.UtcNow)
             return "manyou";

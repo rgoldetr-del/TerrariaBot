@@ -134,7 +134,7 @@ internal static class BotMemory
         }
     }
 
-    // === Convenience ===
+    // Примечание.
 
     public static void AddDiary(string botName, string kind, string text, string? where = null)
     {
@@ -155,7 +155,7 @@ internal static class BotMemory
         return s.Places.TryGetValue(name, out place!);
     }
 
-    // === Question cooldown ===
+    // Примечание.
 
     /// <summary>Может ли бот сейчас задать вопрос в чат.</summary>
     public static bool CanAskQuestion(string botName, long nowTick)

@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using Terraria.ID;
 using TerrariaApi.Server;
 using TShockAPI;
@@ -11,7 +11,7 @@ public class FakeRole
 {
     [JsonProperty("jinducankao", Order = -100)]
     public List<string> Reference { get; set; } = new List<string>();
-    [JsonProperty("jieduanzhi", Order = 0)]   // shuzhiyuedayuegaoji，rouqian<rouhou<huahoudeng
+    [JsonProperty("jieduanzhi", Order = 0)]   // Примечание.
     public int Tier { get; set; } = -1;
     [JsonProperty("jinduxianzhi", Order = 1)]
     public List<string> Limit { get; set; } = new();
@@ -132,7 +132,7 @@ internal static class RoleMgr
                 items[slot] = new NetItem(type, stack, prefix, favorited);
         }
 
-        // morenmuban（tongyong）
+        // Примечание.
         // 6c: Tier=-1 у всех дефолтных шаблонов — они только для ручного /bt equip и не применяются
         // авто-выбором в OnNpcKilled (иначе любой убитый босс затирал бы инвентарь бота шаблоном).
         // Авто-роли: /f sv <имя> <tier> (см. docs/RUNBOOK.md).
@@ -156,7 +156,7 @@ internal static class RoleMgr
         Put(def.Items, PlayerItemSlotID.Armor0 + 3, ItemID.Magiluminescence);
         Save("moren", def);
 
-        // zhanshi
+        // Примечание.
         var war = new FakeRole();
         Put(war.Items, PlayerItemSlotID.Inventory0, ItemID.WoodenSword);
         Put(war.Items, PlayerItemSlotID.Inventory0 + 1, ItemID.CopperPickaxe);
@@ -177,7 +177,7 @@ internal static class RoleMgr
         Put(war.Items, PlayerItemSlotID.Armor0 + 3, ItemID.Magiluminescence);
         Save("zhanshi", war);
 
-        // sheshou
+        // Примечание.
         var rng = new FakeRole();
         Put(rng.Items, PlayerItemSlotID.Inventory0, ItemID.IronBow);
         Put(rng.Items, PlayerItemSlotID.Inventory0 + 1, ItemID.CopperPickaxe);
@@ -199,7 +199,7 @@ internal static class RoleMgr
         Put(rng.Items, PlayerItemSlotID.Armor0 + 3, ItemID.Magiluminescence);
         Save("sheshou", rng);
 
-        // fashi
+        // Примечание.
         var mag = new FakeRole();
         Put(mag.Items, PlayerItemSlotID.Inventory0, ItemID.WandofSparking);
         Put(mag.Items, PlayerItemSlotID.Inventory0 + 1, ItemID.CopperPickaxe);
@@ -220,7 +220,7 @@ internal static class RoleMgr
         Put(mag.Items, PlayerItemSlotID.Armor0 + 3, ItemID.Magiluminescence);
         Save("fashi", mag);
 
-        // zhaohuanshi
+        // Примечание.
         var sum = new FakeRole();
         Put(sum.Items, PlayerItemSlotID.Inventory0, ItemID.ThornWhip);
         Put(sum.Items, PlayerItemSlotID.Inventory0 + 1, ItemID.CopperPickaxe);

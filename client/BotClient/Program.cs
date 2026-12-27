@@ -17,14 +17,14 @@ using TrProtocol.NetPackets.Modules;
 
 namespace TerrariaBot.Client;
 
-/// <summary>Параметры запуска тела (CLI).</summary>
+/// Примечание.Параметры запуска тела (CLI).</summary>
 internal sealed class BotOptions
 {
     public string Host { get; init; } = "127.0.0.1";
     public int Port { get; init; } = 7777;
     public string Name { get; init; } = string.Empty;
     public string Password { get; init; } = string.Empty;
-    /// <summary>Пароль сервера (ServerPassword в TShock); если пуст — на RequestPassword шлётся пароль аккаунта.</summary>
+    /// Примечание.Пароль сервера (ServerPassword в TShock); если пуст — на RequestPassword шлётся пароль аккаунта.</summary>
     public string ServerPassword { get; init; } = string.Empty;
     public string? Uuid { get; init; }
     public string BrainUrl { get; init; } = "http://127.0.0.1:7778";
@@ -83,10 +83,10 @@ internal static class Program
         }
     }
 
-    /// <summary>
+    /// Примечание.
     /// Разбор CLI: поддерживаются и флаги (--host, --port, --name, --password, --server-password, --brain-url),
     /// и позиционные аргументы в порядке host port name password brainUrl.
-    /// </summary>
+    /// Примечание.
     private static bool TryParseArgs(string[] args, out BotOptions options, out int exitCode)
     {
         options = new BotOptions();
@@ -819,7 +819,7 @@ internal sealed class BotSession
     /// <summary>
     /// Перевод тайла спавна в верхний левый угол хитбокса игрока (20x42 px):
     /// центр по X и ноги на верхней границе тайла спавна.
-    /// </summary>
+/// </summary>
     private static Vector2 TileToPixel(int tileX, int tileY)
         => new(tileX * 16 + 8 - 10, tileY * 16 - 42);
 }
