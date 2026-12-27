@@ -41,6 +41,7 @@ WD = os.path.join(ROOT, "vendor", "TShock-1.4.6", "TShockLauncher", "bin", "Rele
 SERVER_EXE = os.path.join(WD, "TShock.Server.exe")
 TSHOCK_CFG = os.path.join(WD, "tshock", "config.json")
 TSHOCK_DB = os.path.join(WD, "tshock", "tshock.sqlite")
+PLUGIN_CFG = os.path.join(WD, "tshock", "TerrariaBot", "peizhiwenjian.json")
 WORLD = r"worlds\TerrariaBotTest.wld"
 REST_PORT = 7878
 TOKEN = "smoke-" + secrets.token_hex(8)
@@ -61,12 +62,19 @@ def backup_files():
     bdir = tempfile.mkdtemp(prefix="terrariabot-smoke-")
     for src, name in ((TSHOCK_CFG, "config.json"), (TSHOCK_DB, "tshock.sqlite")):
         shutil.copy2(src, os.path.join(bdir, name))
-    return bdir
+    had_plugin_cfg = os.path.isfile(PLUGIN_CFG)
+    if had_plugin_cfg:
+        shutil.copy2(PLUGIN_CFG, os.path.join(bdir, "peizhiwenjian.json"))
+    return bdir, had_plugin_cfg
 
 
-def restore_files(bdir):
+def restore_files(bdir, had_plugin_cfg):
     for name, dst in (("config.json", TSHOCK_CFG), ("tshock.sqlite", TSHOCK_DB)):
         shutil.copy2(os.path.join(bdir, name), dst)
+    if had_plugin_cfg:
+        shutil.copy2(os.path.join(bdir, "peizhiwenjian.json"), PLUGIN_CFG)
+    elif os.path.isfile(PLUGIN_CFG):
+        os.remove(PLUGIN_CFG)
 
 
 def enable_rest():
@@ -100,6 +108,18 @@ def enable_rest():
         con.execute("update GroupList set Commands=? where GroupName=?", (",".join(parts), group))
     con.commit()
     con.close()
+
+
+def enable_hybrid():
+    os.makedirs(os.path.dirname(PLUGIN_CFG), exist_ok=True)
+    try:
+        with open(PLUGIN_CFG, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        data = {}
+    data["HybridMode"] = True
+    with open(PLUGIN_CFG, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, indent=4, ensure_ascii=False)
 
 
 class Server:
@@ -188,11 +208,13 @@ def main():
         print(f"[{status}] {name}" + (f" — {detail}" if detail else ""))
         return ok
 
-    bdir = backup_files()
+    bdir, had_plugin_cfg = backup_files()
     srv = Server()
     all_ok = False
     try:
         enable_rest()
+        if summary["hybrid_mode"]:
+            enable_hybrid()
         srv.start()
         # п.1 ТЗ: AutoStart по умолчанию выключен — бот заходит только по /bot add (админ).
         ok_rest, body = srv.wait_rest(90)
@@ -216,8 +238,35 @@ def main():
             order = srv.wait_log(r"\[brain\]|[[]order[]]|[[]tel[]]", 20, start=base)
             record("hybrid_http_contract", bool(order), "brain/order/tel marker observed" if order else "no HTTP contract marker")
         if summary["two_bodies"]:
-            second = srv.wait_log(r"\[bot\] process started.*name='Bot 0000[12]'", 30, start=base)
+            second_join = srv.wait_log(r"\[Bot 00002\] StartPlaying", 60, start=base)
+            second = srv.wait_log(r"\[bot\] process started.*name='Bot 00002'", 30, start=base)
+            record("bot_add_creates_bot2", bool(second_join), "Bot 00002 joined" if second_join else "Bot 00002 did not join")
             record("two_hybrid_bodies", bool(second), "second process started" if second else "second process not observed")
+        if summary["hybrid_mode"]:
+            for bot_name in ("Bot 00001", "Bot 00002") if summary["two_bodies"] else ("Bot 00001",):
+                order = srv.wait_log(
+                    r"\[needs-hybrid\] " + re.escape(bot_name) + r":",
+                    35, start=base,
+                )
+                record("hybrid_order_" + bot_name.replace(" ", "_"), bool(order),
+                       order.group(0).strip() if order else "no deterministic hybrid order")
+            listing_code, listing_body = srv.rawcmd("/bot list")
+            list_ok = listing_code == 200 and "body=running" in listing_body.lower()
+            record("hybrid_bot_list_processes", list_ok,
+                   f"HTTP {listing_code}; body-running={'yes' if list_ok else 'no'}")
+            remove_indices = (1, 0) if summary["two_bodies"] else (0,)
+            for index in remove_indices:
+                remove_base = len(srv.log())
+                remove_code, _ = srv.rawcmd(f"/bot remove {index}")
+                removed = srv.wait_log(
+                    r"\[bot\] remove slot=" + str(index) + r" name=",
+                    15, start=remove_base,
+                )
+                record(f"hybrid_remove_{index}", remove_code == 200 and bool(removed),
+                       f"HTTP {remove_code}; removed={'yes' if removed else 'no'}")
+            all_ok = all(x["status"] == "PASS" for x in steps)
+            summary["passed"] = all_ok
+            return
         if not m:
             print(srv.log()[-3000:])
             return
@@ -446,24 +495,23 @@ def main():
                 srv.fh.close()
             except Exception:
                 pass
-        restore_files(bdir)
+        restore_files(bdir, had_plugin_cfg)
         shutil.rmtree(bdir, ignore_errors=True)
         record("restore_config_and_db", True, "config.json + tshock.sqlite restored byte-for-byte")
-
-    all_ok = all(x["status"] == "PASS" for x in steps)
-    summary["passed"] = all_ok
-    summary["log_excerpt"] = [
-        line for line in srv.log().splitlines()
-        if any(k in line for k in ("[TerrariaBot] action", "[TerrariaBot] chat [", "chat rejected",
-                                   "StartPlaying", "status slot=", "-> [Bot 00001] chat:",
-                                   "[goal]", "[kit]", "[bt] act", "[craft]", "[chest]", "[path]", "[plan]", "[wiki]", "[stage]", "[bt] plan"))
-    ][-80:]
-    with open(SUMMARY_PATH, "w", encoding="utf-8") as f:
-        json.dump(summary, f, ensure_ascii=False, indent=2)
-
-    print(f"RESULT: {'PASS' if all_ok else 'FAIL'} ({sum(1 for x in steps if x['status'] == 'PASS')}/{len(steps)} steps)")
-    print("summary written:", SUMMARY_PATH)
-    sys.exit(0 if all_ok else 1)
+        all_ok = all(x["status"] == "PASS" for x in steps)
+        summary["passed"] = all_ok
+        summary["log_excerpt"] = [
+            line for line in srv.log().splitlines()
+            if any(k in line for k in ("[TerrariaBot] action", "[TerrariaBot] chat [", "chat rejected",
+                                       "StartPlaying", "status slot=", "-> [Bot 00001] chat:",
+                                       "[goal]", "[kit]", "[bt] act", "[craft]", "[chest]", "[path]", "[plan]", "[wiki]", "[stage]", "[bt] plan",
+                                       "[needs-hybrid]", "[order]", "[tel]"))
+        ][-80:]
+        with open(SUMMARY_PATH, "w", encoding="utf-8") as f:
+            json.dump(summary, f, ensure_ascii=False, indent=2)
+        print(f"RESULT: {'PASS' if all_ok else 'FAIL'} ({sum(1 for x in steps if x['status'] == 'PASS')}/{len(steps)} steps)")
+        print("summary written:", SUMMARY_PATH)
+        sys.exit(0 if all_ok else 1)
 
 
 if __name__ == "__main__":
