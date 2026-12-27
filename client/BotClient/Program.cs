@@ -286,6 +286,7 @@ internal sealed class BotSession
     private readonly TileGrid _grid = new();
     private readonly PlayerBody _body;
     private readonly PathExecutor _exec = new();
+    private readonly WorldActions _worldActions;
     private HttpClient? _brain;
     private Timer? _brainTimer;
     private long _lastOrderSeq = -1;
@@ -316,6 +317,14 @@ internal sealed class BotSession
         _opt = options;
         _uuid = uuid;
         _body = new PlayerBody(_grid);
+        _worldActions = new WorldActions(packet =>
+        {
+            Send((INetPacket)packet);
+            return true;
+        }, () =>
+        {
+            lock (_stateLock) return _slotKnown ? _slot : (byte)0;
+        });
     }
 
     public void RequestStop() => _stopRequested = true;
@@ -521,6 +530,34 @@ internal sealed class BotSession
                 var path = PathFinder.FindPath(_grid, new Microsoft.Xna.Framework.Point(sx, sy), new Microsoft.Xna.Framework.Point(x, y));
                 _exec.SetPath(path, new Microsoft.Xna.Framework.Point(x, y));
                 Program.Log($"[order] seq={seq} goto ({x},{y}) path={(path == null ? "null" : path.Count.ToString())}");
+            }
+            else if (kind is "gather" or "build" or "chest" or "item")
+            {
+                int x = doc.RootElement.TryGetProperty("x", out var xp) ? xp.GetInt32() : 0;
+                int y = doc.RootElement.TryGetProperty("y", out var yp) ? yp.GetInt32() : 0;
+                string arg = doc.RootElement.TryGetProperty("arg", out var ap) ? ap.GetString() ?? "" : "";
+                if (kind == "gather")
+                    _worldActions.Mine(new Microsoft.Xna.Framework.Point(x, y), 100);
+                else if (kind == "build" && int.TryParse(arg, out int tileType))
+                    _worldActions.PlaceTile(new Microsoft.Xna.Framework.Point(x, y), (short)tileType, 0);
+                else if (kind == "chest")
+                    _worldActions.OpenChest(new Microsoft.Xna.Framework.Point(x, y));
+                else if (kind == "item")
+                    _worldActions.DropItem(_body.Position, 1, 1, 0);
+                Program.Log($"[order] seq={seq} {kind} ({x},{y}) arg='{arg}'");
+            }
+            else if (kind == "say")
+            {
+                string arg = doc.RootElement.TryGetProperty("arg", out var ap) ? ap.GetString() ?? "" : "";
+                if (arg.Length > 0)
+                {
+                    Send(new TrProtocol.NetPackets.Modules.NetTextModule
+                    {
+                        IsServerSide = false,
+                        TextC2S = new TrProtocol.NetPackets.Modules.TextC2S { Command = "", Text = arg },
+                    });
+                }
+                Program.Log($"[order] seq={seq} say '{arg}'");
             }
             else { _exec.Clear(); Program.Log($"[order] seq={seq} idle"); }
         }
