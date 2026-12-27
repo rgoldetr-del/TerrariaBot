@@ -12,7 +12,7 @@ using static FakePlayer.Plugin;
 namespace FakePlayer;
 
 /// Примечание.
-/// Обработка ITEM-действий (п.12 ТЗ): pickup / drop / wear / give.
+// give.
 /// Всё через серверные операции + SyncEquipment, без клиентской физики подбора.
 /// Примечание.
 internal static class ItemHandler

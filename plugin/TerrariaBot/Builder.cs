@@ -9,7 +9,7 @@ using static FakePlayer.TileUtil;
 namespace FakePlayer;
 
 /// Примечание.
-/// Строительство (задача 4): примитив PlaceBlock + шаблоны pillar / bridge / wall / torch.
+// torch.
 /// Выполняется детерминированно как цель GoalKind="build" (Drive вызывается из GoalDriver.Drive).
 /// Примечание.
 internal static class Builder

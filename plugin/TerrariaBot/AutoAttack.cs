@@ -11,7 +11,7 @@ using static FakePlayer.Plugin;
 namespace FakePlayer;
 
 #region Примечание
-/// Примечание.danmushengchengpeizhi（JSONyingshe）</summary>
+// /// Примечание.
 public class ProjSpawnCfg
 {
     [JsonProperty("danmuming", Order = 1)] public string Name { get; set; } = "";     // Примечание.
@@ -32,7 +32,7 @@ public class ProjSpawnCfg
 #endregion
 
 #region Примечание
-/// Примечание.danmugengxinjieduanpeizhi（JSONyingshe）</summary>
+// /// Примечание.
 public class ProjUpdCfg
 {
     [JsonProperty("danmuming", Order = 1)] public string Name { get; set; } = "";
@@ -40,10 +40,10 @@ public class ProjUpdCfg
     [JsonProperty("shanghai", Order = 3)] public int Dmg = 40;                         // Примечание.
     [JsonProperty("jitui", Order = 4)] public float Kb = 5f;                        // Примечание.
     [JsonProperty("gengxinjiangehaomiao", Order = 5)] public double Intvl = 500;           // Примечание.
-    [JsonProperty("jiashizhen", Order = 6)] public int PlusLife = 0;                   // Примечание.（zhen）
+    [JsonProperty("jiashizhen", Order = 6)] public int PlusLife = 0;                   // // Примечание.
     [JsonProperty("xinsudu", Order = 7)] public float Spd = 0f;                     // Примечание.
     [JsonProperty("xinsuduxiangliang", Order = 8)] public string VelXY = "0,0";           // Примечание.
-    [JsonProperty("weizhipianyi", Order = 9)] public string OffXY = "0,0";             // Примечание.（ge）
+    [JsonProperty("weizhipianyi", Order = 9)] public string OffXY = "0,0";             // // Примечание.
     [JsonProperty("xuanzhuanjiaodu", Order = 10)] public float Rot = 0f;                  // Примечание.
     [JsonProperty("banjingpianyi", Order = 11)] public float Rad = 0f;                  // Примечание.
     [JsonProperty("jiuzhuizongqiangdu", Order = 12)] public float Homing = 0f;             // Примечание.
@@ -57,7 +57,7 @@ public class ProjUpdCfg
 #endregion
 
 #region Примечание
-/// Примечание.wuqiyudanmudebangdingguanxi（JSONyingshe）</summary>
+// /// Примечание.
 public class ProjWeaponBind
 {
     [JsonProperty("wupinming", Order = 1)] public string Name { get; set; } = "";      // Примечание.
@@ -97,8 +97,8 @@ public static class AutoAttack
     #endregion
 
     #region Примечание
-    /// <summary>
-/// </summary>
+    /// Примечание.
+/// Примечание.
     /// Примечание.
     /// Примечание.
     /// Примечание.
@@ -202,8 +202,8 @@ public static class AutoAttack
     #endregion
 
     #region Примечание
-    /// <summary>
-/// </summary>
+    /// Примечание.
+/// Примечание.
     /// Примечание.
     public static float GetAtkRange(Item wpn, NPC target)
     {
@@ -253,8 +253,8 @@ public static class AutoAttack
     #endregion
 
     #region Примечание
-    /// <summary>
-/// </summary>
+    /// Примечание.
+/// Примечание.
     /// Примечание.
     /// Примечание.
     /// Примечание.
@@ -514,7 +514,7 @@ public static class AutoAttack
                 proj.type = up.NewId;
                 changed = true;
             }
-            // ewaizengjiachixushijian
+            // Примечание.
             if (up.PlusLife != 0)
             {
                 proj.timeLeft += up.PlusLife;
@@ -574,7 +574,7 @@ public static class AutoAttack
                 proj.velocity = proj.velocity.RotatedBy(up.Rot * Math.PI / 180);
                 changed = true;
             }
-            // weizhipianyi
+            // Примечание.
             if (!string.IsNullOrEmpty(up.OffXY) && up.OffXY != "0,0")
             {
                 proj.position += PxUtil.ToVec(up.OffXY);
@@ -676,7 +676,7 @@ public static class AutoAttack
     {
         if (SpawnCache.TryGetValue(name, out var cfg)) return cfg;   // Примечание.
         var path = SpawnPath(name);
-        if (!File.Exists(path)) return null;                         // wenjianbucunzai
+        if (!File.Exists(path)) return null;                         // Примечание.
         cfg = JsonConvert.DeserializeObject<ProjSpawnCfg>(File.ReadAllText(path));
         if (cfg != null) SpawnCache[name] = cfg;                     // Примечание.
         return cfg;

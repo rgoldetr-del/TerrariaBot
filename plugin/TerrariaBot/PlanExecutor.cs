@@ -30,7 +30,7 @@ internal sealed class BotPlan
 /// Примечание.
 /// Задача 5: план LLM = blocks (0–4 instant: say/do/wait) + goal (опционально) + on_fail.
 /// Выполняется детерминированно в главном потоке (BotBridge.Update -> Tick).
-/// Логи: [plan] start / step i/n / goal / fail.
+// fail.
 /// Примечание.
 internal static class PlanExecutor
 {

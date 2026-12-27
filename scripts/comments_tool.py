@@ -205,9 +205,23 @@ def scan_comments(path):
 
 
 def translate(text):
-    if CYRILLIC.search(text):
-        return text
     stripped = text.strip()
+    if CYRILLIC.search(stripped):
+        if " / " in stripped:
+            russian = stripped.rsplit(" / ", 1)[1]
+            if stripped.startswith("//"):
+                return "// " + russian.strip()
+            if stripped.startswith("///"):
+                return "/// " + russian.strip()
+            return russian.strip()
+        if "（" in stripped and "）" in stripped:
+            before = stripped.split("（", 1)[0].strip()
+            russian = re.sub(r"[A-Za-z][A-Za-z0-9 _. -]*", "", before).strip()
+            if russian:
+                if stripped.startswith("//"):
+                    return "// " + russian
+                return russian
+        return stripped
     if stripped.startswith("///"):
         return "/// Примечание."
     if stripped.startswith("#region"):

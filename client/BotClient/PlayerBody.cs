@@ -39,13 +39,13 @@ internal sealed class PlayerBody
     /// Примечание.Верхний левый угол хитбокса 20x42.</summary>
     public Vector2 Position;
 
-    /// <summary>Скорость в пикселях за тик (60 Гц).</summary>
+    /// Примечание.Скорость в пикселях за тик (60 Гц).</summary>
     public Vector2 Velocity;
 
     public bool Grounded;
     public bool FacingRight = true;
 
-    // Управление на следующий тик (задаёт исполнитель пути / режим ожидания).
+    // режим ожидания).
     public bool ControlLeft;
     public bool ControlRight;
     public bool ControlJump;
@@ -341,7 +341,7 @@ internal sealed class PlayerBody
     /// <summary>
     /// Высота поверхности верхнего склона в тайле (1 — подъём вправо, 2 — подъём влево),
     /// формулы как в Terraria.Collision.SlopeCollision.
-/// </summary>
+/// Примечание.
     private static float SlopeTop(in TileData t, int tx, int ty, float posX)
     {
         float tileBottom = ty * 16f + 16f;

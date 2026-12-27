@@ -10,7 +10,7 @@ namespace FakePlayer;
 using static FakePlayer.TileUtil;
 
 /// Примечание.
-/// Детерминированный исполнитель автономных целей (GATHER / FIGHT / EXPLORE).
+// EXPLORE).
 /// LLM выбирает цель, а этот слой сам ищет тайлы/мобов, строит путь (PathFinder),
 /// копает по пути (TryDigBlockingTile) и доводит действие до результата.
 /// Результат пишется в дневник и возвращается в чат (TALK/decision log).
@@ -244,7 +244,7 @@ internal static class GoalDriver
                     Finish(dp, msg, $"no-tool:{err}");
                     return;
                 }
-                // lava / empty / too-far — пропускаем тайл и ищем другой.
+                // too-far — пропускаем тайл и ищем другой.
                 dp.GoalTargetX = -1;
                 dp.GoalTargetY = -1;
                 dp.GoalNextSearchTick = Plugin.Tick + 10;
@@ -271,7 +271,7 @@ internal static class GoalDriver
         }
     }
 
-    /// <summary>Тайл сломан нашим TileDigger: подбираем дроп с земли и засчитываем добычу.</summary>
+    /// Примечание.Тайл сломан нашим TileDigger: подбираем дроп с земли и засчитываем добычу.</summary>
     private static void FinishGatherTile(DummyPlayer dp, Player plr, string trade, int gainType, int tx, int ty)
     {
         string name = dp.TSPlayer?.Name ?? "bot";
@@ -658,7 +658,7 @@ internal static class GoalDriver
     /// Копает твёрдый тайл в колонке waypoint (тело ny или голова ny-1), чтобы бот мог пройти.
     /// Возвращает true, если копка идёт/начата — боту нужно стоять на месте.
     /// Целевой тайл добычи (goalTx, goalTy) не трогаем — его копает DriveGather через TileDigger.
-/// </summary>
+/// Примечание.
     private static bool DigForPath(DummyPlayer dp, Player plr, Vector2 wp, int goalTx, int goalTy)
     {
         int nx = (int)(wp.X / 16f);

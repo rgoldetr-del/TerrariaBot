@@ -13,7 +13,7 @@ using static FakePlayer.Plugin;
 namespace FakePlayer;
 
 /// Примечание.
-/// Обработка CHEST-действий (п.13 ТЗ): list / search / take / store.
+// store.
 /// Бот работает с Main.chest[] напрямую (in-process fake player),
 /// синхронизация клиентов — PacketTypes.ChestItem, инвентарь — SyncEquipment.
 /// Если сундук дальше 4 тайлов — телепорт (до шага 5 с pathfinding).

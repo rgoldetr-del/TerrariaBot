@@ -12,7 +12,7 @@ using static FakePlayer.TileUtil;
 
 /// Примечание.
 /// Копка инструментом (задача 3): не мгновенное удаление тайла, а прогресс по времени
-/// (hardness * 60 / power тиков), выбор кирки/топора из инвентаря, дроп предметов
+// power тиков), выбор кирки/топора из инвентаря, дроп предметов
 /// через KillTile_GetItemDrops + Item.NewItem.
 /// Примечание.
 internal static class TileDigger

@@ -261,7 +261,7 @@ internal static class Program
             """);
     }
 
-    /// <summary>Стабильный UUID устройства для аккаунта: одинаковый между перезапусками тела.</summary>
+    /// Примечание.Стабильный UUID устройства для аккаунта: одинаковый между перезапусками тела.</summary>
     private static string DeriveUuid(string name)
     {
         byte[] hash = MD5.HashData(Encoding.UTF8.GetBytes("TerrariaBot:client:" + name));
@@ -275,9 +275,9 @@ internal static class Program
         => Console.Error.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] [ошибка] {message}");
 }
 
-/// <summary>
+/// Примечание.
 /// Сессия тела: рукопожатие как у обычного клиента, приём секций мира и лог позиции.
-/// </summary>
+/// Примечание.
 internal sealed class BotSession
 {
     private readonly ProtocolConnection _conn;
@@ -865,7 +865,7 @@ internal sealed class BotSession
     /// <summary>
     /// Перевод тайла спавна в верхний левый угол хитбокса игрока (20x42 px):
     /// центр по X и ноги на верхней границе тайла спавна.
-/// </summary>
+/// Примечание.
     private static Vector2 TileToPixel(int tileX, int tileY)
         => new(tileX * 16 + 8 - 10, tileY * 16 - 42);
 }
