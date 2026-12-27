@@ -350,6 +350,10 @@ internal sealed class BotSession
     private byte _activePickPower = 35;
     private int _activePickAnimation = 15;
     private bool _activeOrderDone;
+    private long _idleSinceMs;
+    private long _nextIdleActionMs;
+    private long _idleActionUntilMs;
+    private int _idleDirection;
     private readonly object _stateLock = new();
 
     private byte _slot;
@@ -565,6 +569,7 @@ internal sealed class BotSession
             {
                 _exec.Tick(_body);
                 TickActiveOrder();
+                TickIdleMicroAction();
                 _body.Tick(Environment.TickCount64);
                 doorRequest = _body.TakePendingDoor();
             }
@@ -734,6 +739,34 @@ internal sealed class BotSession
                     _combatActions.Strike(npcSlot, 10, 2f, Random.Shared.Next(100) < 10, npcPosition, _body.Center, 15);
                 break;
         }
+    }
+
+    private void TickIdleMicroAction()
+    {
+        long now = Environment.TickCount64;
+        if (_exec.State != "idle")
+        {
+            _idleSinceMs = 0;
+            _idleActionUntilMs = 0;
+            _body.ClearControls();
+            return;
+        }
+        if (_idleSinceMs == 0) _idleSinceMs = now;
+        if (now - _idleSinceMs < 30_000) return;
+
+        if (now < _idleActionUntilMs)
+        {
+            _body.ControlLeft = _idleDirection < 0;
+            _body.ControlRight = _idleDirection > 0;
+            return;
+        }
+
+        _body.ClearControls();
+        if (now < _nextIdleActionMs) return;
+        _idleDirection = Random.Shared.Next(2) == 0 ? -1 : 1;
+        _body.FacingRight = _idleDirection > 0;
+        _idleActionUntilMs = now + Random.Shared.Next(450, 850);
+        _nextIdleActionMs = now + Random.Shared.Next(20_000, 60_001);
     }
 
     private void MaybeTelemetry()
