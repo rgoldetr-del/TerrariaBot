@@ -48,7 +48,7 @@ internal class Configuration
     [JsonProperty("AutoStartHold", Order = 78)]
     public bool AutoStartHold { get; set; } = false;
     [JsonProperty("HybridMode", Order = 81)]
-    public bool HybridMode { get; set; } = false;
+    public bool HybridMode { get; set; } = true;
     [JsonProperty("CommandWhitelist", Order = 79)]
     public List<string> CommandWhitelist { get; set; } = new();
     [JsonProperty("CommandCooldownMs", Order = 80)]
