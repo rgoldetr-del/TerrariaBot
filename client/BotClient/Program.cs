@@ -481,11 +481,11 @@ internal sealed class BotSession
                 int headTy = (int)Math.Floor((_body.Position.Y + 1f) / 16f);
                 if (_grid.IsLoadedAt(cx, footTy) && _grid.IsLoadedAt(cx, headTy))
                     _physicsActive = true;
-                    _exec.Tick(_body);
             }
 
             if (_physicsActive)
             {
+                _exec.Tick(_body);
                 _body.Tick(Environment.TickCount64);
                 doorRequest = _body.TakePendingDoor();
             }

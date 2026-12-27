@@ -1,15 +1,17 @@
-// TerrariaBot: минимальный HTTP мозг->тело (P1): GET /order, POST /telemetry.
+// TerrariaBot: HTTP мост мозг->тело: приказы, телеметрия и чат (P1.3/P4).
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 namespace FakePlayer;
 
 internal static class BrainHttp
 {
     private static HttpListener? _l; private static Thread? _t;
     private static long _seq;
-    private static readonly ConcurrentDictionary<string, (long seq, string kind, int x, int y)> _orders = new();
+    private static readonly ConcurrentDictionary<string, (long seq, string kind, int x, int y, string arg, int ttlTicks)> _orders = new();
     private static readonly ConcurrentDictionary<string, string> _tel = new();
+    private static readonly ConcurrentDictionary<string, string> _say = new();
 
     internal static void Start(int port)
     {
@@ -19,8 +21,11 @@ internal static class BrainHttp
     }
     internal static void Stop() { try { _l?.Stop(); _l?.Close(); } catch { } _l = null; }
     internal static void SetOrder(string name, string kind, int x, int y)
-        => _orders[name] = (Interlocked.Increment(ref _seq), kind, x, y);
+        => SetOrder(name, kind, x, y, "", 0);
+    internal static void SetOrder(string name, string kind, int x, int y, string arg, int ttlTicks)
+        => _orders[name] = (Interlocked.Increment(ref _seq), kind, x, y, arg ?? "", Math.Max(0, ttlTicks));
     internal static string? Tel(string name) => _tel.TryGetValue(name, out var s) ? s : null;
+    internal static void Say(string name, string text) => _say[name] = text;
 
     private static void Loop()
     {
@@ -36,13 +41,47 @@ internal static class BrainHttp
         string body = ""; int code = 200;
         if (path == "/order" && c.Request.HttpMethod == "GET")
         {
-            var o = _orders.TryGetValue(name, out var v) ? v : (0, "idle", 0, 0);
-            body = $"{{\"seq\":{o.seq},\"kind\":\"{o.kind}\",\"x\":{o.x},\"y\":{o.y}}}";
+            var o = _orders.TryGetValue(name, out var v) ? v : (0, "idle", 0, 0, "", 0);
+            using var ms = new MemoryStream();
+            using (var jw = new Utf8JsonWriter(ms))
+            {
+                jw.WriteStartObject();
+                jw.WriteNumber("seq", o.seq);
+                jw.WriteString("kind", o.kind);
+                jw.WriteNumber("x", o.x);
+                jw.WriteNumber("y", o.y);
+                jw.WriteString("arg", o.arg);
+                jw.WriteNumber("ttlTicks", o.ttlTicks);
+                jw.WriteEndObject();
+            }
+            body = Encoding.UTF8.GetString(ms.ToArray());
         }
         else if (path == "/telemetry" && c.Request.HttpMethod == "POST")
         {
             using var r = new StreamReader(c.Request.InputStream, Encoding.UTF8);
-            _tel[name] = r.ReadToEnd(); body = "{\"ok\":true}";
+            string json = r.ReadToEnd();
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                string botName = doc.RootElement.TryGetProperty("name", out var n) ? n.GetString() ?? name : name;
+                _tel[botName] = json;
+            }
+            catch { }
+            body = "{\"ok\":true}";
+        }
+        else if (path == "/say" && c.Request.HttpMethod == "POST")
+        {
+            using var r = new StreamReader(c.Request.InputStream, Encoding.UTF8);
+            string json = r.ReadToEnd();
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                string botName = doc.RootElement.TryGetProperty("name", out var n) ? n.GetString() ?? name : name;
+                string text = doc.RootElement.TryGetProperty("text", out var t) ? t.GetString() ?? "" : "";
+                if (text.Length > 0 && botName.Length > 0) _say[botName] = text;
+            }
+            catch { }
+            body = "{\"ok\":true}";
         }
         else { code = 404; body = "{\"err\":\"not-found\"}"; }
         var buf = Encoding.UTF8.GetBytes(body);

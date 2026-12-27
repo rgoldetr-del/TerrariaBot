@@ -142,6 +142,32 @@ internal static class BtCmd
                 BrainHttp.SetOrder(Fakes[ii]!.TSPlayer.Name, "idle", 0, 0);
                 Reply(args, $"order idle -> {Fakes[ii]!.TSPlayer.Name}"); break;
             }
+            case "goto-name":
+            {
+                if (args.Parameters.Count < 4 ||
+                    !int.TryParse(args.Parameters[2], out int nx) ||
+                    !int.TryParse(args.Parameters[3], out int ny))
+                {
+                    Reply(args, "usage: bt goto-name <name> <x> <y>");
+                    break;
+                }
+                string name = args.Parameters[1];
+                BrainHttp.SetOrder(name, "goto", nx, ny);
+                Reply(args, $"order goto ({nx},{ny}) -> {name}");
+                break;
+            }
+            case "idle-name":
+            {
+                if (args.Parameters.Count < 2)
+                {
+                    Reply(args, "usage: bt idle-name <name>");
+                    break;
+                }
+                string name = args.Parameters[1];
+                BrainHttp.SetOrder(name, "idle", 0, 0);
+                Reply(args, $"order idle -> {name}");
+                break;
+            }
         }
     }
 
