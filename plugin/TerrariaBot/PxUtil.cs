@@ -218,7 +218,7 @@ public static class PxUtil
         plr?.TPlayer != null && CheckHPCondition(hpValue, hpRatio, plr.TPlayer.statLife, plr.TPlayer.statLifeMax2);
     
     // Примечание.
-    public static bool CheckCountCondition(int required, int actual, string typeName, StringBuilder message = null)
+    public static bool CheckCountCondition(int required, int actual, string typeName, StringBuilder? message = null)
     {
         if (required == 0) return true;
         

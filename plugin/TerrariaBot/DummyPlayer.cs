@@ -356,9 +356,9 @@ internal class DummyPlayer
     #region jiantingsuoyoubaochuliqi
     public void InternalOn()
     {
-        this.On<StatusText>(s => { Plugin.Log($"<- [{PlayerInfo.Name}] StatusText: {s.Text}"); OnChat?.Invoke(this, s.Text, new TrColor()); });
-        this.On<TextS2C>(t => { Plugin.Log($"<- [{PlayerInfo.Name}] TextS2C: {t.Text}"); OnChat?.Invoke(this, t.Text, t.Color); });
-        this.On<SmartTextMessage>(t => { Plugin.Log($"<- [{PlayerInfo.Name}] SmartTextMessage: {t.Text}"); OnChat?.Invoke(this, t.Text, t.Color); });
+        this.On<StatusText>(s => { var text = s.Text ?? new NetworkText("", NetworkText.Mode.Literal); Plugin.Log($"<- [{PlayerInfo.Name}] StatusText: {text}"); OnChat?.Invoke(this, text, new TrColor()); });
+        this.On<TextS2C>(t => { var text = t.Text ?? new NetworkText("", NetworkText.Mode.Literal); Plugin.Log($"<- [{PlayerInfo.Name}] TextS2C: {text}"); OnChat?.Invoke(this, text, t.Color); });
+        this.On<SmartTextMessage>(t => { var text = t.Text ?? new NetworkText("", NetworkText.Mode.Literal); Plugin.Log($"<- [{PlayerInfo.Name}] SmartTextMessage: {text}"); OnChat?.Invoke(this, text, t.Color); });
         this.On<Kick>(k => { Plugin.LogError($"<- [{PlayerInfo.Name}] Kicked: " + k.Reason); OnMessage?.Invoke(this, "Kicked: " + k.Reason); Close(); });
         this.On<RequestPassword>(_ => Plugin.Log($"<- [{PlayerInfo.Name}] RequestPassword"));
 

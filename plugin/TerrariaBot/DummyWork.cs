@@ -36,7 +36,7 @@ internal static class DummyWork
     public static void DoWork(DummyPlayer dp)
     {
         // Примечание.
-        var plr = dp.TSPlayer.TPlayer;
+        var plr = dp.TSPlayer?.TPlayer;
         if (plr == null) return;
 
         // Смертность и респаун: без босса — мгновенно, при боссе — ждём таймер.
@@ -120,7 +120,9 @@ internal static class DummyWork
 
         // gongjifenzhi（cunzaididui NPC qiekeyigongji） / копка (задача 3): анимация и запрет движения.
         bool digging = TileDigger.Active(dp);
-        byte SelSlot = (byte)Math.Clamp(digging && dp.DigToolSlot >= 0 ? dp.DigToolSlot : dp.WeaponSlot, 0, plr.inventory.Length - 1);
+        var inventory = plr.inventory;
+        int inventoryLength = inventory?.Length ?? 0;
+        byte SelSlot = (byte)Math.Clamp(digging && dp.DigToolSlot >= 0 ? dp.DigToolSlot : dp.WeaponSlot, 0, Math.Max(0, inventoryLength - 1));
         if (digging)
         {
             // Во время копки стоим на месте и «машем» инструментом в сторону тайла.
@@ -135,9 +137,9 @@ internal static class DummyWork
             ctrl.IsUsingItem = true;
             misc3.AutoReuseAllWeapons = true;
             misc3.LastItemUseAttemptSuccess = true;
-            if (dp.DigSwingCD <= 0)
+            if (dp.DigSwingCD <= 0 && inventory != null)
             {
-                var tool = plr.inventory[Math.Clamp(dp.DigToolSlot, 0, plr.inventory.Length - 1)];
+                var tool = inventory[Math.Clamp(dp.DigToolSlot, 0, Math.Max(0, inventory.Length - 1))];
                 int swing = Math.Max(1, tool.useAnimation);   // ванильный темп замаха
                 plr.itemAnimation = swing;
                 plr.itemTime = Math.Max(1, tool.useTime);
@@ -170,7 +172,9 @@ internal static class DummyWork
             Vector2 aimDir = npc.Center - plr.Center;
             plr.itemRotation = (float)Math.Atan2(aimDir.Y * plr.direction, aimDir.X * plr.direction);
 
-            var wpn = plr.inventory[plr.selectedItem];
+            var wpn = inventory != null && plr.selectedItem >= 0 && plr.selectedItem < inventory.Length
+                ? inventory[plr.selectedItem]
+                : null;
             if (wpn != null && !wpn.IsAir)
                 plr.itemAnimation = wpn.useAnimation;
 

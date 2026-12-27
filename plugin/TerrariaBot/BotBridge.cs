@@ -882,7 +882,8 @@ internal static class BotBridge
                 break;
             case "STATUS":
             {
-                var pl = dummy.TSPlayer.TPlayer;
+                var pl = dummy.TSPlayer?.TPlayer;
+                if (pl == null) { Reply(dummy, "Игрок ещё не создан."); break; }
                 Reply(dummy, $"Я на ({(int)(pl.position.X / 16f)}, {(int)(pl.position.Y / 16f)}), HP {pl.statLife}/{pl.statLifeMax}.");
                 break;
             }

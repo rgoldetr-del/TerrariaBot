@@ -338,11 +338,12 @@ internal static class BtCmd
             }
             catch (Exception ex) { Plugin.LogError("[bt] save RoleLocked failed", ex); }
             string sword = "(none)";
-            var pl = fake.TSPlayer.TPlayer;
+            var pl = fake.TSPlayer?.TPlayer;
+            if (pl == null) { Reply(args, $"fake #{idx} has no player"); return; }
             if (pl.inventory != null && pl.inventory.Length > 0 && !pl.inventory[0].IsAir)
                 sword = $"{pl.inventory[0].type}x{pl.inventory[0].stack}";
-            Reply(args, $"equipped role '{roleName}' on {fake.TSPlayer.Name} (slot 0: {sword})");
-            Plugin.Log($"[bt] equip slot={idx} name='{fake.TSPlayer.Name}' role='{roleName}' tier={data.Tier} item0={sword}");
+            Reply(args, $"equipped role '{roleName}' on {fake.TSPlayer?.Name ?? "?"} (slot 0: {sword})");
+            Plugin.Log($"[bt] equip slot={idx} name='{fake.TSPlayer?.Name ?? "?"}' role='{roleName}' tier={data.Tier} item0={sword}");
         }
         catch (Exception ex)
         {
