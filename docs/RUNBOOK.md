@@ -36,8 +36,7 @@
 dotnet build plugin\TerrariaBot\TerrariaBot.csproj -c Release
 ```
 
-Ожидается 0 ошибок. Два старых предупреждения (`CS8625` в `PxUtil.cs`, `CS8604` в `DummyPlayer.cs`)
-не относятся к изменениям и не трогаются.
+Ожидается 0 ошибок и 0 warning после финальной фазы P8.
 
 ## Деплой
 
@@ -45,6 +44,28 @@ dotnet build plugin\TerrariaBot\TerrariaBot.csproj -c Release
 $wd = "vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0"
 Copy-Item "plugin\TerrariaBot\bin\Release\net9.0\TerrariaBot.dll" "$wd\ServerPlugins\TerrariaBot.dll" -Force
 ```
+
+## Гибридный режим мозг+тело
+
+Собрать тело:
+
+```powershell
+dotnet build client\BotClient\BotClient.csproj -c Release
+```
+
+В конфиге плагина включить `"HybridMode": true`, перезагрузить плагин или сервер.
+Команды управления:
+
+```text
+/bot add [count]
+/bot remove <index>
+/bot list
+/bt goto-name <name> <x> <y>
+/bt idle-name <name>
+```
+
+Тело опрашивает `http://127.0.0.1:7778/order` каждые 200 мс. При `HybridMode=true`
+серверный игровой цикл не управляет движением, копкой, бой или уроном бота.
 
 ## Запуск сервера
 

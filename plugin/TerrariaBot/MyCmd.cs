@@ -475,7 +475,7 @@ internal class MyCmd
         {
             // п.2 ТЗ: только стартовый набор (медный меч, кирка, топор), без ролевых 18 предметов.
             StartingKit.Apply(dp);
-            RepelFake(dp);
+            LegacyRepelFake(dp);
         });
 
         dp.On<LoadPlayer>(p =>
@@ -857,7 +857,6 @@ internal class MyCmd
             ItemType = (short)item.type
         };
         dp.SendPacket(pkt);
-        SetNoPick(dp);
     }
     #endregion
 

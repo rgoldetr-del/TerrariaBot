@@ -305,7 +305,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
             // урон считаем на 60 Гц, иначе контакт проскакивает между DoWork
             var pl0 = dp.TSPlayer.TPlayer;
-            if (pl0 != null && !pl0.dead) DummyWork.SimulateIncomingDamage(dp, pl0);
+            if (pl0 != null && !pl0.dead) DummyWork.LegacySimulateIncomingDamage(dp, pl0);
 
             // 6b: стадия развития (wood_age → copper_age → iron_age → hardmode).
             if (Tick % 30 == 0)
@@ -334,7 +334,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
             if (!dp.HoldPosition)
             {
-                DummyWork.RepelFake(dp);   // только бот-об-бота; мобов не отталкиваем
+                DummyWork.LegacyRepelFake(dp);   // только совместимый фейк-режим
             }
             DummyWork.DoWork(dp);      // kaishigongzuo
 

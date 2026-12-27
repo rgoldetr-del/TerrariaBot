@@ -394,9 +394,6 @@ internal class DummyPlayer
         {
             Plugin.Log($"<- [{PlayerInfo.Name}] StartPlaying");
             SendPacket(new RequestWorldInfo());
-            // 6c: тот же удар уже учтён через RegisterHurt (SimulateIncomingDamage) — не считаем дважды.
-            DummyWork.SetNoPick(this);
-            Plugin.Log($"[bot] {TSPlayer?.Name} EncumberingStone set, slot={PlayerSlot}");
         });
 
         // ItemOwner (сервер назначил владельца предмета) НЕ трогаем: раньше здесь отправлялся
@@ -407,7 +404,7 @@ internal class DummyPlayer
         this.On<PlayerHurtV2>(h =>
         {
             if (h.OtherPlayerSlot != this.PlayerSlot) return;
-            // 6c: тот же удар уже учтён через RegisterHurt (SimulateIncomingDamage) — не считаем дважды.
+            // 6c: совместимый расчёт урона не создаёт второй учет в гибридном режиме.
             bool already = Plugin.Tick - LastHurtTick <= 3;
             if (!already) { DamageTakenTotal += h.Damage; HitsTaken++; }
             Plugin.Log($"[combat] {PlayerInfo.Name} hurt dmg={h.Damage} totalTaken={DamageTakenTotal} hp={TSPlayer?.TPlayer?.statLife}/{TSPlayer?.TPlayer?.statLifeMax}");

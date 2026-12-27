@@ -41,7 +41,7 @@ internal static class DummyWork
 
         // Смертность и респаун: без босса — мгновенно, при боссе — ждём таймер.
         if (plr.dead) { HandleDead(dp, plr); return; }
-        SimulateIncomingDamage(dp, plr);
+        LegacySimulateIncomingDamage(dp, plr);
         if (plr.dead) { HandleDead(dp, plr); return; }
 
         // Отложенная проверка применения роли (сервер применяет SyncEquipment из сети с задержкой).
@@ -441,8 +441,8 @@ internal static class DummyWork
     npc?.active == true && Config.BlockNpc.Contains(npc.type);
     #endregion
 
-    #region RepelFake - jiarenzhijiandepaichi（fangchongdie）
-    public static void RepelFake(DummyPlayer dp)
+    #region LegacyRepelFake - совместимый режим старого фейка
+    public static void LegacyRepelFake(DummyPlayer dp)
     {
         if (!dp.Active || !dp.IsPlaying || Fakes is null) return;
 
@@ -472,11 +472,11 @@ internal static class DummyWork
     }
     #endregion
 
-    #region RepelNpc - jiarenyuguaiwuzhijiandepaichi
+    #region LegacyRepelNpc - совместимый режим старого фейка
     /// <summary>
     /// dangjiarenyuguaiwupengzhuangxiangchongdieshi，kuaisudankai
     /// </summary>
-    public static void RepelNpc(DummyPlayer dp)
+    public static void LegacyRepelNpc(DummyPlayer dp)
     {
         if (!dp.Active || !dp.IsPlaying || !Config.RepelNpc) return;
 
@@ -805,28 +805,6 @@ internal static class DummyWork
     }
     #endregion
 
-    #region SetNoPick - geijiarentianjiafuzhongshifangzhishiqu
-    /// <summary>
-    /// jianchajiarenbeibaozhongshifouyoufuzhongshi，ruguomeiyouzezaibeibaozuihouyigecaoweitianjiayige。
-    /// fuzhongshikeyifangzhijiarenzidongshiquwupin。
-    /// </summary>
-    /// <param name="dp">jiarenshili</param>
-    public static void SetNoPick(DummyPlayer dp)
-    {
-        var plr = dp.TSPlayer.TPlayer;
-        if (plr.HasItem(ItemID.EncumberingStone)) return;
-        int slot = NetItem.InventoryIndex.Item1 + 49;
-        dp.SendPacket(new SyncEquipment
-        {
-            PlayerSlot = dp.PlayerSlot,
-            ItemSlot = (byte)slot,
-            Stack = 1,
-            Prefix = 0,
-            ItemType = ItemID.EncumberingStone
-        });
-    }
-    #endregion
-
     #region GetV2 - xiangliangzhuanhuanfuzhufangfa
     /// <summary>
     /// jiang TrProtocol shiyongde Color zhuanhuanwei XNA Color。
@@ -842,7 +820,7 @@ internal static class DummyWork
         return false;
     }
 
-    internal static void SimulateIncomingDamage(DummyPlayer dp, Player plr)
+    internal static void LegacySimulateIncomingDamage(DummyPlayer dp, Player plr)
     {
         if (plr.dead || plr.immuneTime > 0) return;
         var pr = new Rectangle((int)plr.position.X, (int)plr.position.Y, plr.width, plr.height);
