@@ -254,6 +254,20 @@ def main():
             list_ok = listing_code == 200 and "body=running" in listing_body.lower()
             record("hybrid_bot_list_processes", list_ok,
                    f"HTTP {listing_code}; body-running={'yes' if list_ok else 'no'}")
+            telemetry = srv.wait_log(
+                r"\[tel\] state=(moving|arrived|acting|idle)",
+                20, start=base,
+            )
+            record("hybrid_telemetry_state", bool(telemetry),
+                   telemetry.group(0).strip() if telemetry else "no telemetry state marker")
+            say_base = len(srv.log())
+            srv.rawcmd("/bt act SAY free:гибрид тест")
+            say_order = srv.wait_log(
+                r"\[order\] seq=\d+ say 'гибрид тест'",
+                20, start=say_base,
+            )
+            record("hybrid_say_order", bool(say_order),
+                   say_order.group(0).strip() if say_order else "no /say order marker")
             remove_indices = (1, 0) if summary["two_bodies"] else (0,)
             for index in remove_indices:
                 remove_base = len(srv.log())
