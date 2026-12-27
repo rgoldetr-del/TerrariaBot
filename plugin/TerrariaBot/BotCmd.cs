@@ -158,6 +158,8 @@ internal static class BotCmd
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
+            int joinDelayMs = Random.Shared.Next(500, 2001);
+            Thread.Sleep(joinDelayMs);
             var process = Process.Start(psi);
             if (process != null)
             {
