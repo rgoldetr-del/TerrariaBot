@@ -37,6 +37,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         Commands.ChatCommands.Add(new Command(MyCmd.prem, MyCmd.MainCmd, MyCmd.cmd, "f"));
         Commands.ChatCommands.Add(new Command(new List<string> { BtCmd.PermUse, BtCmd.PermAdmin }, BtCmd.MainCmd, BtCmd.cmd));
         Commands.ChatCommands.Add(new Command(BotCmd.Perm, BotCmd.MainCmd, BotCmd.cmd));
+        BrainHttp.Start(Config.BrainPort);
         BotBridge.Init();
     }
 
@@ -67,6 +68,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
         }
         base.Dispose(disposing);
+        BrainHttp.Stop();
     }
     #endregion
 

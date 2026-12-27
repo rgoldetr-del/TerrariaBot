@@ -91,6 +91,7 @@ internal class Configuration
     public int DodgeCool { get; set; } = 20;
     [JsonProperty("duobidanmupengzhuangxiangkuoda(ge)", Order = 58)]
     public float DgExpand { get; set; } = 4f;
+    public int BrainPort { get; set; } = 7778;
 
     [JsonProperty("jinzhikaojinNPC", Order = 59)]
     public List<int> BlockNpc { get; set; } = new();     // heimingdanNPC ID

@@ -128,6 +128,20 @@ internal static class BtCmd
             default:
                 Reply(args, "usage: bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index> | bt act <fn> [arg]");
                 break;
+            case "goto":
+            {
+                if (args.Parameters.Count < 4 || !int.TryParse(args.Parameters[1], out int gi) ||
+                    !int.TryParse(args.Parameters[2], out int gx) || !int.TryParse(args.Parameters[3], out int gy) ||
+                    gi < 0 || gi >= Fakes.Length || Fakes[gi] == null) { Reply(args, "usage: bt goto <index> <x> <y>"); break; }
+                BrainHttp.SetOrder(Fakes[gi]!.TSPlayer.Name, "goto", gx, gy);
+                Reply(args, $"order goto ({gx},{gy}) -> {Fakes[gi]!.TSPlayer.Name}"); break;
+            }
+            case "idle":
+            {
+                if (args.Parameters.Count < 2 || !int.TryParse(args.Parameters[1], out int ii) || ii < 0 || ii >= Fakes.Length || Fakes[ii] == null) { Reply(args, "usage: bt idle <index>"); break; }
+                BrainHttp.SetOrder(Fakes[ii]!.TSPlayer.Name, "idle", 0, 0);
+                Reply(args, $"order idle -> {Fakes[ii]!.TSPlayer.Name}"); break;
+            }
         }
     }
 
