@@ -1011,7 +1011,10 @@ internal static class BotBridge
         if (text.Length == 0) return "empty-after-sanitize";
 
         bool isQuestion = text.EndsWith("?") || text.EndsWith("？");
-        dummy.ChatText(text);
+        if (Plugin.Config.HybridMode)
+            BrainHttp.SetOrder(GetBotName(dummy), "say", 0, 0, text, 60);
+        else
+            dummy.ChatText(text);
 
         var name = GetBotName(dummy);
         if (isQuestion) BotMemory.MarkAsked(name, text, Plugin.Tick, state.CurrentGoal);

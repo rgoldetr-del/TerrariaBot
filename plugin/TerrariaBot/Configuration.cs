@@ -47,6 +47,8 @@ internal class Configuration
     public bool BridgeReplies { get; set; } = true;
     [JsonProperty("AutoStartHold", Order = 78)]
     public bool AutoStartHold { get; set; } = false;
+    [JsonProperty("HybridMode", Order = 81)]
+    public bool HybridMode { get; set; } = false;
     [JsonProperty("CommandWhitelist", Order = 79)]
     public List<string> CommandWhitelist { get; set; } = new();
     [JsonProperty("CommandCooldownMs", Order = 80)]

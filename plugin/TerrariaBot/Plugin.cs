@@ -55,6 +55,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             Commands.ChatCommands.RemoveAll(static x =>
                 x.CommandDelegate == MyCmd.MainCmd || x.CommandDelegate == BtCmd.MainCmd || x.CommandDelegate == BotCmd.MainCmd);
             BotBridge.Shutdown();
+            BotCmd.StopAllBodies();
 
             // 1. duankaisuoyoujiarenlianjiebingqingkongshuzu
             for (int i = 0; i < Fakes.Length; i++)
@@ -287,6 +288,9 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         {
             var dp = Fakes[i];
             if (dp == null || !dp.Active || !dp.IsPlaying || dp.TSPlayer == null || !dp.TSPlayer.Active) continue;
+
+            if (Config.HybridMode)
+                continue;
 
             // dijianwuqilengque
             if (dp.UseTime > 0) dp.UseTime--;

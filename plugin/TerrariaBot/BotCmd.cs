@@ -1,4 +1,5 @@
 using TShockAPI;
+using System.Diagnostics;
 using static FakePlayer.Plugin;
 
 namespace FakePlayer;
@@ -11,6 +12,7 @@ internal static class BotCmd
 {
     public const string cmd = "bot";
     public const string Perm = "fake.admin";
+    private static readonly Dictionary<string, Process> BodyProcesses = new(StringComparer.OrdinalIgnoreCase);
 
     internal static void MainCmd(CommandArgs args)
     {
@@ -43,6 +45,17 @@ internal static class BotCmd
                 {
                     Reply(args, $"creating bot(s): {okCount} (copy of '{plr?.Name ?? "?"}')");
                     Plugin.Log($"[bot] add requested by '{plr?.Name ?? "?"}' count={okCount}");
+                    if (Config.HybridMode)
+                    {
+                        for (int i = 0; i < Fakes.Length; i++)
+                        {
+                            var fake = Fakes[i];
+                            if (fake == null || fake.TSPlayer == null) continue;
+                            string name = fake.TSPlayer.Name;
+                            if (BodyProcesses.ContainsKey(name)) continue;
+                            StartBody(name);
+                        }
+                    }
                 }
                 break;
             }
@@ -57,6 +70,7 @@ internal static class BotCmd
                 }
                 var fake = Fakes[idx]!;
                 string name = fake.TSPlayer?.Name ?? "?";
+                StopBody(name);
                 try { fake.Close(); } catch { }
                 Fakes[idx] = null;
                 Reply(args, $"removed bot slot={idx} name='{name}'");
@@ -70,7 +84,10 @@ internal static class BotCmd
                 {
                     var f = Fakes[i];
                     if (f == null) continue;
-                    items.Add($"#{i}:{f.TSPlayer?.Name ?? "?"}({(f.Active && f.IsPlaying ? "playing" : "offline")})");
+                    string name = f.TSPlayer?.Name ?? "?";
+                    bool bodyRunning = BodyProcesses.TryGetValue(name, out var process) &&
+                                       !process.HasExited;
+                    items.Add($"#{i}:{name}({(f.Active && f.IsPlaying ? "playing" : "offline")};body={(bodyRunning ? "running" : "stopped")})");
                 }
                 Reply(args, items.Count == 0 ? "no bots" : "bots: " + string.Join("; ", items));
                 break;
@@ -113,6 +130,77 @@ internal static class BotCmd
 
     private static string FormatCreds(FInfo f)
         => $"creds: name=\"{f.Name}\" password=\"{f.Password}\" uuid=\"{f.UUID}\" team={f.Team}";
+
+    private static void StartBody(string name)
+    {
+        try
+        {
+            var info = DummyInfo.Load(name);
+            if (info == null) return;
+            string? dll = FindBotClient();
+            if (dll == null)
+            {
+                Plugin.Log($"[bot] тело не найдено для '{name}', BotClient.dll отсутствует");
+                return;
+            }
+            var psi = new ProcessStartInfo
+            {
+                FileName = "dotnet",
+                ArgumentList = {
+                    dll,
+                    "--host", "127.0.0.1",
+                    "--port", "7777",
+                    "--name", name,
+                    "--password", info.Password,
+                    "--uuid", info.UUID,
+                    "--brain-url", $"http://127.0.0.1:{Config.BrainPort}",
+                },
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            var process = Process.Start(psi);
+            if (process != null)
+            {
+                BodyProcesses[name] = process;
+                Plugin.Log($"[bot] process started name='{name}' pid={process.Id} dll='{dll}'");
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogError($"[bot] process start failed name='{name}'", ex);
+        }
+    }
+
+    private static string? FindBotClient()
+    {
+        string[] candidates =
+        [
+            Path.Combine(Environment.CurrentDirectory, "BotClient.dll"),
+            Path.Combine(AppContext.BaseDirectory, "BotClient.dll"),
+            Path.Combine(Environment.CurrentDirectory, "client", "BotClient", "bin", "Release", "net9.0", "BotClient.dll"),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "client", "BotClient", "bin", "Release", "net9.0", "BotClient.dll")),
+        ];
+        foreach (string candidate in candidates)
+            if (File.Exists(candidate)) return candidate;
+        return null;
+    }
+
+    private static void StopBody(string name)
+    {
+        if (!BodyProcesses.TryGetValue(name, out var process)) return;
+        try
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            process.Dispose();
+        }
+        catch (Exception ex) { Plugin.LogError($"[bot] process stop failed name='{name}'", ex); }
+        BodyProcesses.Remove(name);
+    }
+
+    internal static void StopAllBodies()
+    {
+        foreach (string name in BodyProcesses.Keys.ToArray()) StopBody(name);
+    }
 
     private static void Reply(CommandArgs args, string text)
     {
