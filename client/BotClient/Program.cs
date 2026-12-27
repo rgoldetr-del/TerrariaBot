@@ -358,6 +358,8 @@ internal sealed class BotSession
     private long _pendingChatAtMs;
     private long _greetingAtMs;
     private bool _greetingSent;
+    private long _hurtUntilMs;
+    private int _hurtDirection;
     private readonly object _stateLock = new();
 
     private byte _slot;
@@ -575,6 +577,7 @@ internal sealed class BotSession
                 TickActiveOrder();
                 TickIdleMicroAction();
                 TickPendingChat();
+                TickHurtReaction();
                 _body.Tick(Environment.TickCount64);
                 doorRequest = _body.TakePendingDoor();
             }
@@ -771,6 +774,16 @@ internal sealed class BotSession
         });
     }
 
+    private void TickHurtReaction()
+    {
+        long now = Environment.TickCount64;
+        if (now >= _hurtUntilMs) return;
+        _body.ControlLeft = _hurtDirection < 0;
+        _body.ControlRight = _hurtDirection > 0;
+        if (now < _hurtUntilMs - 250)
+            _body.ControlJump = _body.Grounded;
+    }
+
     private void TickIdleMicroAction()
     {
         long now = Environment.TickCount64;
@@ -920,7 +933,11 @@ internal sealed class BotSession
 
             case PlayerHurtV2 hurt:
                 if (IsOwnSlot(hurt.OtherPlayerSlot))
+                {
                     Program.Log($"[combat] получен урон {hurt.Damage}");
+                    _hurtUntilMs = Environment.TickCount64 + Random.Shared.Next(500, 1001);
+                    _hurtDirection = Random.Shared.Next(2) == 0 ? -1 : 1;
+                }
                 break;
 
             case PlayerDeathV2 death:
