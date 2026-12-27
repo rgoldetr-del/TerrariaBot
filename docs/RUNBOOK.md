@@ -47,6 +47,8 @@ Copy-Item "plugin\TerrariaBot\bin\Release\net9.0\TerrariaBot.dll" "$wd\ServerPlu
 
 ## Гибридный режим мозг+тело
 
+Гибридный режим является основным режимом запуска.
+
 Собрать тело:
 
 ```powershell
