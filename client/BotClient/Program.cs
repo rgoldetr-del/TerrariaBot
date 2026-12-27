@@ -551,7 +551,7 @@ internal sealed class BotSession
                 if (kind == "gather")
                         _worldActions.Mine(new Microsoft.Xna.Framework.Point(x, y), 100, 15);
                 else if (kind == "build" && int.TryParse(arg, out int tileType))
-                    _worldActions.PlaceTile(new Microsoft.Xna.Framework.Point(x, y), (short)tileType, 0);
+                        _worldActions.PlaceTile(_body.Center, new Microsoft.Xna.Framework.Point(x, y), (short)tileType, 0);
                 else if (kind == "chest")
                     _worldActions.OpenChest(new Microsoft.Xna.Framework.Point(x, y));
                 else if (kind == "item")
@@ -733,6 +733,10 @@ internal sealed class BotSession
 
             case SyncItemDespawn item:
                 lock (_stateLock) _droppedItems.Remove(item.ItemSlot);
+                break;
+
+            case SyncEquipment equipment:
+                _worldActions.SyncInventory((byte)Math.Clamp((int)equipment.ItemSlot, 0, 255), equipment.ItemType, equipment.Stack, equipment.Prefix);
                 break;
 
             case SyncNPC npc:

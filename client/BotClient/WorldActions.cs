@@ -18,6 +18,7 @@ internal sealed class WorldActions
     private long _lastPlaceTick;
     private long _mineUntilTick;
     public bool IsUsingItem { get; private set; }
+    private readonly Dictionary<byte, (short ItemType, short Stack, byte Prefix)> _inventory = new();
 
     public WorldActions(Func<object, bool> send, Func<byte> playerSlot)
     {
@@ -46,10 +47,16 @@ internal sealed class WorldActions
         if (IsUsingItem && now >= _mineUntilTick) IsUsingItem = false;
     }
 
-    public void PlaceTile(Point tile, short tileType, byte style)
+    public void PlaceTile(Vector2 bodyPosition, Point tile, short tileType, byte style)
     {
         long now = Environment.TickCount64;
         if (now - _lastPlaceTick < 100) return;
+        Vector2 tileCenter = new(tile.X * 16 + 8, tile.Y * 16 + 8);
+        if (Vector2.Distance(bodyPosition, tileCenter) > 7f * 16f) return;
+        byte? slot = null;
+        foreach (var pair in _inventory)
+            if (pair.Value.ItemType == tileType && pair.Value.Stack > 0) { slot = pair.Key; break; }
+        if (slot == null) return;
         _lastPlaceTick = now;
         _send(new TileChange
         {
@@ -58,6 +65,15 @@ internal sealed class WorldActions
             TileType = tileType,
             Style = style,
         });
+        var current = _inventory[slot.Value];
+        short stack = (short)Math.Max(0, current.Stack - 1);
+        _inventory[slot.Value] = (current.ItemType, stack, current.Prefix);
+    }
+
+    public void SyncInventory(byte slot, short itemType, short stack, byte prefix)
+    {
+        if (stack <= 0 || itemType <= 0) _inventory.Remove(slot);
+        else _inventory[slot] = (itemType, stack, prefix);
     }
 
     public void OpenChest(Point tile)
