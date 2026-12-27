@@ -173,15 +173,27 @@ internal static class BotCmd
 
     private static string? FindBotClient()
     {
-        string[] candidates =
-        [
-            Path.Combine(Environment.CurrentDirectory, "BotClient.dll"),
-            Path.Combine(AppContext.BaseDirectory, "BotClient.dll"),
-            Path.Combine(Environment.CurrentDirectory, "client", "BotClient", "bin", "Release", "net9.0", "BotClient.dll"),
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "client", "BotClient", "bin", "Release", "net9.0", "BotClient.dll")),
-        ];
-        foreach (string candidate in candidates)
-            if (File.Exists(candidate)) return candidate;
+        var roots = new[] { Environment.CurrentDirectory, AppContext.BaseDirectory }
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string root in roots)
+        {
+            var directory = new DirectoryInfo(root);
+            while (directory != null)
+            {
+                string[] candidates =
+                [
+                    Path.Combine(directory.FullName, "BotClient.dll"),
+                    Path.Combine(directory.FullName, "client", "BotClient", "bin", "Release", "net9.0", "BotClient.dll"),
+                ];
+                foreach (string candidate in candidates)
+                {
+                    string fullPath = Path.GetFullPath(candidate);
+                    if (visited.Add(fullPath) && File.Exists(fullPath)) return fullPath;
+                }
+                directory = directory.Parent;
+            }
+        }
         return null;
     }
 
