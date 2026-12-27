@@ -110,7 +110,7 @@ internal class DummyPlayer
     public long PathStartedTick { get; set; }
     public Point PathTargetPoint { get; set; } = new Point(-1, -1);
 
-    // === Автономные цели (GATHER / FIGHT / EXPLORE): GoalDriver ===
+    // EXPLORE): GoalDriver ===
     public string? GoalKind { get; set; }
     public string? GoalArg { get; set; }
     public int GoalOriginX { get; set; }
@@ -471,8 +471,8 @@ internal class DummyPlayer
     #endregion
 
     #region Примечание
-    /// <summary>
-/// </summary>
+    /// Примечание.
+/// Примечание.
     /// Примечание.
     public string GetStatus()
     {
@@ -529,6 +529,8 @@ internal class DummyPlayer
 
     internal void StrikeNPC(Terraria.NPC npc, int da = 0, float kb = 0f, bool crit = false)
     {
+        var tPlayer = TSPlayer?.TPlayer;
+        if (tPlayer == null) return;
         DamageDealtTotal += da;
         HitsDealt++;
         Plugin.Log($"[combat] {PlayerInfo.Name} hit npc={npc.whoAmI} type={npc.type} name='{npc.FullName}' dmg={da} crit={crit} wpn={WeaponDesc()} npcLifeBefore={npc.life}/{npc.lifeMax} totalDealt={DamageDealtTotal}");
@@ -538,7 +540,7 @@ internal class DummyPlayer
             NPCGeneration = npc.generation,
             Damage = (short)da,
             Knockback = kb,
-            HitDirection = (byte)(this.TSPlayer.TPlayer.Center.X < npc.Center.X ? 1 : 0),
+            HitDirection = (byte)(tPlayer.Center.X < npc.Center.X ? 1 : 0),
             Crit = crit
         });
     }

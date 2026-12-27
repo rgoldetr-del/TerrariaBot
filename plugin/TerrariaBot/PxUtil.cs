@@ -102,7 +102,7 @@ public static class PxUtil
 
     #region Примечание
     // Примечание.
-    public static bool IsValidMst(NPC mst, NPC excludeNpc = null!) => 
+    public static bool IsValidMst(NPC mst, NPC? excludeNpc = null) =>
         mst?.active == true && (excludeNpc == null || mst.whoAmI != excludeNpc.whoAmI);
     
     // Примечание.

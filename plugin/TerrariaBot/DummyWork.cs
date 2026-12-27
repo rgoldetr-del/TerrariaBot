@@ -23,7 +23,7 @@ using Vector2 = Microsoft.Xna.Framework.Vector2;
 namespace FakePlayer;
 using static FakePlayer.TileUtil;
 
-/// Примечание. Примечание.
+/// Примечание. Примечание. Примечание.
 /// Примечание.
 /// Примечание.
 internal static class DummyWork
@@ -118,9 +118,9 @@ internal static class DummyWork
         }
 
 
-        // gongjifenzhi（cunzaididui NPC qiekeyigongji） / копка (задача 3): анимация и запрет движения.
+        // копка (задача 3): анимация и запрет движения.
         bool digging = TileDigger.Active(dp);
-        var inventory = plr.inventory;
+        var inventory = plr?.inventory;
         int inventoryLength = inventory?.Length ?? 0;
         byte SelSlot = (byte)Math.Clamp(digging && dp.DigToolSlot >= 0 ? dp.DigToolSlot : dp.WeaponSlot, 0, Math.Max(0, inventoryLength - 1));
         if (digging)
@@ -129,7 +129,7 @@ internal static class DummyWork
             ctrl.ControlLeft = ctrl.ControlRight = false;
             ctrl.ControlJump = ctrl.ControlUp = false;
             dp.BlockedTimer = 0;
-            bool faceRight = (dp.DigX * 16 + 8) > plr.Center.X;
+            bool faceRight = (dp.DigX * 16 + 8) > plr!.Center.X;
             ctrl.FaceDirection = faceRight;
             plr.ChangeDir(faceRight ? 1 : -1);
             Vector2 aim = new Vector2(dp.DigX * 16 + 8, dp.DigY * 16 + 8) - plr.Center;
@@ -165,7 +165,7 @@ internal static class DummyWork
             misc3.AutoReuseAllWeapons = true;
             misc3.LastItemUseAttemptSuccess = true;
 
-            bool faceRight = npc.Center.X > plr.Center.X;
+            bool faceRight = npc.Center.X > plr!.Center.X;
             ctrl.FaceDirection = faceRight;
             plr.ChangeDir(faceRight ? 1 : -1);
 
@@ -191,7 +191,7 @@ internal static class DummyWork
         dp.SendPacket(new PlayerControls
         {
             PlayerSlot = dp.PlayerSlot,
-            Position = new TrVector2(plr.position.X, plr.position.Y),
+            Position = new TrVector2(plr!.position.X, plr.position.Y),
             Velocity = new TrVector2(vel.X,vel.Y),
             SelectedItem = SelSlot,
             PlayerControlData = ctrl,
@@ -206,7 +206,7 @@ internal static class DummyWork
     #region Примечание
     private static void GetTaget(DummyPlayer dp, Player p, TSPlayer? p2, out Vector2 tarPos, out NPC? npc)
     {
-        // Автономная цель (GATHER / FIGHT / EXPLORE) имеет приоритет над follow/roam.
+        // EXPLORE) имеет приоритет над follow/roam.
         if (GoalDriver.IsActive(dp))
         {
             tarPos = p.Center;
@@ -369,7 +369,7 @@ internal static class DummyWork
         plr.doorHelper.AllowOpeningDoorsByVelocityAloneForATime(20); // Примечание.
 
         Vector2 myPos = plr.position;
-        // [move] диагностика режима: jump / fall / door / walk
+        // walk
         int myTx = (int)(plr.Center.X / 16f), myTy = (int)(plr.Center.Y / 16f);
         int tarTx = (int)(tarPos.X / 16f), tarTy = (int)(tarPos.Y / 16f);
         string mode = "walk";
