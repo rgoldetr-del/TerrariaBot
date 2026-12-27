@@ -507,6 +507,7 @@ internal sealed class BotSession
                 _body.Tick(Environment.TickCount64);
                 doorRequest = _body.TakePendingDoor();
             }
+            _worldActions.Tick(Environment.TickCount64);
 
             packet = BuildControlsPacketLocked(_physicsActive);
         }
@@ -546,7 +547,7 @@ internal sealed class BotSession
                 int y = doc.RootElement.TryGetProperty("y", out var yp) ? yp.GetInt32() : 0;
                 string arg = doc.RootElement.TryGetProperty("arg", out var ap) ? ap.GetString() ?? "" : "";
                 if (kind == "gather")
-                    _worldActions.Mine(new Microsoft.Xna.Framework.Point(x, y), 100);
+                        _worldActions.Mine(new Microsoft.Xna.Framework.Point(x, y), 100, 15);
                 else if (kind == "build" && int.TryParse(arg, out int tileType))
                     _worldActions.PlaceTile(new Microsoft.Xna.Framework.Point(x, y), (short)tileType, 0);
                 else if (kind == "chest")
@@ -609,10 +610,15 @@ internal sealed class BotSession
                 ControlJump = _body.ControlJump,
                 ControlDown = _body.ControlDown,
                 FaceDirection = _body.FacingRight,
+                IsUsingItem = _worldActions.IsUsingItem,
             },
             PlayerMiscData1 = misc1,
             PlayerMiscData2 = default,
-            PlayerMiscData3 = default,
+            PlayerMiscData3 = new PlayerMiscData3
+            {
+                LastItemUseAttemptSuccess = _worldActions.IsUsingItem,
+                AutoReuseAllWeapons = false,
+            },
             SelectedItem = 0,
         };
         if (hasVelocity) packet.Velocity = _body.Velocity;

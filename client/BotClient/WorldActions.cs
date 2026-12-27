@@ -16,6 +16,8 @@ internal sealed class WorldActions
     private readonly Func<byte> _playerSlot;
     private long _lastMineTick;
     private long _lastPlaceTick;
+    private long _mineUntilTick;
+    public bool IsUsingItem { get; private set; }
 
     public WorldActions(Func<object, bool> send, Func<byte> playerSlot)
     {
@@ -23,17 +25,25 @@ internal sealed class WorldActions
         _playerSlot = playerSlot;
     }
 
-    public void Mine(Point tile, byte pickPower)
+    public void Mine(Point tile, byte pickPower, int useAnimationTicks = 15)
     {
         long now = Environment.TickCount64;
-        if (now - _lastMineTick < 100) return;
+        int intervalMs = Math.Max(1, (int)(useAnimationTicks * 1000.0 / 60.0));
+        if (now - _lastMineTick < intervalMs) return;
         _lastMineTick = now;
+        _mineUntilTick = now + intervalMs;
+        IsUsingItem = true;
         _send(new SyncTilePicking
         {
             PlayerSlot = _playerSlot(),
             Position = new Point16((short)tile.X, (short)tile.Y),
             Damage = pickPower,
         });
+    }
+
+    public void Tick(long now)
+    {
+        if (IsUsingItem && now >= _mineUntilTick) IsUsingItem = false;
     }
 
     public void PlaceTile(Point tile, short tileType, byte style)
