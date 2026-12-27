@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Linq;
 using Microsoft.Xna.Framework;
 using Terraria;
@@ -25,6 +26,7 @@ internal static class NeedsDriver
     private const int MaxCraftDepth = 4;
     private const float LowHpFraction = 0.35f;
     private const float EnemyNearTiles = 20f;
+    private static readonly ConcurrentDictionary<string, long> HybridLogTicks = new(StringComparer.OrdinalIgnoreCase);
 
     private enum ActResult { Ready, Started, Failed }
 
@@ -45,7 +47,7 @@ internal static class NeedsDriver
             if (HasHealPotion(plr))
             {
                 BrainHttp.SetOrder(name, "rest", 0, 0, "heal", 600);
-                Plugin.Log($"[needs-hybrid] {name}: rest heal");
+                LogHybrid(name, "rest heal");
                 return;
             }
         }
@@ -55,7 +57,7 @@ internal static class NeedsDriver
         {
             int ex = (int)(enemy.Center.X / 16f), ey = (int)(enemy.Center.Y / 16f);
             BrainHttp.SetOrder(name, "fight", ex, ey, enemy.whoAmI.ToString(System.Globalization.CultureInfo.InvariantCulture), 600);
-            Plugin.Log($"[needs-hybrid] {name}: fight npc={enemy.whoAmI} ({ex},{ey})");
+            LogHybrid(name, $"fight npc={enemy.whoAmI} ({ex},{ey})");
             return;
         }
 
@@ -66,14 +68,14 @@ internal static class NeedsDriver
             if (Vector2.Distance(item.position, plr.Center) > 7f * 16f) continue;
             int ix = (int)(item.Center.X / 16f), iy = (int)(item.Center.Y / 16f);
             BrainHttp.SetOrder(name, "item", ix, iy, "pickup", 300);
-            Plugin.Log($"[needs-hybrid] {name}: pickup item={i}");
+            LogHybrid(name, $"pickup item={i}");
             return;
         }
 
         if (!Main.dayTime && IsSurface(plr))
         {
             BrainHttp.SetOrder(name, "rest", 0, 0, "night", 600);
-            Plugin.Log($"[needs-hybrid] {name}: rest night");
+            LogHybrid(name, "rest night");
             return;
         }
 
@@ -82,21 +84,21 @@ internal static class NeedsDriver
             HasItem(plr, ItemID.WorkBench))
         {
             BrainHttp.SetOrder(name, "craft", stationX, stationY, "workbench", 900);
-            Plugin.Log($"[needs-hybrid] {name}: craft workbench");
+            LogHybrid(name, "craft workbench");
             return;
         }
 
         if (FindNearestOre(plr, state.CurrentStage, out int oreX, out int oreY, out string oreTrade))
         {
             BrainHttp.SetOrder(name, "gather", oreX, oreY, GatherOrderArg(plr, oreTrade), 900);
-            Plugin.Log($"[needs-hybrid] {name}: ore {oreTrade} ({oreX},{oreY})");
+            LogHybrid(name, $"ore {oreTrade} ({oreX},{oreY})");
             return;
         }
 
         if (FindNearestWoodOrStone(plr, out int tx, out int ty, out string trade))
         {
             BrainHttp.SetOrder(name, "gather", tx, ty, GatherOrderArg(plr, trade), 900);
-            Plugin.Log($"[needs-hybrid] {name}: gather {trade} ({tx},{ty})");
+            LogHybrid(name, $"gather {trade} ({tx},{ty})");
             return;
         }
 
@@ -105,6 +107,7 @@ internal static class NeedsDriver
             if (FindNearestTile(plr, TileID.Copper, out tx, out ty))
             {
                 BrainHttp.SetOrder(name, "gather", tx, ty, GatherOrderArg(plr, "copper"), 900);
+                LogHybrid(name, $"gather copper ({tx},{ty})");
                 return;
             }
         }
@@ -112,7 +115,28 @@ internal static class NeedsDriver
         int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
         int wx = cx + (Main.rand.Next(24) - 12), wy = cy + (Main.rand.Next(12) - 6);
         BrainHttp.SetOrder(name, "explore", wx, wy, state.CurrentStage, 900);
-        Plugin.Log($"[needs-hybrid] {name}: explore ({wx},{wy})");
+        LogHybrid(name, $"explore ({wx},{wy})");
+    }
+
+    private static void LogHybrid(string name, string message)
+    {
+        if (!TryReserveHybridLog(name)) return;
+        Plugin.Log($"[needs-hybrid] {name}: {message}");
+    }
+
+    internal static void LogHybridFailure(DummyPlayer dp, Exception ex)
+    {
+        string name = dp.TSPlayer?.Name ?? "bot";
+        if (!TryReserveHybridLog(name)) return;
+        Plugin.LogError($"[needs-hybrid] {name}: tick failed", ex);
+    }
+
+    private static bool TryReserveHybridLog(string name)
+    {
+        long now = Plugin.Tick;
+        if (HybridLogTicks.TryGetValue(name, out long last) && now - last < 5 * 60) return false;
+        HybridLogTicks[name] = now;
+        return true;
     }
 
     private static string GatherOrderArg(Player plr, string trade)

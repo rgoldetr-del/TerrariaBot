@@ -8,11 +8,36 @@ internal sealed class PathExecutor
     private List<Point>? _path; private int _index;
     public string State { get; private set; } = "idle";
     public Point Target { get; private set; }
+    internal int CurrentIndex => _index;
 
     public void SetPath(List<Point>? path, Point target)
     {
         _path = path; _index = 0; Target = target;
         State = path == null ? "failed" : path.Count == 0 ? "arrived" : "moving";
+    }
+    public void UpdateTarget(Point target)
+    {
+        if (Target == target) return;
+        int dx = target.X - Target.X, dy = target.Y - Target.Y;
+        if (_path != null)
+        {
+            if (_path.Count == 0)
+            {
+                _path.Add(target);
+            }
+            else if (State == "arrived")
+            {
+                var end = _path[^1];
+                _path.Add(new Point(end.X + dx, end.Y + dy));
+            }
+            else
+            {
+                var end = _path[^1];
+                _path[^1] = new Point(end.X + dx, end.Y + dy);
+            }
+            if (_index < _path.Count) State = "moving";
+        }
+        Target = target;
     }
     public void Clear() { _path = null; _index = 0; State = "idle"; }
 

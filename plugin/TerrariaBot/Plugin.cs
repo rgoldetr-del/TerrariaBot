@@ -281,7 +281,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             if (Config.HybridMode)
             {
                 try { NeedsDriver.HybridTick(dp); }
-                catch (Exception ex) { Plugin.LogError("[needs-hybrid] tick failed", ex); }
+                catch (Exception ex) { NeedsDriver.LogHybridFailure(dp, ex); }
                 continue;
             }
             continue;

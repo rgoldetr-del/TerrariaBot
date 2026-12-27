@@ -124,7 +124,58 @@ internal static class Program
             if (lavaBarrier != null)
                 throw new InvalidOperationException("лава не должна оставлять проход");
 
-            Console.WriteLine("BotClient selftest: проход — bury=yes flat=yes lava-barrier=no");
+            var mineTarget = new Point(20, 16);
+            var body = new PlayerBody(grid);
+            body.PlaceAt(new Vector2(5 * 16 + 8 - PlayerBody.BoxWidth / 2f, 9 * 16 + 8 - PlayerBody.BoxHeight / 2f));
+            var minePath = OrderDispatcher.FindActionPath(grid, new Point(5, 9), body.Center, mineTarget);
+            if (minePath == null || !OrderDispatcher.IsMine("mine"))
+                throw new InvalidOperationException("приказ mine не построил путь");
+            var mineExecutor = new PathExecutor();
+            mineExecutor.SetPath(minePath, mineTarget);
+            foreach (var waypoint in minePath)
+            {
+                body.PlaceAt(new Vector2(
+                    waypoint.X * 16 + 8 - PlayerBody.BoxWidth / 2f,
+                    waypoint.Y * 16 + 8 - PlayerBody.BoxHeight / 2f));
+                mineExecutor.Tick(body);
+            }
+            if (mineExecutor.State != "arrived")
+                throw new InvalidOperationException("приказ mine не дошёл до цели");
+            var refreshExecutor = new PathExecutor();
+            refreshExecutor.SetPath(new List<Point> { new(10, 10), new(11, 10) }, new Point(11, 10));
+            body.PlaceAt(new Vector2(
+                10 * 16 + 8 - PlayerBody.BoxWidth / 2f,
+                10 * 16 + 8 - PlayerBody.BoxHeight / 2f));
+            refreshExecutor.Tick(body);
+            int pathIndex = refreshExecutor.CurrentIndex;
+            refreshExecutor.UpdateTarget(new Point(12, 10));
+            if (refreshExecutor.CurrentIndex != pathIndex ||
+                refreshExecutor.Target != new Point(12, 10) ||
+                refreshExecutor.State != "moving")
+                throw new InvalidOperationException("обновление координат сбросило путь");
+            int swings = 0;
+            var mineActions = new WorldActions(packet =>
+            {
+                if (packet is SyncTilePicking) swings++;
+                return true;
+            }, () => 0);
+            long mineStartedAt = 0;
+            if (OrderDispatcher.TickMine(grid, mineExecutor, mineActions, mineTarget, 35, 15, ref mineStartedAt, 100))
+                throw new InvalidOperationException("приказ mine завершился до исчезновения тайла");
+            if (swings == 0)
+                throw new InvalidOperationException("приказ mine не отправил SyncTilePicking");
+            grid.SetTile(mineTarget.X, mineTarget.Y, default);
+            if (!OrderDispatcher.TickMine(grid, mineExecutor, mineActions, mineTarget, 35, 15, ref mineStartedAt, 120))
+                throw new InvalidOperationException("приказ mine не отметил исчезнувший тайл как done");
+            string miningAction = OrderDispatcher.TelemetryAction("mine", "arrived", false);
+            string mineTelemetry = OrderDispatcher.FormatTelemetry("selftest", 1, "done", "idle", true, 20, 15);
+            using var telemetry = System.Text.Json.JsonDocument.Parse(mineTelemetry);
+            if (miningAction != "mining" ||
+                telemetry.RootElement.GetProperty("action").GetString() != "idle" ||
+                !telemetry.RootElement.GetProperty("done").GetBoolean())
+                throw new InvalidOperationException("телеметрия приказа mine некорректна");
+
+            Console.WriteLine("BotClient selftest: проход — bury=yes flat=yes lava-barrier=no order-mine=yes");
             return 0;
         }
         catch (Exception ex)
@@ -343,13 +394,19 @@ internal sealed class BotSession
     private Timer? _brainTimer;
     private long _lastOrderSeq = -1;
     private string _lastTelState = "";
+    private string _lastTelAction = "";
+    private bool _lastTelDone;
+    private long _lastTelSeq = -1;
+    private int _lastTelX = int.MinValue;
+    private int _lastTelY = int.MinValue;
     private string _activeOrderKind = "idle";
     private string _activeOrderArg = "";
     private int _activeOrderX;
     private int _activeOrderY;
     private byte _activePickPower = 35;
     private int _activePickAnimation = 15;
-    private bool _activeOrderDone;
+    private bool _activeOrderDone = true;
+    private long _activeActionStartedMs;
     private long _idleSinceMs;
     private long _nextIdleActionMs;
     private long _idleActionUntilMs;
@@ -373,6 +430,7 @@ internal sealed class BotSession
     private bool _physicsActive;
     private readonly Dictionary<short, (Vector2 Position, short ItemType, short Stack, byte Prefix)> _droppedItems = new();
     private readonly Dictionary<int, Vector2> _npcPositions = new();
+    private readonly Dictionary<int, long> _npcSeenAtMs = new();
 
     private Thread? _tickThread;
     private Timer? _heartbeatTimer;
@@ -599,22 +657,37 @@ internal sealed class BotSession
     private void PollBrain()
     {
         if (_brain == null || !_spawned) return;
+        PollSay();
         var url = $"{_opt.BrainUrl.TrimEnd('/')}/order?name={Uri.EscapeDataString(_opt.Name)}";
         using var doc = System.Text.Json.JsonDocument.Parse(_brain.GetStringAsync(url).GetAwaiter().GetResult());
         long seq = doc.RootElement.GetProperty("seq").GetInt64();
-        if (seq <= _lastOrderSeq) return;
-        _lastOrderSeq = seq;
         string kind = doc.RootElement.GetProperty("kind").GetString() ?? "idle";
+        int x = doc.RootElement.TryGetProperty("x", out var targetX) ? targetX.GetInt32() : 0;
+        int y = doc.RootElement.TryGetProperty("y", out var targetY) ? targetY.GetInt32() : 0;
+        string arg = doc.RootElement.TryGetProperty("arg", out var targetArg) ? targetArg.GetString() ?? "" : "";
         lock (_stateLock)
         {
+            if (seq < _lastOrderSeq) return;
+            if (seq == _lastOrderSeq)
+            {
+                if (kind != _activeOrderKind) return;
+                if (x == _activeOrderX && y == _activeOrderY && arg == _activeOrderArg) return;
+                _activeOrderX = x;
+                _activeOrderY = y;
+                _activeOrderArg = arg;
+                _exec.UpdateTarget(new Microsoft.Xna.Framework.Point(x, y));
+                return;
+            }
+            _lastOrderSeq = seq;
             _activeOrderKind = kind;
-            _activeOrderX = doc.RootElement.TryGetProperty("x", out var xp) ? xp.GetInt32() : 0;
-            _activeOrderY = doc.RootElement.TryGetProperty("y", out var yp) ? yp.GetInt32() : 0;
-            _activeOrderArg = doc.RootElement.TryGetProperty("arg", out var ap) ? ap.GetString() ?? "" : "";
+            _activeOrderX = x;
+            _activeOrderY = y;
+            _activeOrderArg = arg;
             _activeOrderDone = false;
+            _activeActionStartedMs = 0;
             _activePickPower = 35;
             _activePickAnimation = 15;
-            if (kind == "gather")
+            if (OrderDispatcher.IsMine(kind))
             {
                 var gatherArgs = _activeOrderArg.Split('|', StringSplitOptions.TrimEntries);
                 if (gatherArgs.Length > 1 && byte.TryParse(gatherArgs[1], out byte pickPower))
@@ -624,22 +697,30 @@ internal sealed class BotSession
             }
 
             var target = new Microsoft.Xna.Framework.Point(_activeOrderX, _activeOrderY);
-            if (kind is "goto" or "explore")
+            switch (kind)
             {
-                var path = PathFinder.FindPath(_grid, CurrentTile(), target);
-                _exec.SetPath(path, target);
-                Program.Log($"[order] seq={seq} {kind} ({target.X},{target.Y}) path={(path == null ? "null" : path.Count.ToString())}");
+                case "goto":
+                case "explore":
+                    _exec.SetPath(PathFinder.FindPath(_grid, CurrentTile(), target), target);
+                    break;
+                case "mine":
+                case "gather":
+                case "attack":
+                case "fight":
+                case "build":
+                case "chest":
+                case "item":
+                    _exec.SetPath(OrderDispatcher.FindActionPath(_grid, CurrentTile(), _body.Center, target), target);
+                    break;
+                case "idle":
+                case "stop":
+                default:
+                    _exec.Clear();
+                    _body.ClearControls();
+                    _activeOrderDone = true;
+                    break;
             }
-            else if (kind is "gather" or "build" or "chest" or "item" or "fight")
-            {
-                var path = FindActionPath(target);
-                _exec.SetPath(path, target);
-                Program.Log($"[order] seq={seq} {kind} ({target.X},{target.Y}) arg='{_activeOrderArg}' path={(path == null ? "null" : path.Count.ToString())}");
-            }
-            else
-            {
-                _exec.Clear();
-            }
+            Program.Log($"[order] seq={seq} {kind} ({target.X},{target.Y}) arg='{_activeOrderArg}' state={_exec.State}");
 
             if (kind == "say")
             {
@@ -654,35 +735,22 @@ internal sealed class BotSession
         }
     }
 
+    private void PollSay()
+    {
+        if (_brain == null) return;
+        var url = $"{_opt.BrainUrl.TrimEnd('/')}/say?name={Uri.EscapeDataString(_opt.Name)}";
+        using var doc = System.Text.Json.JsonDocument.Parse(_brain.GetStringAsync(url).GetAwaiter().GetResult());
+        string text = doc.RootElement.TryGetProperty("text", out var value) ? value.GetString() ?? "" : "";
+        if (string.IsNullOrWhiteSpace(text)) return;
+        lock (_stateLock)
+        {
+            _pendingChatText = text;
+            _pendingChatAtMs = Environment.TickCount64 + Random.Shared.Next(700, 2501);
+        }
+    }
+
     private Microsoft.Xna.Framework.Point CurrentTile()
         => new((int)Math.Floor(_body.Center.X / 16f), (int)Math.Floor(_body.Center.Y / 16f));
-
-    private List<Microsoft.Xna.Framework.Point>? FindActionPath(Microsoft.Xna.Framework.Point target)
-    {
-        const float interactionRange = 7f * 16f;
-        var targetCenter = new Vector2(target.X * 16 + 8, target.Y * 16 + 8);
-        if (Vector2.Distance(_body.Center, targetCenter) <= interactionRange - 24f)
-            return new List<Microsoft.Xna.Framework.Point>();
-
-        var candidates = new[]
-        {
-            new Microsoft.Xna.Framework.Point(target.X - 1, target.Y),
-            new Microsoft.Xna.Framework.Point(target.X + 1, target.Y),
-            new Microsoft.Xna.Framework.Point(target.X, target.Y - 1),
-            new Microsoft.Xna.Framework.Point(target.X, target.Y + 1),
-            new Microsoft.Xna.Framework.Point(target.X - 2, target.Y),
-            new Microsoft.Xna.Framework.Point(target.X + 2, target.Y),
-            new Microsoft.Xna.Framework.Point(target.X, target.Y - 2),
-            new Microsoft.Xna.Framework.Point(target.X, target.Y + 2),
-        };
-        List<Microsoft.Xna.Framework.Point>? best = null;
-        foreach (var candidate in candidates)
-        {
-            var path = PathFinder.FindPath(_grid, CurrentTile(), candidate);
-            if (path != null && (best == null || path.Count < best.Count)) best = path;
-        }
-        return best;
-    }
 
     private void TickActiveOrder()
     {
@@ -690,8 +758,10 @@ internal sealed class BotSession
         var target = new Microsoft.Xna.Framework.Point(_activeOrderX, _activeOrderY);
         switch (_activeOrderKind)
         {
+            case "mine":
             case "gather":
-                if (!_grid.IsActiveAt(target.X, target.Y))
+                if (OrderDispatcher.TickMine(_grid, _exec, _worldActions, target,
+                    _activePickPower, _activePickAnimation, ref _activeActionStartedMs, Environment.TickCount64))
                 {
                     _activeOrderDone = true;
                     _exec.Clear();
@@ -738,12 +808,37 @@ internal sealed class BotSession
                 }
                 break;
             case "fight":
+            case "attack":
                 if (!int.TryParse(_activeOrderArg.Split(',', StringSplitOptions.TrimEntries)[0], out int npcSlot))
+                {
+                    CompleteActiveOrder();
                     break;
+                }
+                long now = Environment.TickCount64;
                 if (_npcPositions.TryGetValue(npcSlot, out Vector2 npcPosition))
-                    _combatActions.Strike(npcSlot, 10, 2f, Random.Shared.Next(100) < 10, npcPosition, _body.Center, 15);
+                {
+                    if (_activeActionStartedMs == 0) _activeActionStartedMs = now;
+                    if (!_npcSeenAtMs.TryGetValue(npcSlot, out long seenAt) || now - seenAt >= 3000)
+                    {
+                        CompleteActiveOrder();
+                        break;
+                    }
+                    if (Vector2.Distance(npcPosition, _body.Center) <= 64f)
+                        _combatActions.Strike(npcSlot, 10, 2f, Random.Shared.Next(100) < 10, npcPosition, _body.Center, 15);
+                }
+                else if (_activeActionStartedMs == 0)
+                    _activeActionStartedMs = now;
+                else if (now - _activeActionStartedMs >= 3000)
+                    CompleteActiveOrder();
                 break;
         }
+    }
+
+    private void CompleteActiveOrder()
+    {
+        _activeOrderDone = true;
+        _exec.Clear();
+        _body.ClearControls();
     }
 
     private void TickPendingChat()
@@ -814,22 +909,30 @@ internal sealed class BotSession
 
     private void MaybeTelemetry()
     {
-        string state; long seq; int tx, ty;
+        string state; string action; bool done; long seq; int tx, ty;
         lock (_stateLock)
         {
             state = _exec.State;
-            if (!_activeOrderDone && state == "arrived" &&
-                _activeOrderKind is "gather" or "build" or "chest" or "item" or "fight")
-                state = "acting";
+            done = _activeOrderDone;
+            action = OrderDispatcher.TelemetryAction(_activeOrderKind, state, done);
+            if (!done && state == "arrived" && action != "idle") state = "acting";
             seq = _lastOrderSeq;
             tx = (int)Math.Floor(_body.Center.X / 16f);
             ty = (int)Math.Floor(_body.Center.Y / 16f);
         }
-        if (state == _lastTelState || _brain == null) return;
+        if (_brain == null ||
+            (state == _lastTelState && action == _lastTelAction && done == _lastTelDone &&
+             seq == _lastTelSeq && tx == _lastTelX && ty == _lastTelY))
+            return;
         _lastTelState = state;
-        var json = $"{{\"name\":{System.Text.Json.JsonSerializer.Serialize(_opt.Name)},\"seq\":{seq},\"state\":\"{state}\",\"posTile\":[{tx},{ty}]}}";
+        _lastTelAction = action;
+        _lastTelDone = done;
+        _lastTelSeq = seq;
+        _lastTelX = tx;
+        _lastTelY = ty;
+        var json = OrderDispatcher.FormatTelemetry(_opt.Name, seq, state, action, done, tx, ty);
         try { _brain.PostAsync($"{_opt.BrainUrl.TrimEnd('/')}/telemetry", new StringContent(json, System.Text.Encoding.UTF8, "application/json")).GetAwaiter().GetResult(); } catch { }
-        Program.Log($"[tel] state={state} tile=({tx},{ty})");
+        Program.Log($"[tel] state={state} action={action} done={done} tile=({tx},{ty})");
     }
 
     private PlayerControls BuildControlsPacketLocked(bool includeVelocity)
@@ -959,7 +1062,11 @@ internal sealed class BotSession
                 break;
 
             case SyncNPC npc:
-                lock (_stateLock) _npcPositions[npc.NPCSlot] = npc.AnchoredPosition;
+                lock (_stateLock)
+                {
+                    _npcPositions[npc.NPCSlot] = npc.AnchoredPosition;
+                    _npcSeenAtMs[npc.NPCSlot] = Environment.TickCount64;
+                }
                 break;
         }
     }

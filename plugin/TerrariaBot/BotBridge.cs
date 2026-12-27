@@ -272,9 +272,24 @@ internal static class BotBridge
                 catch (Exception ex) when (!token.IsCancellationRequested)
                 {
                     Plugin.Log($"LLM unavailable ({ex.GetType().Name}: {Truncate(ex.Message, 160)}); using {(req.Proactive ? "NONE (proactive)" : "fallback")}");
-                    act = req.Proactive
-                        ? new BotAction(req.Speaker, "NONE", "", req.Text, "llm-bad")
-                        : Fallback(req);
+                    if (req.Proactive)
+                    {
+                        act = new BotAction(req.Speaker, "NONE", "", req.Text, "llm-bad");
+                    }
+                    else
+                    {
+                        act = Fallback(req);
+                        if (act.Fn == "NONE")
+                        {
+                            string low = req.Text.ToLowerInvariant();
+                            string phrase = req.Text.Contains('?') || req.Text.Contains('？') ||
+                                ContainsAny(low, "что", "кто", "где", "как", "когда", "почему", "зачем")
+                                ? "phrase:dont_know"
+                                : "phrase:ok";
+                            Plugin.Log("[llm] fallback phrase");
+                            act = new BotAction(req.Speaker, "SAY", phrase, req.Text, "fallback phrase");
+                        }
+                    }
                 }
                 Actions.Enqueue(act);
             }
@@ -1013,7 +1028,7 @@ internal static class BotBridge
 
         bool isQuestion = text.EndsWith("?") || text.EndsWith("？");
         if (Plugin.Config.HybridMode)
-            BrainHttp.SetOrder(GetBotName(dummy), "say", 0, 0, text, 60);
+            BrainHttp.Say(GetBotName(dummy), text);
         else
             dummy.ChatText(text);
 

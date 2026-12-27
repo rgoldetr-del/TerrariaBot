@@ -29,14 +29,46 @@ internal static class BrainHttp
         lock (OrderGate)
         {
             if (_orders.TryGetValue(name, out var current) &&
-                current.kind == kind && current.x == x && current.y == y && current.arg == arg)
+                SameLogicalOrder(current, kind, x, y, arg))
             {
-                _orders[name] = (current.seq, kind, x, y, arg, Math.Max(0, ttlTicks));
+                if (!IsDone(name, current.seq))
+                    _orders[name] = (current.seq, kind, x, y, arg, Math.Max(0, ttlTicks));
                 return;
             }
             _orders[name] = (Interlocked.Increment(ref _seq), kind, x, y, arg, Math.Max(0, ttlTicks));
         }
     }
+    internal static bool IsDone(string name)
+    {
+        if (!_orders.TryGetValue(name, out var order)) return false;
+        return IsDone(name, order.seq);
+    }
+
+    private static bool IsDone(string name, long seq)
+    {
+        if (!_tel.TryGetValue(name, out var json)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.TryGetProperty("seq", out var s) && s.GetInt64() == seq &&
+                   doc.RootElement.TryGetProperty("done", out var d) && d.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    private static bool SameLogicalOrder(
+        (long seq, string kind, int x, int y, string arg, int ttlTicks) current,
+        string kind, int x, int y, string arg)
+    {
+        if (!string.Equals(current.kind, kind, StringComparison.Ordinal) ||
+            !string.Equals(OrderIdentityArg(current.kind, current.arg), OrderIdentityArg(kind, arg), StringComparison.Ordinal))
+            return false;
+        return kind is "fight" or "attack" || (current.x == x && current.y == y);
+    }
+
+    private static string OrderIdentityArg(string kind, string arg)
+        => kind is "mine" or "gather" ? arg.Split('|', 2)[0] : arg;
+
     internal static string? Tel(string name) => _tel.TryGetValue(name, out var s) ? s : null;
     internal static void Say(string name, string text) => _say[name] = text;
 
@@ -81,6 +113,11 @@ internal static class BrainHttp
             }
             catch { }
             body = "{\"ok\":true}";
+        }
+        else if (path == "/say" && c.Request.HttpMethod == "GET")
+        {
+            _say.TryRemove(name, out string? text);
+            body = JsonSerializer.Serialize(new { text = text ?? "" });
         }
         else if (path == "/say" && c.Request.HttpMethod == "POST")
         {
