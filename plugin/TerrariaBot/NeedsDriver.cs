@@ -77,6 +77,15 @@ internal static class NeedsDriver
             return;
         }
 
+        int stationX = (int)(plr.Center.X / 16f), stationY = (int)(plr.Center.Y / 16f);
+        if (!FindNearbyTile(plr, TileID.WorkBenches, StationUseRadius) &&
+            HasItem(plr, ItemID.WorkBench))
+        {
+            BrainHttp.SetOrder(name, "craft", stationX, stationY, "workbench", 900);
+            Plugin.Log($"[needs-hybrid] {name}: craft workbench");
+            return;
+        }
+
         if (FindNearestWoodOrStone(plr, out int tx, out int ty, out string trade))
         {
             BrainHttp.SetOrder(name, "gather", tx, ty, trade, 900);
