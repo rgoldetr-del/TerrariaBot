@@ -173,6 +173,8 @@ def main():
     summary = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "mode": "rest",
+        "hybrid_mode": os.environ.get("TERRARIABOT_HYBRID", "0") == "1",
+        "two_bodies": os.environ.get("TERRARIABOT_TWO_BODIES", "0") == "1",
         "rest_port": REST_PORT,
         "steps": [],
         "passed": False,
@@ -204,11 +206,18 @@ def main():
         record("no_autostart_by_default", no_auto, "no bot before /bot add" if no_auto else "bot auto-started!")
 
         base = len(srv.log())
-        code, body = srv.rawcmd("/bot add")
+        add_cmd = "/bot add 2" if summary["two_bodies"] else "/bot add"
+        code, body = srv.rawcmd(add_cmd)
         m = srv.wait_log(r"\[Bot 00001\] StartPlaying", 60, start=base)
         kit = srv.wait_log(r"\[kit\] Bot 00001 starting kit applied", 20, start=base) if m else None
         record("bot_add_creates_bot1", code == 200 and bool(m), f"HTTP {code}" + (", Bot 00001 joined" if m else f", timeout; body={body[:200]!r}"))
         record("starting_kit_bot1", bool(kit), "copper shortsword/pickaxe/axe slots=0..2" if kit else "no [kit] log")
+        if summary["hybrid_mode"]:
+            order = srv.wait_log(r"\[brain\]|[[]order[]]|[[]tel[]]", 20, start=base)
+            record("hybrid_http_contract", bool(order), "brain/order/tel marker observed" if order else "no HTTP contract marker")
+        if summary["two_bodies"]:
+            second = srv.wait_log(r"\[bot\] process started.*name='Bot 0000[12]'", 30, start=base)
+            record("two_hybrid_bodies", bool(second), "second process started" if second else "second process not observed")
         if not m:
             print(srv.log()[-3000:])
             return
