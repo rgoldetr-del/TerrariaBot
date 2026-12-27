@@ -86,6 +86,13 @@ internal static class NeedsDriver
             return;
         }
 
+        if (FindNearestOre(plr, state.CurrentStage, out int oreX, out int oreY, out string oreTrade))
+        {
+            BrainHttp.SetOrder(name, "gather", oreX, oreY, GatherOrderArg(plr, oreTrade), 900);
+            Plugin.Log($"[needs-hybrid] {name}: ore {oreTrade} ({oreX},{oreY})");
+            return;
+        }
+
         if (FindNearestWoodOrStone(plr, out int tx, out int ty, out string trade))
         {
             BrainHttp.SetOrder(name, "gather", tx, ty, GatherOrderArg(plr, trade), 900);
@@ -137,6 +144,81 @@ internal static class NeedsDriver
             if (distance <= best) { best = distance; result = npc; }
         }
         return result;
+    }
+
+    private static bool FindNearestOre(Player plr, string stage, out int tx, out int ty, out string trade)
+    {
+        int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
+        tx = cx;
+        ty = cy;
+        trade = "";
+        float bestDistance = 41f * 41f;
+        int bestPick = 0;
+        if (plr.inventory != null)
+        {
+            for (int i = 0; i < plr.inventory.Length && i < 58; i++)
+            {
+                var item = plr.inventory[i];
+                if (item != null && !item.IsAir && item.pick > bestPick)
+                    bestPick = item.pick;
+            }
+        }
+
+        for (int radius = 2; radius <= 40; radius += 2)
+        {
+            for (int dy = -radius; dy <= radius; dy += 2)
+            {
+                for (int dx = -radius; dx <= radius; dx += 2)
+                {
+                    int x = cx + dx, y = cy + dy;
+                    if (!WorldGen.InWorld(x, y, 2)) continue;
+                    var tile = Main.tile[x, y];
+                    if (tile == null || !tile.active()) continue;
+                    if (!TryGetOreTrade(stage, tile.type, out string candidateTrade)) continue;
+                    if (y > cy + 15)
+                    {
+                        int requiredPick = stage == "hardmode" ? 200 : stage == "iron_age" ? 40 : 35;
+                        if (bestPick < requiredPick) continue;
+                    }
+                    if (PathFinder.FindPath(plr, x, y) == null) continue;
+                    float distance = dx * dx + dy * dy;
+                    if (distance >= bestDistance) continue;
+                    bestDistance = distance;
+                    tx = x;
+                    ty = y;
+                    trade = candidateTrade;
+                }
+            }
+        }
+        return trade.Length > 0;
+    }
+
+    private static bool TryGetOreTrade(string stage, int tileType, out string trade)
+    {
+        trade = tileType switch
+        {
+            TileID.Copper => "copper",
+            TileID.Tin => "tin",
+            TileID.Iron => "iron",
+            TileID.Lead => "lead",
+            TileID.Silver => "silver",
+            TileID.Tungsten => "tungsten",
+            TileID.Gold => "gold",
+            TileID.Platinum => "platinum",
+            TileID.Cobalt => "cobalt",
+            TileID.Palladium => "palladium",
+            TileID.Mythril => "mythril",
+            TileID.Orichalcum => "orichalcum",
+            TileID.Adamantite => "adamantite",
+            TileID.Titanium => "titanium",
+            _ => "",
+        };
+        if (trade.Length == 0) return false;
+        if (stage == "wood_age")
+            return trade is "copper" or "tin";
+        if (stage == "copper_age")
+            return trade is "copper" or "tin" or "iron" or "lead";
+        return true;
     }
 
     private static bool FindNearestWoodOrStone(Player plr, out int tx, out int ty, out string trade)
