@@ -48,32 +48,62 @@ internal sealed class TileGrid
     private static readonly bool[] Rope = BuildTable(213,214,353,365,366,449,450,451,504);
     private static readonly bool[] ClosedDoor = BuildTable(10,388);
 
+    private readonly object _sync = new();
     private readonly Dictionary<long, TileData[]> _chunks = new();
     private readonly HashSet<(int X, int Y)> _sections = new();
+    private int _maxTilesX;
+    private int _maxTilesY;
 
-    public int MaxTilesX { get; private set; }
-    public int MaxTilesY { get; private set; }
-    public int LoadedSections => _sections.Count;
+    public int MaxTilesX
+    {
+        get { lock (_sync) return _maxTilesX; }
+    }
+
+    public int MaxTilesY
+    {
+        get { lock (_sync) return _maxTilesY; }
+    }
+
+    public int LoadedSections
+    {
+        get { lock (_sync) return _sections.Count; }
+    }
 
     public void SetWorldSize(int maxTilesX, int maxTilesY)
     {
-        MaxTilesX = Math.Max(0, maxTilesX);
-        MaxTilesY = Math.Max(0, maxTilesY);
+        lock (_sync)
+        {
+            _maxTilesX = Math.Max(0, maxTilesX);
+            _maxTilesY = Math.Max(0, maxTilesY);
+        }
     }
 
     public bool InWorld(int x, int y, int padding = 0)
-        => MaxTilesX > 0 && MaxTilesY > 0 &&
-           x >= padding && x < MaxTilesX - padding &&
-           y >= padding && y < MaxTilesY - padding;
+    {
+        lock (_sync)
+            return _maxTilesX > 0 && _maxTilesY > 0 &&
+                   x >= padding && x < _maxTilesX - padding &&
+                   y >= padding && y < _maxTilesY - padding;
+    }
+
+    /// <summary>Загружен ли чанк, содержащий тайл (x,y).</summary>
+    public bool IsLoadedAt(int x, int y)
+    {
+        lock (_sync)
+            return _chunks.ContainsKey(ChunkKey(x >> ChunkShift, y >> ChunkShift));
+    }
 
     public bool TryGetTile(int x, int y, out TileData tile)
     {
         int cx = x >> ChunkShift;
         int cy = y >> ChunkShift;
-        if (_chunks.TryGetValue(ChunkKey(cx, cy), out var chunk))
+        lock (_sync)
         {
-            tile = chunk[((y & ChunkMask) << ChunkShift) | (x & ChunkMask)];
-            return true;
+            if (_chunks.TryGetValue(ChunkKey(cx, cy), out var chunk))
+            {
+                tile = chunk[((y & ChunkMask) << ChunkShift) | (x & ChunkMask)];
+                return true;
+            }
         }
         tile = default;
         return false;
@@ -89,13 +119,16 @@ internal sealed class TileGrid
     {
         int cx = x >> ChunkShift;
         int cy = y >> ChunkShift;
-        long key = ChunkKey(cx, cy);
-        if (!_chunks.TryGetValue(key, out var chunk))
+        lock (_sync)
         {
-            chunk = new TileData[ChunkSize * ChunkSize];
-            _chunks[key] = chunk;
+            long key = ChunkKey(cx, cy);
+            if (!_chunks.TryGetValue(key, out var chunk))
+            {
+                chunk = new TileData[ChunkSize * ChunkSize];
+                _chunks[key] = chunk;
+            }
+            chunk[((y & ChunkMask) << ChunkShift) | (x & ChunkMask)] = tile;
         }
-        chunk[((y & ChunkMask) << ChunkShift) | (x & ChunkMask)] = tile;
     }
 
     public static bool IsActive(in TileData t) => t.HasTile && !t.Inactive;
@@ -165,7 +198,8 @@ internal sealed class TileGrid
             }
         }
 
-        _sections.Add((data.StartX, data.StartY));
+        lock (_sync)
+            _sections.Add((data.StartX, data.StartY));
     }
 
     /// <summary>Применить квадрат тайлов (TileSquare): обновляет отдельные тайлы после открытия дверей и т.п.</summary>

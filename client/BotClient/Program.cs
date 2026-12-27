@@ -1,6 +1,7 @@
 // TerrariaBot: клиентская часть («тело» бота).
 // Лицензия: GNU GPLv3, см. LICENSE в корне репозитория.
 
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -283,6 +284,7 @@ internal sealed class BotSession
     private readonly BotOptions _opt;
     private readonly string _uuid;
     private readonly TileGrid _grid = new();
+    private readonly PlayerBody _body;
     private readonly object _stateLock = new();
 
     private byte _slot;
@@ -290,12 +292,12 @@ internal sealed class BotSession
     private bool _spawned;
     private bool _playing;
     private bool _kicked;
-    private Vector2 _position;
     private int _loadedSections;
     private volatile bool _stopRequested;
     private int _timerErrorLogged;
+    private bool _physicsActive;
 
-    private Timer? _controlsTimer;
+    private Thread? _tickThread;
     private Timer? _heartbeatTimer;
 
     public bool Kicked
@@ -308,6 +310,7 @@ internal sealed class BotSession
         _conn = connection;
         _opt = options;
         _uuid = uuid;
+        _body = new PlayerBody(_grid);
     }
 
     public void RequestStop() => _stopRequested = true;
@@ -356,16 +359,45 @@ internal sealed class BotSession
 
     private void StartTimers()
     {
-        _controlsTimer = new Timer(_ => SafeTick(SendControls), null, 0, 50);
+        _tickThread = new Thread(TickLoop)
+        {
+            IsBackground = true,
+            Name = "BotTick60",
+        };
+        _tickThread.Start();
         _heartbeatTimer = new Timer(_ => SafeTick(TickSecond), null, 1000, 1000);
     }
 
     private void StopTimers()
     {
-        try { _controlsTimer?.Dispose(); } catch { }
+        try { _tickThread?.Join(500); } catch { }
+        _tickThread = null;
         try { _heartbeatTimer?.Dispose(); } catch { }
-        _controlsTimer = null;
         _heartbeatTimer = null;
+    }
+
+    /// <summary>Цикл физики и отправки PlayerControls на 60 Гц (шаг 1/60 с).</summary>
+    private void TickLoop()
+    {
+        long frequency = Stopwatch.Frequency;
+        double stepTicks = frequency / 60.0;
+        double next = Stopwatch.GetTimestamp();
+
+        while (!_stopRequested)
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (now < next)
+            {
+                double waitMs = (next - now) * 1000.0 / frequency;
+                if (waitMs >= 1.0) Thread.Sleep((int)waitMs);
+                else Thread.Sleep(0);
+                continue;
+            }
+
+            next += stepTicks;
+            if (now - next > stepTicks * 6.0) next = now; // не копим пачку тиков после паузы
+            SafeTick(TickControl);
+        }
     }
 
     /// <summary>Безопасный тик таймера: ошибка сети не роняет процесс, а завершает сессию.</summary>
@@ -385,27 +417,30 @@ internal sealed class BotSession
         }
     }
 
-    /// <summary>Раз в секунду: heartbeat и лог своей позиции.</summary>
+    /// <summary>Раз в секунду: лог своей позиции и состояния тела.</summary>
     private void TickSecond()
     {
         Vector2 position;
+        Vector2 velocity;
         bool spawned;
+        bool grounded;
+        bool physicsActive;
         bool slotKnown;
         bool playing;
         byte slot;
         int sections;
         lock (_stateLock)
         {
-            position = _position;
+            position = _body.Position;
+            velocity = _body.Velocity;
             spawned = _spawned;
+            grounded = _body.Grounded;
+            physicsActive = _physicsActive;
             slotKnown = _slotKnown;
             playing = _playing;
             slot = _slot;
             sections = _loadedSections;
         }
-
-        if (spawned)
-            Send(new PlayerActive { Active = true });
 
         if (!spawned)
         {
@@ -414,33 +449,71 @@ internal sealed class BotSession
             return;
         }
 
-        int centerX = (int)Math.Floor((position.X + 10f) / 16f);
-        int centerY = (int)Math.Floor((position.Y + 21f) / 16f);
+        int centerX = (int)Math.Floor((position.X + PlayerBody.BoxWidth / 2f) / 16f);
+        int centerY = (int)Math.Floor((position.Y + PlayerBody.BoxHeight / 2f) / 16f);
         Program.Log($"[pos] name='{_opt.Name}' slot={slot} px=({position.X:0.0},{position.Y:0.0}) " +
+                    $"vel=({velocity.X:0.00},{velocity.Y:0.00}) grounded={grounded} physics={physicsActive} " +
                     $"tile=({centerX},{centerY}) sections={sections} playing={playing}");
     }
 
-    /// <summary>Отправка PlayerControls: тело стоит на месте (позиция с сервера/спавна, без скорости).</summary>
-    private void SendControls()
+    /// <summary>Один тик 60 Гц: физика тела, открытие двери при необходимости, отправка PlayerControls.</summary>
+    private void TickControl()
     {
-        Vector2 position;
-        bool spawned;
+        ChangeDoor? doorRequest = null;
+        PlayerControls packet;
         lock (_stateLock)
         {
-            spawned = _spawned;
-            position = _position;
-        }
-        if (!spawned) return;
+            if (!_spawned) return;
 
-        Send(new PlayerControls
+            if (!_physicsActive)
+            {
+                int cx = (int)Math.Floor((_body.Position.X + PlayerBody.BoxWidth / 2f) / 16f);
+                int footTy = (int)Math.Floor((_body.Position.Y + PlayerBody.BoxHeight + 1f) / 16f);
+                int headTy = (int)Math.Floor((_body.Position.Y + 1f) / 16f);
+                if (_grid.IsLoadedAt(cx, footTy) && _grid.IsLoadedAt(cx, headTy))
+                    _physicsActive = true;
+            }
+
+            if (_physicsActive)
+            {
+                _body.Tick(Environment.TickCount64);
+                doorRequest = _body.TakePendingDoor();
+            }
+
+            packet = BuildControlsPacketLocked(_physicsActive);
+        }
+
+        if (doorRequest.HasValue)
         {
-            Position = position,
-            PlayerControlData = new PlayerControlData { FaceDirection = true },
-            PlayerMiscData1 = default,
+            ChangeDoor request = doorRequest.Value;
+            Program.Log($"[door] открытие {request.ChangeType} в ({request.Position.X},{request.Position.Y}) dir={request.Direction}");
+            Send(request);
+        }
+        Send(packet);
+    }
+
+    private PlayerControls BuildControlsPacketLocked(bool includeVelocity)
+    {
+        bool hasVelocity = includeVelocity && _body.Velocity.LengthSquared() > 0.01f;
+        var misc1 = new PlayerMiscData1 { HasVelocity = hasVelocity };
+        var packet = new PlayerControls
+        {
+            Position = _body.Position,
+            PlayerControlData = new PlayerControlData
+            {
+                ControlLeft = _body.ControlLeft,
+                ControlRight = _body.ControlRight,
+                ControlJump = _body.ControlJump,
+                ControlDown = _body.ControlDown,
+                FaceDirection = _body.FacingRight,
+            },
+            PlayerMiscData1 = misc1,
             PlayerMiscData2 = default,
             PlayerMiscData3 = default,
             SelectedItem = 0,
-        });
+        };
+        if (hasVelocity) packet.Velocity = _body.Velocity;
+        return packet;
     }
 
     private void Send(INetPacket packet)
@@ -585,7 +658,8 @@ internal sealed class BotSession
         Vector2 position = TileToPixel(spawnX, spawnY);
         lock (_stateLock)
         {
-            _position = position;
+            _body.PlaceAt(position);
+            _physicsActive = false;
             _spawned = true;
         }
 
@@ -617,7 +691,11 @@ internal sealed class BotSession
     {
         if (!IsOwnSlot(spawnPlayer.PlayerSlot)) return;
         Vector2 position = TileToPixel(spawnPlayer.Position.X, spawnPlayer.Position.Y);
-        lock (_stateLock) _position = position;
+        lock (_stateLock)
+        {
+            _body.PlaceAt(position);
+            _physicsActive = false;
+        }
         Program.Log($"[net] PlayerSpawn: слот {spawnPlayer.PlayerSlot}, тайл=({spawnPlayer.Position.X},{spawnPlayer.Position.Y})");
     }
 
