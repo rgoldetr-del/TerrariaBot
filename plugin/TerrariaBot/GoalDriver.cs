@@ -176,6 +176,11 @@ internal static class GoalDriver
         int cy = (int)(plr.Center.Y / 16f);
         int gainType = GainItemType(trade);
         string name = dp.TSPlayer?.Name ?? "bot";
+        if (Plugin.Tick < dp.GoalIdleUntil)
+        {
+            tarPos = plr.Center;
+            return;
+        }
 
         // 1) Проверить актуальность текущей цели-тайла.
         if (dp.GoalTargetX >= 0)
@@ -203,9 +208,17 @@ internal static class GoalDriver
         {
             if (Plugin.Tick < dp.GoalNextSearchTick) { tarPos = plr.Center; return; }
 
-            Point? found = FindNearestTile(plr, cx, cy, SearchRadius, tt => TileMatches(tt, trade));
+            Point? found = FindNearestTile(dp, plr, cx, cy, SearchRadius, tt => TileMatches(tt, trade));
             if (found == null)
             {
+                if (HasAnyBlacklistedCandidate(dp, cx, cy, SearchRadius, tt => TileMatches(tt, trade)))
+                {
+                    dp.GoalIdleUntil = Plugin.Tick + 1800;
+                    dp.GoalTargetX = -1;
+                    dp.GoalTargetY = -1;
+                    tarPos = plr.Center;
+                    return;
+                }
                 string msg = dp.GoalCount > 0
                     ? $"Собрал {trade}: {dp.GoalCount}, больше рядом не вижу."
                     : $"Не нашёл {trade} рядом.";
@@ -305,16 +318,19 @@ internal static class GoalDriver
             Finish(dp, $"Собрал {trade}: {dp.GoalCount}.", "done");
     }
 
-    private static Point? FindNearestTile(Player plr, int cx, int cy, int radius, Func<int, bool> match)
+    private static Point? FindNearestTile(DummyPlayer dp, Player plr, int cx, int cy, int radius, Func<int, bool> match)
     {
         Point? best = null;
         float bestDistSq = float.MaxValue;
         int minX = Math.Max(2, cx - radius), maxX = Math.Min(Main.maxTilesX - 3, cx + radius);
         int minY = Math.Max(2, cy - radius), maxY = Math.Min(Main.maxTilesY - 3, cy + radius);
+        CleanupTileBlacklist(dp);
         for (int y = minY; y <= maxY; y++)
         {
             for (int x = minX; x <= maxX; x++)
             {
+                var candidate = new Point(x, y);
+                if (IsTileBlacklisted(dp, candidate)) continue;
                 var t = Main.tile[x, y];
                 if (t == null || !t.active()) continue;
                 if (t.liquid > 8 && t.liquidType() == 1) continue; // лава
@@ -329,6 +345,63 @@ internal static class GoalDriver
             }
         }
         return best;
+    }
+
+    private static void CleanupTileBlacklist(DummyPlayer dp)
+    {
+        var expired = dp.GoalTileBlacklistUntil
+            .Where(pair => pair.Value <= Plugin.Tick)
+            .Select(pair => pair.Key)
+            .ToArray();
+        foreach (var tile in expired)
+        {
+            dp.GoalTileBlacklistUntil.Remove(tile);
+            dp.GoalTileNoPathFailures.Remove(tile);
+        }
+    }
+
+    private static bool IsTileBlacklisted(DummyPlayer dp, Point tile)
+        => dp.GoalTileBlacklistUntil.TryGetValue(tile, out long until) && until > Plugin.Tick;
+
+    private static bool HasAnyBlacklistedCandidate(DummyPlayer dp, int cx, int cy, int radius, Func<int, bool> match)
+    {
+        CleanupTileBlacklist(dp);
+        int minX = Math.Max(2, cx - radius), maxX = Math.Min(Main.maxTilesX - 3, cx + radius);
+        int minY = Math.Max(2, cy - radius), maxY = Math.Min(Main.maxTilesY - 3, cy + radius);
+        for (int y = minY; y <= maxY; y++)
+        {
+            for (int x = minX; x <= maxX; x++)
+            {
+                var tile = Main.tile[x, y];
+                if (tile == null || !tile.active() || !match(tile.type)) continue;
+                if (IsTileBlacklisted(dp, new Point(x, y))) return true;
+            }
+        }
+        return false;
+    }
+
+    private static void RecordNoPath(DummyPlayer dp, Point tile)
+    {
+        CleanupTileBlacklist(dp);
+        if (IsTileBlacklisted(dp, tile)) return;
+        dp.GoalTileNoPathFailures.TryGetValue(tile, out int failures);
+        failures++;
+        dp.GoalTileNoPathFailures[tile] = failures;
+        if (failures >= 3)
+        {
+            dp.GoalTileBlacklistUntil[tile] = Plugin.Tick + 7200;
+            dp.GoalTileNoPathFailures.Remove(tile);
+            Plugin.Log($"[goal] blacklist tile ({tile.X},{tile.Y}) 120s");
+        }
+    }
+
+    private static bool ShouldLogNoPath(DummyPlayer dp, Point tile)
+    {
+        long until = Plugin.Tick + 300;
+        if (dp.GoalTileNoPathLogUntil.TryGetValue(tile, out long existing) && existing > Plugin.Tick)
+            return false;
+        dp.GoalTileNoPathLogUntil[tile] = until;
+        return true;
     }
 
     // Примечание.
@@ -620,7 +693,10 @@ internal static class GoalDriver
             if (path == null)
             {
                 PathExecutor.ClearPath(dp);
-                Plugin.Log($"[goal] navigate: NO path ({cx},{cy})->({tx},{ty})");
+                var target = new Point(tx, ty);
+                RecordNoPath(dp, target);
+                if (ShouldLogNoPath(dp, target))
+                    Plugin.Log($"[goal] navigate: NO path ({cx},{cy})->({tx},{ty})");
                 return NavState.NoPath;
             }
             PathExecutor.SetPath(dp, path);

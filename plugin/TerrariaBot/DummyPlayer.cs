@@ -128,6 +128,10 @@ internal class DummyPlayer
     public int GoalStuckCount { get; set; }
     public int GoalStuckEvents { get; set; }
     public string LastMoveMode { get; set; } = "";
+    public Dictionary<Point, int> GoalTileNoPathFailures { get; } = new();
+    public Dictionary<Point, long> GoalTileBlacklistUntil { get; } = new();
+    public Dictionary<Point, long> GoalTileNoPathLogUntil { get; } = new();
+    public long GoalIdleUntil { get; set; }
 
     // === Копка инструментом (задача 3): TileDigger ===
     public int DigX { get; set; } = -1;
