@@ -287,6 +287,7 @@ internal sealed class BotSession
     private readonly PlayerBody _body;
     private readonly PathExecutor _exec = new();
     private readonly WorldActions _worldActions;
+    private readonly CombatActions _combatActions;
     private HttpClient? _brain;
     private Timer? _brainTimer;
     private long _lastOrderSeq = -1;
@@ -318,6 +319,14 @@ internal sealed class BotSession
         _uuid = uuid;
         _body = new PlayerBody(_grid);
         _worldActions = new WorldActions(packet =>
+        {
+            Send((INetPacket)packet);
+            return true;
+        }, () =>
+        {
+            lock (_stateLock) return _slotKnown ? _slot : (byte)0;
+        });
+        _combatActions = new CombatActions(packet =>
         {
             Send((INetPacket)packet);
             return true;
@@ -558,6 +567,18 @@ internal sealed class BotSession
                     });
                 }
                 Program.Log($"[order] seq={seq} say '{arg}'");
+            }
+            else if (kind == "fight")
+            {
+                string arg = doc.RootElement.TryGetProperty("arg", out var ap) ? ap.GetString() ?? "" : "";
+                int npcSlot = 0;
+                if (arg.Length > 0)
+                {
+                    string[] parts = arg.Split(',', StringSplitOptions.TrimEntries);
+                    int.TryParse(parts[0], out npcSlot);
+                }
+                _combatActions.Strike(npcSlot, 10, 2f, false);
+                Program.Log($"[order] seq={seq} fight npc={npcSlot}");
             }
             else { _exec.Clear(); Program.Log($"[order] seq={seq} idle"); }
         }
