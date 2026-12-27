@@ -175,12 +175,54 @@ internal static class Program
                 !telemetry.RootElement.GetProperty("done").GetBoolean())
                 throw new InvalidOperationException("телеметрия приказа mine некорректна");
 
-            Console.WriteLine("BotClient selftest: проход — bury=yes flat=yes lava-barrier=no order-mine=yes");
+            var hurtQueue = new List<object>();
+            var combat = new BodyCombat();
+            combat.UpdateHealth(25, 25);
+            var syntheticNpc = new NpcCombatant(1, new Vector2(5, 5), 50, 10, 1f, 32, 24);
+            if (!combat.TryHurt([syntheticNpc], 0, 0, PlayerBody.BoxWidth, PlayerBody.BoxHeight, 2, 7, hurtQueue.Add, 1000,
+                    out int firstDamage, out _, out _) ||
+                firstDamage != 9 ||
+                combat.TryHurt([syntheticNpc], 0, 0, PlayerBody.BoxWidth, PlayerBody.BoxHeight, 2, 7, hurtQueue.Add, 1010,
+                    out _, out _, out _) ||
+                hurtQueue.Count(packet => packet is PlayerHurtV2) != 1)
+                throw new InvalidOperationException("урон NPC должен создать один PlayerHurtV2 за окно иммунитета");
+            var packetSerializer = new PacketSerializer(true);
+            packetSerializer.Serialize((PlayerHurtV2)hurtQueue.Single(packet => packet is PlayerHurtV2));
+            var friendlyQueue = new List<object>();
+            if (new BodyCombat().TryHurt(
+                    [syntheticNpc with { Type = 17 }], 0, 0, PlayerBody.BoxWidth, PlayerBody.BoxHeight, 0, 7,
+                    friendlyQueue.Add, 1000, out _, out _, out _) ||
+                friendlyQueue.Count != 0)
+                throw new InvalidOperationException("урон от town NPC не должен применяться");
+
+            var deathQueue = new List<object>();
+            var dyingCombat = new BodyCombat();
+            dyingCombat.UpdateHealth(5, 50);
+            if (!dyingCombat.TryHurt([syntheticNpc with { Damage = 10 }], 0, 0,
+                    PlayerBody.BoxWidth, PlayerBody.BoxHeight, 0, 7, deathQueue.Add,
+                    2000, out int fatalDamage, out _, out _) ||
+                fatalDamage != 10 ||
+                !dyingCombat.Dead ||
+                deathQueue.Count(packet => packet is PlayerDeathV2) != 1 ||
+                !dyingCombat.RespawnDue(5000))
+                throw new InvalidOperationException("смерть от NPC должна отправить PlayerDeathV2 и ожидать респаун");
+            dyingCombat.Respawn(new SpawnPlayer
+            {
+                Position = new Point16(20, 10),
+                Team = 0,
+                Context = PlayerSpawnContext.ReviveFromDeath,
+            }, deathQueue.Add);
+            if (dyingCombat.Dead || dyingCombat.StatLife != dyingCombat.StatLifeMax ||
+                deathQueue.Count(packet => packet is SpawnPlayer) != 1)
+                throw new InvalidOperationException("респаун не восстановил здоровье или не отправил SpawnPlayer");
+            packetSerializer.Serialize((PlayerDeathV2)deathQueue.Single(packet => packet is PlayerDeathV2));
+
+            Console.WriteLine("BotClient selftest: проход — bury=yes flat=yes lava-barrier=no order-mine=yes hurt=immune friendly=ignored death=respawn");
             return 0;
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"BotClient selftest: ошибка — {ex.Message}");
+            Console.Error.WriteLine($"BotClient selftest: ошибка — {ex}");
             return 1;
         }
     }
@@ -387,6 +429,7 @@ internal sealed class BotSession
     private readonly string _uuid;
     private readonly TileGrid _grid = new();
     private readonly PlayerBody _body;
+    private readonly BodyCombat _bodyCombat = new();
     private readonly PathExecutor _exec = new();
     private readonly WorldActions _worldActions;
     private readonly CombatActions _combatActions;
@@ -428,8 +471,20 @@ internal sealed class BotSession
     private volatile bool _stopRequested;
     private int _timerErrorLogged;
     private bool _physicsActive;
+    private int _defense = 0;
+    private Vector2 _spawnPosition;
+    private int _spawnTileX;
+    private int _spawnTileY;
+    private long _startPlayingAtMs;
+    private long _lastOrderReceivedAtMs;
+    private long _lastNoOrdersLogAtMs;
+    private long _lastBrainPollErrorAtMs;
+    private string _lastLoggedState = "";
+    private bool _noOrdersLogged;
+    private bool _gridRetryRequested;
+    private bool _spawnLogged;
     private readonly Dictionary<short, (Vector2 Position, short ItemType, short Stack, byte Prefix)> _droppedItems = new();
-    private readonly Dictionary<int, Vector2> _npcPositions = new();
+    private readonly Dictionary<int, NpcCombatant> _npcSnapshots = new();
     private readonly Dictionary<int, long> _npcSeenAtMs = new();
 
     private Thread? _tickThread;
@@ -510,6 +565,7 @@ internal sealed class BotSession
 
     private void StartTimers()
     {
+        _lastOrderReceivedAtMs = Environment.TickCount64;
         _tickThread = new Thread(TickLoop)
         {
             IsBackground = true,
@@ -584,6 +640,10 @@ internal sealed class BotSession
         bool playing;
         byte slot;
         int sections;
+        bool retryGrid;
+        int requestX;
+        int requestY;
+        long nowMs = Environment.TickCount64;
         lock (_stateLock)
         {
             position = _body.Position;
@@ -595,6 +655,17 @@ internal sealed class BotSession
             playing = _playing;
             slot = _slot;
             sections = _loadedSections;
+            retryGrid = _playing && _spawned && !_gridRetryRequested && _startPlayingAtMs != 0 &&
+                        nowMs - _startPlayingAtMs >= 5000 && sections == 0;
+            requestX = (int)Math.Floor((_body.Center.X) / 16f);
+            requestY = (int)Math.Floor((_body.Center.Y) / 16f);
+            if (retryGrid) _gridRetryRequested = true;
+        }
+
+        if (retryGrid)
+        {
+            Program.Log($"[grid] sections={sections}");
+            Send(new RequestTileData { Position = new Point(requestX, requestY), Team = 0 });
         }
 
         if (!spawned)
@@ -620,7 +691,26 @@ internal sealed class BotSession
         {
             if (!_spawned) return;
 
-            if (!_physicsActive)
+            if (_bodyCombat.Dead)
+            {
+                _exec.Clear();
+                _activeOrderDone = true;
+                _body.ClearControls();
+                long nowMs = Environment.TickCount64;
+                if (_bodyCombat.RespawnDue(nowMs))
+                {
+                    _body.PlaceAt(_spawnPosition);
+                    _physicsActive = true;
+                    _bodyCombat.Respawn(new SpawnPlayer
+                    {
+                        Position = new Point16((short)_spawnTileX, (short)_spawnTileY),
+                        Team = 0,
+                        Context = PlayerSpawnContext.ReviveFromDeath,
+                    }, packet => Send((INetPacket)packet));
+                    Program.Log($"[respawn] tile=({_spawnTileX},{_spawnTileY}) hp={_bodyCombat.StatLife}/{_bodyCombat.StatLifeMax}");
+                }
+            }
+            else if (!_physicsActive)
             {
                 int cx = (int)Math.Floor((_body.Position.X + PlayerBody.BoxWidth / 2f) / 16f);
                 int footTy = (int)Math.Floor((_body.Position.Y + PlayerBody.BoxHeight + 1f) / 16f);
@@ -629,7 +719,7 @@ internal sealed class BotSession
                     _physicsActive = true;
             }
 
-            if (_physicsActive)
+            if (_physicsActive && !_bodyCombat.Dead)
             {
                 _exec.Tick(_body);
                 TickActiveOrder();
@@ -638,6 +728,29 @@ internal sealed class BotSession
                 TickHurtReaction();
                 _body.Tick(Environment.TickCount64);
                 doorRequest = _body.TakePendingDoor();
+
+                long combatNowMs = Environment.TickCount64;
+                var currentNpcs = _npcSnapshots
+                    .Where(pair => _npcSeenAtMs.TryGetValue(pair.Key, out long seenAt) &&
+                                   combatNowMs - seenAt < 3000)
+                    .Select(pair => pair.Value)
+                    .ToArray();
+                if (_bodyCombat.TryHurt(currentNpcs, _body.Position.X, _body.Position.Y,
+                    PlayerBody.BoxWidth, PlayerBody.BoxHeight, _defense, _slot,
+                    outgoing => Send((INetPacket)outgoing), combatNowMs,
+                    out int damage, out int hitDirection, out short npcType))
+                {
+                    _hurtUntilMs = Environment.TickCount64 + Random.Shared.Next(500, 1001);
+                    _hurtDirection = hitDirection == 0 ? -1 : 1;
+                    Program.Log($"[hurt] dmg={damage} hp={_bodyCombat.StatLife}");
+                    if (_bodyCombat.Dead)
+                    {
+                        _physicsActive = false;
+                        _exec.Clear();
+                        _activeOrderDone = true;
+                        Program.Log($"[death] npc={npcType} dmg={damage}");
+                    }
+                }
             }
             _worldActions.Tick(Environment.TickCount64);
 
@@ -656,6 +769,23 @@ internal sealed class BotSession
 
     private void PollBrain()
     {
+        try
+        {
+            PollBrainCore();
+        }
+        catch (Exception ex)
+        {
+            long now = Environment.TickCount64;
+            if (now - _lastBrainPollErrorAtMs >= 5000)
+            {
+                _lastBrainPollErrorAtMs = now;
+                Program.Log($"[brain-poll] {ex}");
+            }
+        }
+    }
+
+    private void PollBrainCore()
+    {
         if (_brain == null || !_spawned) return;
         PollSay();
         var url = $"{_opt.BrainUrl.TrimEnd('/')}/order?name={Uri.EscapeDataString(_opt.Name)}";
@@ -665,6 +795,25 @@ internal sealed class BotSession
         int x = doc.RootElement.TryGetProperty("x", out var targetX) ? targetX.GetInt32() : 0;
         int y = doc.RootElement.TryGetProperty("y", out var targetY) ? targetY.GetInt32() : 0;
         string arg = doc.RootElement.TryGetProperty("arg", out var targetArg) ? targetArg.GetString() ?? "" : "";
+        long nowMs = Environment.TickCount64;
+        bool noOrdersWarning = false;
+        lock (_stateLock)
+        {
+            if (seq > _lastOrderSeq && seq > 0 && kind is not ("idle" or "stop"))
+            {
+                _lastOrderReceivedAtMs = nowMs;
+                _noOrdersLogged = false;
+            }
+            else if (!_noOrdersLogged && nowMs - _lastOrderReceivedAtMs >= 10_000 &&
+                     nowMs - _lastNoOrdersLogAtMs >= 10_000)
+            {
+                _lastNoOrdersLogAtMs = nowMs;
+                _noOrdersLogged = true;
+                noOrdersWarning = true;
+            }
+        }
+        if (noOrdersWarning)
+            Program.Log("[brain] no orders 10s");
         lock (_stateLock)
         {
             if (seq < _lastOrderSeq) return;
@@ -720,7 +869,7 @@ internal sealed class BotSession
                     _activeOrderDone = true;
                     break;
             }
-            Program.Log($"[order] seq={seq} {kind} ({target.X},{target.Y}) arg='{_activeOrderArg}' state={_exec.State}");
+            Program.Log($"[order] {seq} {kind} {_activeOrderArg}");
 
             if (kind == "say")
             {
@@ -730,7 +879,6 @@ internal sealed class BotSession
                     _pendingChatAtMs = Environment.TickCount64 + Random.Shared.Next(700, 2501);
                 }
                 _activeOrderDone = true;
-                Program.Log($"[order] seq={seq} say '{_activeOrderArg}'");
             }
         }
     }
@@ -815,8 +963,9 @@ internal sealed class BotSession
                     break;
                 }
                 long now = Environment.TickCount64;
-                if (_npcPositions.TryGetValue(npcSlot, out Vector2 npcPosition))
+                if (_npcSnapshots.TryGetValue(npcSlot, out NpcCombatant npcSnapshot))
                 {
+                    Vector2 npcPosition = npcSnapshot.Position;
                     if (_activeActionStartedMs == 0) _activeActionStartedMs = now;
                     if (!_npcSeenAtMs.TryGetValue(npcSlot, out long seenAt) || now - seenAt >= 3000)
                     {
@@ -920,6 +1069,11 @@ internal sealed class BotSession
             tx = (int)Math.Floor(_body.Center.X / 16f);
             ty = (int)Math.Floor(_body.Center.Y / 16f);
         }
+        if (state != _lastLoggedState)
+        {
+            _lastLoggedState = state;
+            Program.Log($"[state] {state}");
+        }
         if (_brain == null ||
             (state == _lastTelState && action == _lastTelAction && done == _lastTelDone &&
              seq == _lastTelSeq && tx == _lastTelX && ty == _lastTelY))
@@ -1007,8 +1161,23 @@ internal sealed class BotSession
                 break;
 
             case StartPlaying:
-                lock (_stateLock) _playing = true;
+                lock (_stateLock)
+                {
+                    _playing = true;
+                    _startPlayingAtMs = Environment.TickCount64;
+                    _gridRetryRequested = false;
+                    if (_spawned)
+                    {
+                        _body.PlaceAt(_spawnPosition);
+                        _physicsActive = true;
+                    }
+                }
                 Program.Log("[net] StartPlaying: сервер подтвердил вход в игру");
+                if (_spawned && !_spawnLogged)
+                {
+                    _spawnLogged = true;
+                    Program.Log($"[spawn] tile=({_spawnTileX},{_spawnTileY})");
+                }
                 if (_greetingAtMs == 0)
                     _greetingAtMs = Environment.TickCount64 + Random.Shared.Next(3000, 8001);
                 break;
@@ -1039,13 +1208,22 @@ internal sealed class BotSession
                 {
                     Program.Log($"[combat] получен урон {hurt.Damage}");
                     _hurtUntilMs = Environment.TickCount64 + Random.Shared.Next(500, 1001);
-                    _hurtDirection = Random.Shared.Next(2) == 0 ? -1 : 1;
+                    _hurtDirection = hurt.HitDirection == 0 ? -1 : 1;
                 }
                 break;
 
             case PlayerDeathV2 death:
                 if (IsOwnSlot(death.PlayerSlot))
+                {
+                    _bodyCombat.MarkDead(Environment.TickCount64);
+                    _physicsActive = false;
                     Program.Log($"[combat] смерть, урон={death.Damage}");
+                }
+                break;
+
+            case PlayerHealth health:
+                if (IsOwnSlot(health.PlayerSlot))
+                    _bodyCombat.UpdateHealth(health.StatLife, health.StatLifeMax);
                 break;
 
             case SyncItem item:
@@ -1064,9 +1242,26 @@ internal sealed class BotSession
             case SyncNPC npc:
                 lock (_stateLock)
                 {
-                    _npcPositions[npc.NPCSlot] = npc.AnchoredPosition;
+                    int life = npc.HP > 0 ? npc.HP : npc.ShortHP > 0 ? npc.ShortHP : npc.PrettyShortHP;
+                    if (life <= 0)
+                        _npcSnapshots.Remove(npc.NPCSlot);
+                    else
+                    {
+                        bool hasCombatStats = NpcCombatCatalog.TryGetCombatStats(
+                            npc.NPCType, out int baseDamage, out int width, out int height);
+                        int damage = hasCombatStats
+                            ? Math.Max(1, (int)MathF.Round(baseDamage *
+                                (npc.StrengthMultiplier > 0f ? npc.StrengthMultiplier : 1f)))
+                            : 0;
+                        _npcSnapshots[npc.NPCSlot] = new NpcCombatant(
+                            npc.NPCType, npc.AnchoredPosition, life, damage, npc.StrengthMultiplier, width, height);
+                    }
                     _npcSeenAtMs[npc.NPCSlot] = Environment.TickCount64;
                 }
+                break;
+
+            case SyncProjectile:
+                // TODO: в SyncProjectile нет надёжного признака враждебности для клиентского урона.
                 break;
         }
     }
@@ -1110,6 +1305,9 @@ internal sealed class BotSession
     {
         short spawnX = worldData.SpawnX;
         short spawnY = worldData.SpawnY;
+        _spawnTileX = spawnX;
+        _spawnTileY = spawnY;
+        _spawnPosition = TileToPixel(spawnX, spawnY);
         _grid.SetWorldSize(worldData.MaxTileX, worldData.MaxTileY);
         Program.Log($"[net] WorldData: world='{worldData.WorldName}' size={worldData.MaxTileX}x{worldData.MaxTileY} " +
                     $"spawn=({spawnX},{spawnY})");
@@ -1130,12 +1328,16 @@ internal sealed class BotSession
             Context = PlayerSpawnContext.SpawningIntoWorld,
         });
 
-        Vector2 position = TileToPixel(spawnX, spawnY);
         lock (_stateLock)
         {
-            _body.PlaceAt(position);
-            _physicsActive = false;
+            _body.PlaceAt(_spawnPosition);
+            _physicsActive = _playing;
             _spawned = true;
+        }
+        if (_playing && !_spawnLogged)
+        {
+            _spawnLogged = true;
+            Program.Log($"[spawn] tile=({spawnX},{spawnY})");
         }
 
         // Вход в аккаунт TShock: как у обычного игрока после загрузки мира.
@@ -1169,7 +1371,7 @@ internal sealed class BotSession
         lock (_stateLock)
         {
             _body.PlaceAt(position);
-            _physicsActive = false;
+            _physicsActive = _playing;
         }
         Program.Log($"[net] PlayerSpawn: слот {spawnPlayer.PlayerSlot}, тайл=({spawnPlayer.Position.X},{spawnPlayer.Position.Y})");
     }

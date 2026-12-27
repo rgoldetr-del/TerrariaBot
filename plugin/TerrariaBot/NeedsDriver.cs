@@ -46,8 +46,8 @@ internal static class NeedsDriver
         {
             if (HasHealPotion(plr))
             {
-                BrainHttp.SetOrder(name, "rest", 0, 0, "heal", 600);
-                LogHybrid(name, "rest heal");
+                if (BrainHttp.SetOrder(name, "rest", 0, 0, "heal", 600))
+                    LogHybrid(name, "rest heal");
                 return;
             }
         }
@@ -56,8 +56,8 @@ internal static class NeedsDriver
         if (enemy != null)
         {
             int ex = (int)(enemy.Center.X / 16f), ey = (int)(enemy.Center.Y / 16f);
-            BrainHttp.SetOrder(name, "fight", ex, ey, enemy.whoAmI.ToString(System.Globalization.CultureInfo.InvariantCulture), 600);
-            LogHybrid(name, $"fight npc={enemy.whoAmI} ({ex},{ey})");
+            if (BrainHttp.SetOrder(name, "fight", ex, ey, enemy.whoAmI.ToString(System.Globalization.CultureInfo.InvariantCulture), 600))
+                LogHybrid(name, $"fight npc={enemy.whoAmI} ({ex},{ey})");
             return;
         }
 
@@ -67,15 +67,15 @@ internal static class NeedsDriver
             if (item == null || !item.active || item.stack <= 0) continue;
             if (Vector2.Distance(item.position, plr.Center) > 7f * 16f) continue;
             int ix = (int)(item.Center.X / 16f), iy = (int)(item.Center.Y / 16f);
-            BrainHttp.SetOrder(name, "item", ix, iy, "pickup", 300);
-            LogHybrid(name, $"pickup item={i}");
+            if (BrainHttp.SetOrder(name, "item", ix, iy, "pickup", 300))
+                LogHybrid(name, $"pickup item={i}");
             return;
         }
 
         if (!Main.dayTime && IsSurface(plr))
         {
-            BrainHttp.SetOrder(name, "rest", 0, 0, "night", 600);
-            LogHybrid(name, "rest night");
+            if (BrainHttp.SetOrder(name, "rest", 0, 0, "night", 600))
+                LogHybrid(name, "rest night");
             return;
         }
 
@@ -83,22 +83,22 @@ internal static class NeedsDriver
         if (!FindNearbyTile(plr, TileID.WorkBenches, StationUseRadius) &&
             HasItem(plr, ItemID.WorkBench))
         {
-            BrainHttp.SetOrder(name, "craft", stationX, stationY, "workbench", 900);
-            LogHybrid(name, "craft workbench");
+            if (BrainHttp.SetOrder(name, "craft", stationX, stationY, "workbench", 900))
+                LogHybrid(name, "craft workbench");
             return;
         }
 
         if (FindNearestOre(plr, state.CurrentStage, out int oreX, out int oreY, out string oreTrade))
         {
-            BrainHttp.SetOrder(name, "gather", oreX, oreY, GatherOrderArg(plr, oreTrade), 900);
-            LogHybrid(name, $"ore {oreTrade} ({oreX},{oreY})");
+            if (BrainHttp.SetOrder(name, "gather", oreX, oreY, GatherOrderArg(plr, oreTrade), 900))
+                LogHybrid(name, $"ore {oreTrade} ({oreX},{oreY})");
             return;
         }
 
         if (FindNearestWoodOrStone(plr, out int tx, out int ty, out string trade))
         {
-            BrainHttp.SetOrder(name, "gather", tx, ty, GatherOrderArg(plr, trade), 900);
-            LogHybrid(name, $"gather {trade} ({tx},{ty})");
+            if (BrainHttp.SetOrder(name, "gather", tx, ty, GatherOrderArg(plr, trade), 900))
+                LogHybrid(name, $"gather {trade} ({tx},{ty})");
             return;
         }
 
@@ -106,16 +106,16 @@ internal static class NeedsDriver
         {
             if (FindNearestTile(plr, TileID.Copper, out tx, out ty))
             {
-                BrainHttp.SetOrder(name, "gather", tx, ty, GatherOrderArg(plr, "copper"), 900);
-                LogHybrid(name, $"gather copper ({tx},{ty})");
+                if (BrainHttp.SetOrder(name, "gather", tx, ty, GatherOrderArg(plr, "copper"), 900))
+                    LogHybrid(name, $"gather copper ({tx},{ty})");
                 return;
             }
         }
 
         int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
         int wx = cx + (Main.rand.Next(24) - 12), wy = cy + (Main.rand.Next(12) - 6);
-        BrainHttp.SetOrder(name, "explore", wx, wy, state.CurrentStage, 900);
-        LogHybrid(name, $"explore ({wx},{wy})");
+        if (BrainHttp.SetOrder(name, "explore", wx, wy, state.CurrentStage, 900))
+            LogHybrid(name, $"explore ({wx},{wy})");
     }
 
     private static void LogHybrid(string name, string message)

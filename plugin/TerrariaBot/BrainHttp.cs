@@ -21,9 +21,9 @@ internal static class BrainHttp
         Plugin.Log($"[brain] HTTP слушает 127.0.0.1:{port}");
     }
     internal static void Stop() { try { _l?.Stop(); _l?.Close(); } catch { } _l = null; }
-    internal static void SetOrder(string name, string kind, int x, int y)
+    internal static bool SetOrder(string name, string kind, int x, int y)
         => SetOrder(name, kind, x, y, "", 0);
-    internal static void SetOrder(string name, string kind, int x, int y, string arg, int ttlTicks)
+    internal static bool SetOrder(string name, string kind, int x, int y, string arg, int ttlTicks)
     {
         arg ??= "";
         lock (OrderGate)
@@ -32,10 +32,13 @@ internal static class BrainHttp
                 SameLogicalOrder(current, kind, x, y, arg))
             {
                 if (!IsDone(name, current.seq))
+                {
                     _orders[name] = (current.seq, kind, x, y, arg, Math.Max(0, ttlTicks));
-                return;
+                    return false;
+                }
             }
             _orders[name] = (Interlocked.Increment(ref _seq), kind, x, y, arg, Math.Max(0, ttlTicks));
+            return true;
         }
     }
     internal static bool IsDone(string name)

@@ -748,6 +748,7 @@ internal static class BotBridge
     /// <summary>Тестовый хук (/bt proactive): проактивный вызов в обход гейта «реальный игрок онлайн».</summary>
     internal static string ForceProactiveForTest()
     {
+        if (Config.HybridMode) return "hybrid-needs-driver";
         if (!Config.LlmEnabled) return "llm-disabled";
         var queue = _requests;
         if (queue == null) return "no-queue";
@@ -790,6 +791,7 @@ internal static class BotBridge
     {
         try
         {
+            if (Config.HybridMode) return;
             if (_proactiveInitTick == 0)
             {
                 _proactiveInitTick = Math.Max(1, Plugin.Tick);
