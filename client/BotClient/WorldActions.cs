@@ -34,6 +34,16 @@ internal sealed class WorldActions
         _lastMineTick = now;
         _mineUntilTick = now + intervalMs;
         IsUsingItem = true;
+        _send(new ItemAnimation
+        {
+            PlayerSlot = _playerSlot(),
+            Animation = (short)Math.Clamp(useAnimationTicks, 1, 300),
+            Rotation = 0f,
+        });
+        _send(new ItemUseSound
+        {
+            PlayerSlot = _playerSlot(),
+        });
         _send(new SyncTilePicking
         {
             PlayerSlot = _playerSlot(),
