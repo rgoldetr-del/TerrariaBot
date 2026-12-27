@@ -304,6 +304,7 @@ internal sealed class BotSession
     private int _timerErrorLogged;
     private bool _physicsActive;
     private readonly Dictionary<short, (Vector2 Position, short ItemType, short Stack, byte Prefix)> _droppedItems = new();
+    private readonly Dictionary<int, Vector2> _npcPositions = new();
 
     private Thread? _tickThread;
     private Timer? _heartbeatTimer;
@@ -597,7 +598,10 @@ internal sealed class BotSession
                     string[] parts = arg.Split(',', StringSplitOptions.TrimEntries);
                     int.TryParse(parts[0], out npcSlot);
                 }
-                _combatActions.Strike(npcSlot, 10, 2f, false);
+                Vector2 npcPosition;
+                lock (_stateLock) _npcPositions.TryGetValue(npcSlot, out npcPosition);
+                bool critical = Random.Shared.Next(100) < 10;
+                _combatActions.Strike(npcSlot, 10, 2f, critical, npcPosition, _body.Center, 15);
                 Program.Log($"[order] seq={seq} fight npc={npcSlot}");
             }
             else { _exec.Clear(); Program.Log($"[order] seq={seq} idle"); }
@@ -729,6 +733,10 @@ internal sealed class BotSession
 
             case SyncItemDespawn item:
                 lock (_stateLock) _droppedItems.Remove(item.ItemSlot);
+                break;
+
+            case SyncNPC npc:
+                lock (_stateLock) _npcPositions[npc.NPCSlot] = npc.AnchoredPosition;
                 break;
         }
     }

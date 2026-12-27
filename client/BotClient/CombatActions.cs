@@ -15,6 +15,8 @@ internal sealed class CombatActions
     private readonly Func<object, bool> _send;
     private readonly Func<byte> _playerSlot;
     private long _lastStrikeTick;
+    private readonly Dictionary<int, long> _immuneUntil = new();
+    private int _projectileIdentity;
 
     public CombatActions(Func<object, bool> send, Func<byte> playerSlot)
     {
@@ -22,27 +24,33 @@ internal sealed class CombatActions
         _playerSlot = playerSlot;
     }
 
-    public void Strike(int npcSlot, short damage, float knockback, bool critical)
+    public void Strike(int npcSlot, short damage, float knockback, bool critical, Vector2 npcPosition, Vector2 bodyPosition, int useAnimationTicks = 15)
     {
         long now = Environment.TickCount64;
-        if (now - _lastStrikeTick < 100) return;
+        if (_immuneUntil.TryGetValue(npcSlot, out long until) && now < until) return;
+        int intervalMs = Math.Max(1, (int)(useAnimationTicks * 1000.0 / 60.0));
+        if (now - _lastStrikeTick < intervalMs) return;
         _lastStrikeTick = now;
+        _immuneUntil[npcSlot] = now + intervalMs;
+        short finalDamage = critical ? (short)Math.Min(short.MaxValue, damage * 2) : damage;
+        byte hitDirection = npcPosition.X < bodyPosition.X ? (byte)1 : (byte)0;
         _send(new StrikeNPC
         {
             NPCSlot = (byte)Math.Clamp(npcSlot, 0, 255),
             NPCGeneration = 0,
-            Damage = damage,
+            Damage = finalDamage,
             Knockback = knockback,
-            HitDirection = _playerSlot() == 0 ? (byte)1 : (byte)0,
+            HitDirection = hitDirection,
             Crit = critical,
         });
     }
 
     public void FireProjectile(Vector2 position, Vector2 velocity, short projectileType, short damage, float knockback)
     {
+        int identity = ++_projectileIdentity;
         _send(new SyncProjectile
         {
-            Key = new ProjectileKey(_playerSlot(), 0, 0),
+            Key = new ProjectileKey(_playerSlot(), identity, identity),
             Position = position,
             Velocity = velocity,
             ProjType = projectileType,
