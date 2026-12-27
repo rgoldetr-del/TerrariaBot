@@ -1,4 +1,5 @@
 // TerrariaBot: клиентская часть («тело» бота). Лицензия GPLv3, см. LICENSE в корне репозитория.
+using Terraria.ID;
 using TrProtocol;
 using TrProtocol.Models;
 
@@ -14,6 +15,7 @@ internal struct TileData
     public ushort WallType;
     public byte Liquid;
     public byte LiquidType;
+    public bool HalfBrick;
     public byte Slope;
     public bool Actuator;
     public bool Inactive;
@@ -31,6 +33,8 @@ internal struct TileData
 
 /// <summary>
 /// Собственная сетка тайлов тела: хранит только загруженные секции мира чанками 64x64.
+/// Свойства тайлов извлечены из ванильного OTAPI (Terraria 1.4.6.2) и вшиты в тело,
+/// чтобы PathFinder и физика не зависели от серверных типов Terraria.
 /// </summary>
 internal sealed class TileGrid
 {
@@ -38,10 +42,29 @@ internal sealed class TileGrid
     private const int ChunkSize = 1 << ChunkShift;
     private const int ChunkMask = ChunkSize - 1;
 
+    // Таблицы свойств тайлов (зеркало Main.tileSolid / tileSolidTop / tileRope и TileID.Sets.ForAdvancedCollision.ClosedDoors).
+    private static readonly bool[] Solid = BuildTable(0,1,2,6,7,8,9,10,19,22,23,25,30,37,38,39,40,41,43,44,45,46,47,48,53,54,56,57,58,59,60,63,64,65,66,67,68,70,75,76,107,108,109,111,112,116,117,118,119,120,121,122,123,127,130,137,138,140,145,146,147,148,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,166,167,168,169,170,175,176,177,179,180,181,182,183,188,189,190,191,192,193,194,195,196,197,198,199,200,202,203,204,206,208,211,221,222,223,224,225,226,229,230,232,234,235,239,248,249,250,251,252,253,255,256,257,258,259,260,261,262,263,264,265,266,267,268,272,273,274,284,311,312,313,315,321,322,325,326,327,328,329,345,346,347,348,350,357,367,368,369,370,371,379,380,381,383,384,385,387,388,396,397,398,399,400,401,402,403,404,407,408,409,415,416,417,418,421,422,426,427,430,431,432,433,434,435,436,437,438,439,446,447,448,458,459,460,472,473,474,476,477,478,479,481,482,483,484,492,495,496,498,500,501,502,503,507,508,512,513,514,515,516,517,534,535,536,537,539,540,541,546,557,562,563,566,618,625,626,627,628,633,635,641,659,661,662,664,666,667,668,669,670,671,672,673,674,675,676,677,678,679,680,681,682,683,684,685,686,687,688,689,690,691,692,708,711,712,713,714,715,716,717,718,719,722,726,727,728,729,730,731,732,734,735,736,737,738,739,740,741,742,743,744,745,746,747,748,749,750);
+    private static readonly bool[] SolidTop = BuildTable(14,16,18,19,87,88,101,114,134,239,275,276,277,278,279,280,281,285,286,296,297,298,299,309,310,339,358,359,361,362,363,364,376,380,391,392,393,394,405,413,414,427,435,436,437,438,439,469,532,533,538,542,544,550,551,553,554,555,556,558,559,582,599,600,601,602,603,604,605,606,607,608,609,610,611,612,619,629,632,640,643,644,645,710);
+    private static readonly bool[] Rope = BuildTable(213,214,353,365,366,449,450,451,504);
+    private static readonly bool[] ClosedDoor = BuildTable(10,388);
+
     private readonly Dictionary<long, TileData[]> _chunks = new();
     private readonly HashSet<(int X, int Y)> _sections = new();
 
+    public int MaxTilesX { get; private set; }
+    public int MaxTilesY { get; private set; }
     public int LoadedSections => _sections.Count;
+
+    public void SetWorldSize(int maxTilesX, int maxTilesY)
+    {
+        MaxTilesX = Math.Max(0, maxTilesX);
+        MaxTilesY = Math.Max(0, maxTilesY);
+    }
+
+    public bool InWorld(int x, int y, int padding = 0)
+        => MaxTilesX > 0 && MaxTilesY > 0 &&
+           x >= padding && x < MaxTilesX - padding &&
+           y >= padding && y < MaxTilesY - padding;
 
     public bool TryGetTile(int x, int y, out TileData tile)
     {
@@ -56,6 +79,12 @@ internal sealed class TileGrid
         return false;
     }
 
+    public TileData GetTile(int x, int y)
+    {
+        TryGetTile(x, y, out TileData tile);
+        return tile;
+    }
+
     public void SetTile(int x, int y, in TileData tile)
     {
         int cx = x >> ChunkShift;
@@ -68,6 +97,46 @@ internal sealed class TileGrid
         }
         chunk[((y & ChunkMask) << ChunkShift) | (x & ChunkMask)] = tile;
     }
+
+    public static bool IsActive(in TileData t) => t.HasTile && !t.Inactive;
+
+    public static bool IsSolid(in TileData t)
+        => IsActive(t) && t.Type < Solid.Length && Solid[t.Type];
+
+    public static bool IsSolidTop(in TileData t)
+        => IsActive(t) && t.Type < SolidTop.Length && SolidTop[t.Type];
+
+    /// <summary>Платформа/стол/верстак: можно стоять, не блокирует тело (зеркало TileUtil.IsPlatformLike).</summary>
+    public static bool IsPlatform(in TileData t) => IsSolidTop(t);
+
+    /// <summary>Закрытая дверь (в т.ч. закрытые ворота): проходима с весом, но не твёрдая стена.</summary>
+    public static bool IsDoor(in TileData t)
+        => IsActive(t) && t.Type < ClosedDoor.Length && ClosedDoor[t.Type];
+
+    public static bool IsRope(in TileData t)
+        => IsActive(t) && t.Type < Rope.Length && Rope[t.Type];
+
+    public static bool IsLava(in TileData t) => t.Liquid > 0 && t.LiquidType == 1;
+
+    public static bool HasSlope(in TileData t) => t.Slope != 0;
+
+    public bool IsActiveAt(int x, int y)
+        => TryGetTile(x, y, out TileData t) && IsActive(t);
+
+    public bool IsSolidAt(int x, int y)
+        => TryGetTile(x, y, out TileData t) && IsSolid(t);
+
+    public bool IsPlatformAt(int x, int y)
+        => TryGetTile(x, y, out TileData t) && IsPlatform(t);
+
+    public bool IsDoorAt(int x, int y)
+        => TryGetTile(x, y, out TileData t) && IsDoor(t);
+
+    public bool IsRopeAt(int x, int y)
+        => TryGetTile(x, y, out TileData t) && IsRope(t);
+
+    public bool IsLavaAt(int x, int y)
+        => TryGetTile(x, y, out TileData t) && IsLava(t);
 
     /// <summary>Применить секцию мира, пришедшую от сервера (с учётом повторов одинаковых тайлов).</summary>
     public void ApplySection(in SectionData data)
@@ -97,6 +166,24 @@ internal sealed class TileGrid
         }
 
         _sections.Add((data.StartX, data.StartY));
+    }
+
+    /// <summary>Применить квадрат тайлов (TileSquare): обновляет отдельные тайлы после открытия дверей и т.п.</summary>
+    public void ApplySquare(in SquareData data)
+    {
+        var tiles = data.Tiles;
+        if (tiles == null || data.Width == 0 || data.Height == 0) return;
+        int w = Math.Min((int)data.Width, tiles.GetLength(0));
+        int h = Math.Min((int)data.Height, tiles.GetLength(1));
+        for (int x = 0; x < w; x++)
+        {
+            for (int y = 0; y < h; y++)
+            {
+                SimpleTileData src = tiles[x, y];
+                TileData tile = FromSimpleTile(src, data.ChangeType);
+                SetTile(data.TilePosX + x, data.TilePosY + y, tile);
+            }
+        }
     }
 
     private static TileData FromComplexTile(in ComplexTileData ct)
@@ -137,7 +224,17 @@ internal sealed class TileGrid
             };
         }
 
-        tile.Slope = (byte)((f2.InnerData >> 4) & 0x7);
+        // Нибель кодирует полублок (1) и склоны (2..5); значение 0 — обычный тайл.
+        int slopeNibble = (f2.InnerData >> 4) & 0x7;
+        if (slopeNibble == 1)
+        {
+            tile.HalfBrick = true;
+        }
+        else if (slopeNibble >= 2)
+        {
+            tile.Slope = (byte)(slopeNibble - 1);
+        }
+
         tile.Wire = f2.WireRed;
         tile.Wire2 = f2.WireBlue;
         tile.Wire3 = f2.WireYellow;
@@ -149,6 +246,64 @@ internal sealed class TileGrid
         tile.FullbrightBlock = f4.FullbrightBlock;
         tile.FullbrightWall = f4.FullbrightWall;
         return tile;
+    }
+
+    private static TileData FromSimpleTile(in SimpleTileData src, TileChangeType changeType)
+    {
+        var tile = new TileData();
+        bool active = src.Flags1[0];
+        bool wall = src.Flags1[1];
+        bool liquid = src.Flags1[2];
+
+        if (active)
+        {
+            tile.HasTile = true;
+            tile.Type = src.TileType;
+            if (tile.Type < Constants.tileFrameImportant.Length && Constants.tileFrameImportant[tile.Type])
+            {
+                tile.FrameX = src.FrameX;
+                tile.FrameY = src.FrameY;
+            }
+        }
+
+        if (wall)
+            tile.WallType = src.WallType;
+
+        if (liquid)
+        {
+            tile.Liquid = src.Liquid;
+            tile.LiquidType = src.LiquidType;
+        }
+        else if (changeType != TileChangeType.None)
+        {
+            tile.LiquidType = src.LiquidType;
+        }
+
+        tile.HalfBrick = src.HalfBrick;
+        byte slope = src.Slope;
+        tile.Slope = slope <= 4 ? slope : (byte)0;
+        tile.Wire = src.Wire;
+        tile.Wire2 = src.Wire2;
+        tile.Wire3 = src.Wire3;
+        tile.Wire4 = src.Wire4;
+        tile.Actuator = src.Actuator;
+        tile.Inactive = src.InActive;
+        tile.FullbrightBlock = src.FullbrightBlock;
+        tile.FullbrightWall = src.FullbrightWall;
+        tile.InvisibleBlock = src.InvisibleBlock;
+        tile.InvisibleWall = src.InvisibleWall;
+        return tile;
+    }
+
+    private static bool[] BuildTable(params int[] ids)
+    {
+        int max = 0;
+        foreach (int id in ids)
+            if (id > max) max = id;
+        var table = new bool[max + 1];
+        foreach (int id in ids)
+            if (id >= 0) table[id] = true;
+        return table;
     }
 
     private static long ChunkKey(int cx, int cy) => ((long)cx << 32) | (uint)cy;

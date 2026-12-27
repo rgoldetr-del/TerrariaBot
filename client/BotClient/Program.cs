@@ -481,6 +481,10 @@ internal sealed class BotSession
                 OnTileSection(tileSection);
                 break;
 
+            case TileSquare tileSquare:
+                _grid.ApplySquare(tileSquare.Data);
+                break;
+
             case StartPlaying:
                 lock (_stateLock) _playing = true;
                 Program.Log("[net] StartPlaying: сервер подтвердил вход в игру");
@@ -558,6 +562,7 @@ internal sealed class BotSession
     {
         short spawnX = worldData.SpawnX;
         short spawnY = worldData.SpawnY;
+        _grid.SetWorldSize(worldData.MaxTileX, worldData.MaxTileY);
         Program.Log($"[net] WorldData: world='{worldData.WorldName}' size={worldData.MaxTileX}x{worldData.MaxTileY} " +
                     $"spawn=({spawnX},{spawnY})");
 
