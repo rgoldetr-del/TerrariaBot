@@ -354,6 +354,10 @@ internal sealed class BotSession
     private long _nextIdleActionMs;
     private long _idleActionUntilMs;
     private int _idleDirection;
+    private string _pendingChatText = "";
+    private long _pendingChatAtMs;
+    private long _greetingAtMs;
+    private bool _greetingSent;
     private readonly object _stateLock = new();
 
     private byte _slot;
@@ -570,6 +574,7 @@ internal sealed class BotSession
                 _exec.Tick(_body);
                 TickActiveOrder();
                 TickIdleMicroAction();
+                TickPendingChat();
                 _body.Tick(Environment.TickCount64);
                 doorRequest = _body.TakePendingDoor();
             }
@@ -637,11 +642,8 @@ internal sealed class BotSession
             {
                 if (_activeOrderArg.Length > 0)
                 {
-                    Send(new TrProtocol.NetPackets.Modules.NetTextModule
-                    {
-                        IsServerSide = false,
-                        TextC2S = new TrProtocol.NetPackets.Modules.TextC2S { Command = "", Text = _activeOrderArg },
-                    });
+                    _pendingChatText = _activeOrderArg;
+                    _pendingChatAtMs = Environment.TickCount64 + Random.Shared.Next(700, 2501);
                 }
                 _activeOrderDone = true;
                 Program.Log($"[order] seq={seq} say '{_activeOrderArg}'");
@@ -739,6 +741,34 @@ internal sealed class BotSession
                     _combatActions.Strike(npcSlot, 10, 2f, Random.Shared.Next(100) < 10, npcPosition, _body.Center, 15);
                 break;
         }
+    }
+
+    private void TickPendingChat()
+    {
+        long now = Environment.TickCount64;
+        if (!_greetingSent)
+        {
+            if (_greetingAtMs != 0 && now >= _greetingAtMs)
+            {
+                string[] greetings = ["Привет!", "Приветствую!", "Здравствуй!"];
+                SendChat(greetings[Random.Shared.Next(greetings.Length)]);
+                _greetingSent = true;
+            }
+        }
+        if (_pendingChatAtMs == 0 || now < _pendingChatAtMs) return;
+        SendChat(_pendingChatText);
+        _pendingChatText = "";
+        _pendingChatAtMs = 0;
+    }
+
+    private void SendChat(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        Send(new TrProtocol.NetPackets.Modules.NetTextModule
+        {
+            IsServerSide = false,
+            TextC2S = new TrProtocol.NetPackets.Modules.TextC2S { Command = "", Text = text },
+        });
     }
 
     private void TickIdleMicroAction()
@@ -863,6 +893,8 @@ internal sealed class BotSession
             case StartPlaying:
                 lock (_stateLock) _playing = true;
                 Program.Log("[net] StartPlaying: сервер подтвердил вход в игру");
+                if (_greetingAtMs == 0)
+                    _greetingAtMs = Environment.TickCount64 + Random.Shared.Next(3000, 8001);
                 break;
 
             case SpawnPlayer spawnPlayer:
