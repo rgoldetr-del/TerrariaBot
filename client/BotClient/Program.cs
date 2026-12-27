@@ -217,6 +217,12 @@ internal static class Program
                 throw new InvalidOperationException("респаун не восстановил здоровье или не отправил SpawnPlayer");
             packetSerializer.Serialize((PlayerDeathV2)deathQueue.Single(packet => packet is PlayerDeathV2));
 
+            var offline = new ProtocolConnection();
+            offline.Dispose();
+            var walker = new BotSession(offline, new BotOptions { Name = "selftest" }, "selftest");
+            if (!walker.SelftestWalk())
+                throw new InvalidOperationException("тело не дошло само по ровной земле");
+
             Console.WriteLine("BotClient selftest: проход — bury=yes flat=yes lava-barrier=no order-mine=yes hurt=immune friendly=ignored death=respawn");
             return 0;
         }
@@ -628,6 +634,23 @@ internal sealed class BotSession
         }
     }
 
+    internal bool SelftestWalk()
+    {
+        _grid.SetWorldSize(60, 40);
+        for (int x = 0; x < 60; x++)
+            for (int y = 20; y < 30; y++)
+                _grid.SetTile(x, y, new TileData { HasTile = true, Type = 1 });
+        _body.PlaceAt(new Vector2(5 * 16 - 2, 20 * 16 - PlayerBody.BoxHeight));
+        _spawned = true;
+        _physicsActive = true;
+        var target = new Microsoft.Xna.Framework.Point(20, 18);
+        _exec.SetPath(PathFinder.FindPath(_grid, CurrentTile(), target), target);
+        for (int i = 0; i < 600 && _exec.State != "arrived"; i++)
+            TickControl();
+        Console.WriteLine($"walk: x={_body.Center.X / 16f:0.0} state={_exec.State}");
+        return _exec.State == "arrived" && _body.Center.X > 17 * 16;
+    }
+
     /// <summary>Раз в секунду: лог своей позиции и состояния тела.</summary>
     private void TickSecond()
     {
@@ -1035,7 +1058,6 @@ internal sealed class BotSession
         {
             _idleSinceMs = 0;
             _idleActionUntilMs = 0;
-            _body.ClearControls();
             return;
         }
         if (_idleSinceMs == 0) _idleSinceMs = now;
