@@ -75,11 +75,44 @@ internal static class BotCmd
                 Reply(args, items.Count == 0 ? "no bots" : "bots: " + string.Join("; ", items));
                 break;
             }
+            case "creds":
+            {
+                // Выдача реквизитов аккаунта бота из DummyInfo для ручного запуска тела (P0).
+                string query = args.Parameters.Count > 1
+                    ? string.Join(" ", args.Parameters.Skip(1)).Trim()
+                    : string.Empty;
+                if (query.Length == 0)
+                {
+                    var all = DummyInfo.LoadAll();
+                    if (all.Count == 0)
+                    {
+                        Reply(args, "creds: no saved bot accounts");
+                        break;
+                    }
+                    foreach (var info in all.OrderBy(f => f.Name, StringComparer.Ordinal))
+                        Reply(args, FormatCreds(info));
+                    Reply(args, "launch: BotClient --name \"<name>\" --password \"<password>\" --brain-url http://127.0.0.1:7778");
+                    break;
+                }
+                var found = DummyInfo.LoadAll()
+                    .FirstOrDefault(f => string.Equals(f.Name, query, StringComparison.OrdinalIgnoreCase))
+                    ?? DummyInfo.Load(query);
+                if (found == null)
+                {
+                    Reply(args, $"creds: bot '{query}' not found");
+                    break;
+                }
+                Reply(args, FormatCreds(found));
+                break;
+            }
             default:
-                Reply(args, "usage: /bot add [count] | /bot remove <index> | /bot list  (permission: fake.admin)");
+                Reply(args, "usage: /bot add [count] | /bot remove <index> | /bot list | /bot creds [name]  (permission: fake.admin)");
                 break;
         }
     }
+
+    private static string FormatCreds(FInfo f)
+        => $"creds: name=\"{f.Name}\" password=\"{f.Password}\" uuid=\"{f.UUID}\" team={f.Team}";
 
     private static void Reply(CommandArgs args, string text)
     {
