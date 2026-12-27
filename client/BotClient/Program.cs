@@ -23,6 +23,8 @@ internal sealed class BotOptions
     public int Port { get; init; } = 7777;
     public string Name { get; init; } = string.Empty;
     public string Password { get; init; } = string.Empty;
+    /// <summary>Пароль сервера (ServerPassword в TShock); если пуст — на RequestPassword шлётся пароль аккаунта.</summary>
+    public string ServerPassword { get; init; } = string.Empty;
     public string? Uuid { get; init; }
     public string BrainUrl { get; init; } = "http://127.0.0.1:7778";
 }
@@ -42,6 +44,7 @@ internal static class Program
 
         Log($"запуск: host={options.Host} port={options.Port} name='{options.Name}' brain={options.BrainUrl} uuid={uuid}");
         Log(options.Password.Length > 0 ? "пароль аккаунта: задан" : "пароль аккаунта: пустой");
+        Log(options.ServerPassword.Length > 0 ? "пароль сервера: задан" : "пароль сервера: пустой (на RequestPassword шлём пароль аккаунта)");
 
         using var connection = new ProtocolConnection();
         try
@@ -80,7 +83,7 @@ internal static class Program
     }
 
     /// <summary>
-    /// Разбор CLI: поддерживаются и флаги (--host, --port, --name, --password, --brain-url),
+    /// Разбор CLI: поддерживаются и флаги (--host, --port, --name, --password, --server-password, --brain-url),
     /// и позиционные аргументы в порядке host port name password brainUrl.
     /// </summary>
     private static bool TryParseArgs(string[] args, out BotOptions options, out int exitCode)
@@ -109,6 +112,7 @@ internal static class Program
         int port = 7777;
         string name = string.Empty;
         string password = string.Empty;
+        string serverPassword = string.Empty;
         string? uuid = null;
         string brainUrl = "http://127.0.0.1:7778";
 
@@ -171,6 +175,9 @@ internal static class Program
                         case "--password":
                             password = NextValue();
                             break;
+                        case "--server-password":
+                            serverPassword = NextValue();
+                            break;
                         case "--uuid":
                             uuid = NextValue();
                             break;
@@ -224,6 +231,7 @@ internal static class Program
             Port = port,
             Name = name,
             Password = password,
+            ServerPassword = serverPassword,
             Uuid = uuid,
             BrainUrl = brainUrl,
         };
@@ -237,15 +245,16 @@ internal static class Program
             TerrariaBot BotClient — headless-тело бота (TrProtocol, протокол 329)
 
             Использование:
-              BotClient --name "<имя>" --password "<пароль>" [--host 127.0.0.1] [--port 7777] [--brain-url http://127.0.0.1:7778]
+              BotClient --name "<имя>" --password "<пароль>" [--server-password "<пароль сервера>"] [--host 127.0.0.1] [--port 7777] [--brain-url http://127.0.0.1:7778]
               BotClient <host> <port> <name> <password> <brainUrl>
 
             Параметры:
-              --host <host>         адрес сервера (по умолчанию 127.0.0.1)
-              --port <port>         порт сервера (по умолчанию 7777)
-              --name <name>         имя аккаунта бота из DummyInfo (обязательно)
-              --password <password> пароль аккаунта из DummyInfo
-              --brain-url <url>     адрес HTTP API мозга (по умолчанию http://127.0.0.1:7778)
+              --host <host>                   адрес сервера (по умолчанию 127.0.0.1)
+              --port <port>                   порт сервера (по умолчанию 7777)
+              --name <name>                   имя аккаунта бота из DummyInfo (обязательно)
+              --password <password>           пароль аккаунта из DummyInfo (для /login)
+              --server-password <password>    пароль сервера; если пуст — шлётся пароль аккаунта
+              --brain-url <url>               адрес HTTP API мозга (по умолчанию http://127.0.0.1:7778)
               --uuid <guid>         UUID клиента (по умолчанию стабильно выводится из имени)
               --help                эта справка
             """);
@@ -452,8 +461,12 @@ internal sealed class BotSession
         switch (packet)
         {
             case RequestPassword:
-                Program.Log("[net] RequestPassword: отправляем пароль аккаунта");
-                Send(new SendPassword { Password = _opt.Password });
+                // Пароль сервера (если задан) уходит на запрос сервера; /login всегда получает пароль аккаунта.
+                bool useServerPassword = _opt.ServerPassword.Length > 0;
+                Program.Log(useServerPassword
+                    ? "[net] RequestPassword: отправляем пароль сервера"
+                    : "[net] RequestPassword: отправляем пароль аккаунта");
+                Send(new SendPassword { Password = useServerPassword ? _opt.ServerPassword : _opt.Password });
                 break;
 
             case LoadPlayer loadPlayer:
