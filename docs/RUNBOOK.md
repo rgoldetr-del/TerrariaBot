@@ -43,6 +43,7 @@ dotnet build plugin\TerrariaBot\TerrariaBot.csproj -c Release
 ```powershell
 $wd = "vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0"
 Copy-Item "plugin\TerrariaBot\bin\Release\net9.0\TerrariaBot.dll" "$wd\ServerPlugins\TerrariaBot.dll" -Force
+Copy-Item "client\BotClient\bin\Release\net9.0\BotClient.dll" "$wd\BotClient.dll" -Force
 ```
 
 ## Гибридный режим мозг+тело
@@ -55,7 +56,8 @@ Copy-Item "plugin\TerrariaBot\bin\Release\net9.0\TerrariaBot.dll" "$wd\ServerPlu
 dotnet build client\BotClient\BotClient.csproj -c Release
 ```
 
-В конфиге плагина включить `"HybridMode": true`, перезагрузить плагин или сервер.
+`HybridMode` включён по умолчанию. После деплоя перезапустить сервер и дождаться загрузки мира.
+
 Команды управления:
 
 ```text
@@ -68,6 +70,13 @@ dotnet build client\BotClient\BotClient.csproj -c Release
 
 Тело опрашивает `http://127.0.0.1:7778/order` каждые 200 мс. При `HybridMode=true`
 серверный игровой цикл не управляет движением, копкой, бой или уроном бота.
+
+Полный запуск:
+
+1. Разместить собранные DLL по путям деплоя.
+2. Перезапустить TShock сервер командой `exit`, затем обычным запуском `TShock.Server.exe`.
+3. Подождать загрузку мира и выполнить `/bot add`.
+4. Проверить запуск окна/процесса тела для каждого бота и логи `[order]`, `[tel]`, `[door]`, `[pos]`.
 
 ## Запуск сервера
 
@@ -129,14 +138,6 @@ FOLLOW удалён по задаче 1); ответы бота в чат: `Пр
 - Проверить `[order]`, `[tel]`, `[door]` и `[pos]` в логах обоих процессов.
 - Проверить копку с трещинами, стройку, сундуки, бой с цифрами урона и штатный респаун.
 - Проверить чат-пакеты от имени бота и отсутствие античит-предупреждений TShock за 1 час.
-
-## Runtime-чеклист COPILOT-FIX
-
-- HybridMode=on и llama-server выключен: тело получает goto/gather/craft/fight/rest/stop без молчания планировщика.
-- Копка: замахи идут темпом useAnimation, в логах видны одиночные SyncTilePicking за замах и трещины тайла.
-- Подбор: тело и другой игрок могут забрать один и тот же дроп без исчезновения только у одного клиента.
-- Бой: HitDirection соответствует стороне NPC, темп совпадает с оружием, крит удваивает damage, у снарядов уникальный identity.
-- Стройка: предмет расходуется из инвентаря только в радиусе 7 тайлов.
 
 Надёжность LLM (задача 6a):
 - при таймауте/HTTP-ошибке плагин делает 1 повтор через 2 с; если и он не удался — детерминированный `Fallback`;

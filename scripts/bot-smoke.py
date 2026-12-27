@@ -254,9 +254,17 @@ def main():
             list_ok = listing_code == 200 and "body=running" in listing_body.lower()
             record("hybrid_bot_list_processes", list_ok,
                    f"HTTP {listing_code}; body-running={'yes' if list_ok else 'no'}")
+            move_base = len(srv.log())
+            srv.rawcmd("/bt goto-name Bot 00001 100 100")
+            move_order = srv.wait_log(
+                r"\[order\] seq=\d+ goto \(100,100\)",
+                20, start=move_base,
+            )
+            record("hybrid_movement_order", bool(move_order),
+                   move_order.group(0).strip() if move_order else "no goto order marker")
             telemetry = srv.wait_log(
-                r"\[tel\] state=(moving|arrived|acting|idle)",
-                20, start=base,
+                r"\[tel\] state=(moving|arrived)",
+                20, start=move_base,
             )
             record("hybrid_telemetry_state", bool(telemetry),
                    telemetry.group(0).strip() if telemetry else "no telemetry state marker")
