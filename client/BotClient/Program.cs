@@ -285,6 +285,11 @@ internal sealed class BotSession
     private readonly string _uuid;
     private readonly TileGrid _grid = new();
     private readonly PlayerBody _body;
+    private readonly PathExecutor _exec = new();
+    private HttpClient? _brain;
+    private Timer? _brainTimer;
+    private long _lastOrderSeq = -1;
+    private string _lastTelState = "";
     private readonly object _stateLock = new();
 
     private byte _slot;
@@ -366,6 +371,8 @@ internal sealed class BotSession
         };
         _tickThread.Start();
         _heartbeatTimer = new Timer(_ => SafeTick(TickSecond), null, 1000, 1000);
+        _brain = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+        _brainTimer = new Timer(_ => SafeTick(PollBrain), null, 200, 200);
     }
 
     private void StopTimers()
@@ -374,6 +381,8 @@ internal sealed class BotSession
         _tickThread = null;
         try { _heartbeatTimer?.Dispose(); } catch { }
         _heartbeatTimer = null;
+        try { _brainTimer?.Dispose(); } catch { } _brainTimer = null;
+        try { _brain?.Dispose(); } catch { } _brain = null;
     }
 
     /// <summary>Цикл физики и отправки PlayerControls на 60 Гц (шаг 1/60 с).</summary>
@@ -472,6 +481,7 @@ internal sealed class BotSession
                 int headTy = (int)Math.Floor((_body.Position.Y + 1f) / 16f);
                 if (_grid.IsLoadedAt(cx, footTy) && _grid.IsLoadedAt(cx, headTy))
                     _physicsActive = true;
+                    _exec.Tick(_body);
             }
 
             if (_physicsActive)
@@ -490,6 +500,41 @@ internal sealed class BotSession
             Send(request);
         }
         Send(packet);
+        MaybeTelemetry();    
+    }
+
+    private void PollBrain()
+    {
+        if (_brain == null || !_spawned) return;
+        var url = $"{_opt.BrainUrl.TrimEnd('/')}/order?name={Uri.EscapeDataString(_opt.Name)}";
+        using var doc = System.Text.Json.JsonDocument.Parse(_brain.GetStringAsync(url).GetAwaiter().GetResult());
+        long seq = doc.RootElement.GetProperty("seq").GetInt64();
+        if (seq <= _lastOrderSeq) return;
+        _lastOrderSeq = seq;
+        string kind = doc.RootElement.GetProperty("kind").GetString() ?? "idle";
+        lock (_stateLock)
+        {
+            if (kind == "goto")
+            {
+                int sx = (int)Math.Floor(_body.Center.X / 16f), sy = (int)Math.Floor(_body.Center.Y / 16f);
+                int x = doc.RootElement.GetProperty("x").GetInt32(), y = doc.RootElement.GetProperty("y").GetInt32();
+                var path = PathFinder.FindPath(_grid, new Microsoft.Xna.Framework.Point(sx, sy), new Microsoft.Xna.Framework.Point(x, y));
+                _exec.SetPath(path, new Microsoft.Xna.Framework.Point(x, y));
+                Program.Log($"[order] seq={seq} goto ({x},{y}) path={(path == null ? "null" : path.Count.ToString())}");
+            }
+            else { _exec.Clear(); Program.Log($"[order] seq={seq} idle"); }
+        }
+    }
+
+    private void MaybeTelemetry()
+    {
+        string state; long seq; int tx, ty;
+        lock (_stateLock) { state = _exec.State; seq = _lastOrderSeq; tx = (int)Math.Floor(_body.Center.X / 16f); ty = (int)Math.Floor(_body.Center.Y / 16f); }
+        if (state == _lastTelState || _brain == null) return;
+        _lastTelState = state;
+        var json = $"{{\"name\":{System.Text.Json.JsonSerializer.Serialize(_opt.Name)},\"seq\":{seq},\"state\":\"{state}\",\"posTile\":[{tx},{ty}]}}";
+        try { _brain.PostAsync($"{_opt.BrainUrl.TrimEnd('/')}/telemetry", new StringContent(json, System.Text.Encoding.UTF8, "application/json")).GetAwaiter().GetResult(); } catch { }
+        Program.Log($"[tel] state={state} tile=({tx},{ty})");
     }
 
     private PlayerControls BuildControlsPacketLocked(bool includeVelocity)
