@@ -97,16 +97,23 @@ internal static class PathFinder
 
                 // 2) вверх: прыжок на 1–2 тайла (в т.ч. вертикально — верёвка/прыжок)
                 for (int up = 1; up <= MaxJumpUp; up++)
-                    TryRelax(cx, cy, dx, -up, up, dx != 0, false, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
+                {
+                    int targetY = wy - up;
+                    int columnCost = VerticalColumnCost(nwx, targetY, wy - 1);
+                    if (columnCost < CostImpassable)
+                        TryRelax(cx, cy, dx, -up, columnCost + up, dx != 0, false, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
+                }
 
                 // 3) вниз: падение/спуск до MaxFallDown тайлов через свободные клетки
                 for (int down = 1; down <= MaxFallDown; down++)
                 {
-                    int midWy = wy + down - 1;
-                    if (midWy > maxY) break;
-                    if (!FallThroughOpen(nwx, midWy)) break;
-                    if (!TryRelax(cx, cy, dx, down, down, dx != 0, true, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty))
-                        break; // ниже непроходимо (лава/граница) — дальше падать нельзя
+                    int targetY = wy + down;
+                    if (targetY > maxY) break;
+                    int columnCost = VerticalColumnCost(nwx, wy + 1, targetY);
+                    if (columnCost >= CostImpassable) break;
+                    if (!Standable(nwx, targetY)) continue;
+                    if (!TryRelax(cx, cy, dx, down, columnCost + down, dx != 0, true, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty))
+                        break;
                 }
             }
         }
@@ -210,13 +217,34 @@ internal static class PathFinder
         return 0; // растения, факелы, открытые двери, не-твёрдые тайлы
     }
 
-    /// <summary>Можно ли «провалиться» сквозь клетку при падении (не твёрдый блок, не лава).</summary>
-    private static bool FallThroughOpen(int x, int y)
+    private static int VerticalColumnCost(int x, int yStart, int yEnd)
     {
-        if (!WorldGen.InWorld(x, y, 1)) return false;
-        var t = Main.tile[x, y];
-        if (t == null) return false;
-        if (IsLava(t)) return false;
-        return !IsBlockingSolid(t) || IsPlatformLike(t) || Main.tileRope[t.type] || TileID.Sets.ForAdvancedCollision.ClosedDoors[t.type];
+        int cost = 0;
+        int low = Math.Min(yStart, yEnd);
+        int high = Math.Max(yStart, yEnd);
+        for (int y = low; y <= high; y++)
+        {
+            if (!WorldGen.InWorld(x, y, 1)) return CostImpassable;
+            var tile = Main.tile[x, y];
+            if (tile == null || IsLava(tile)) return CostImpassable;
+            if (TileID.Sets.ForAdvancedCollision.ClosedDoors[tile.type]) return CostImpassable;
+            if (IsPlatformLike(tile) || Main.tileRope[tile.type]) continue;
+            if (IsBlockingSolid(tile)) cost += CostDigSoft;
+        }
+        return cost;
+    }
+
+    private static bool Standable(int x, int y)
+    {
+        if (!WorldGen.InWorld(x, y, 1) || !WorldGen.InWorld(x, y - 1, 1)) return false;
+        var feet = Main.tile[x, y];
+        var head = Main.tile[x, y - 1];
+        if (feet == null || head == null) return false;
+        if (IsLava(feet) || IsLava(head)) return false;
+        if (TileID.Sets.ForAdvancedCollision.ClosedDoors[feet.type] ||
+            TileID.Sets.ForAdvancedCollision.ClosedDoors[head.type]) return false;
+        if (IsPlatformLike(feet) || Main.tileRope[feet.type]) return true;
+        if (!IsBlockingSolid(head) && !IsBlockingSolid(feet)) return true;
+        return Main.tileSolidTop[feet.type] && !IsBlockingSolid(head);
     }
 }

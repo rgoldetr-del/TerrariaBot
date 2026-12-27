@@ -35,6 +35,8 @@ internal static class Program
     private static int Main(string[] args)
     {
         try { Console.OutputEncoding = Encoding.UTF8; } catch { }
+        if (args.Length == 1 && args[0] == "--selftest")
+            return RunSelftest();
 
         if (!TryParseArgs(args, out BotOptions options, out int exitCode))
             return exitCode;
@@ -80,6 +82,55 @@ internal static class Program
         finally
         {
             connection.Dispose();
+        }
+    }
+
+    private static int RunSelftest()
+    {
+        try
+        {
+            var grid = new TileGrid();
+            grid.SetWorldSize(40, 30);
+
+            for (int x = 0; x < 40; x++)
+            {
+                grid.SetTile(x, 10, new TileData
+                {
+                    HasTile = true,
+                    Type = 1,
+                    Slope = 0,
+                });
+                grid.SetTile(x, 11, new TileData { HasTile = true, Type = 1 });
+                grid.SetTile(x, 12, new TileData { HasTile = true, Type = 1 });
+            }
+
+            grid.SetTile(20, 16, new TileData { HasTile = true, Type = 1 });
+            var buriedOre = PathFinder.FindPath(grid, new Point(5, 9), new Point(20, 16));
+            if (buriedOre == null || buriedOre.Count == 0)
+                throw new InvalidOperationException("путь к закопанному камню не найден");
+
+            var flat = PathFinder.FindPath(grid, new Point(5, 9), new Point(15, 9));
+            if (flat == null)
+                throw new InvalidOperationException("ровная ходьба не найдена");
+
+            for (int y = 1; y <= 29; y++)
+                grid.SetTile(30, y, new TileData
+                {
+                    HasTile = true,
+                    Liquid = 255,
+                    LiquidType = 1,
+                });
+            var lavaBarrier = PathFinder.FindPath(grid, new Point(25, 9), new Point(35, 9));
+            if (lavaBarrier != null)
+                throw new InvalidOperationException("лава не должна оставлять проход");
+
+            Console.WriteLine("BotClient selftest: проход — bury=yes flat=yes lava-barrier=no");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"BotClient selftest: ошибка — {ex.Message}");
+            return 1;
         }
     }
 

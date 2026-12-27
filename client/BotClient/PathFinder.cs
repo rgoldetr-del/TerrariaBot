@@ -37,12 +37,20 @@ internal static class PathFinder
                 int nwx = wx + dx; if (nwx < minX || nwx > maxX) continue;
                 Relax(grid, cx, cy, dx, 0, 0, dx != 0, false, minX, minY, w, h, g, closed, cameX, cameY, open, tx, ty);
                 for (int up = 1; up <= MaxJumpUp; up++)
-                    Relax(grid, cx, cy, dx, -up, up, dx != 0, false, minX, minY, w, h, g, closed, cameX, cameY, open, tx, ty);
+                {
+                    int targetY = wy - up;
+                    int columnCost = VerticalColumnCost(grid, nwx, targetY, wy - 1);
+                    if (columnCost < CostImpassable)
+                        Relax(grid, cx, cy, dx, -up, columnCost + up, dx != 0, false, minX, minY, w, h, g, closed, cameX, cameY, open, tx, ty);
+                }
                 for (int down = 1; down <= MaxFallDown; down++)
                 {
-                    int midWy = wy + down - 1; if (midWy > maxY) break;
-                    if (!FallOpen(grid, nwx, midWy)) break;
-                    if (!Relax(grid, cx, cy, dx, down, down, dx != 0, true, minX, minY, w, h, g, closed, cameX, cameY, open, tx, ty)) break;
+                    int targetY = wy + down;
+                    if (targetY > maxY) break;
+                    int columnCost = VerticalColumnCost(grid, nwx, wy + 1, targetY);
+                    if (columnCost >= CostImpassable) break;
+                    if (!Standable(grid, nwx, targetY)) continue;
+                    if (!Relax(grid, cx, cy, dx, down, columnCost + down, dx != 0, true, minX, minY, w, h, g, closed, cameX, cameY, open, tx, ty)) break;
                 }
             }
         }
@@ -100,10 +108,30 @@ internal static class PathFinder
         if (Blocking(g, t)) return CostDigSoft;
         return 0;
     }
-    private static bool FallOpen(TileGrid g, int x, int y)
+    private static int VerticalColumnCost(TileGrid g, int x, int yStart, int yEnd)
     {
-        if (!g.InWorld(x, y, 1) || !g.TryGetTile(x, y, out var t)) return false;
-        if (TileGrid.IsLava(t)) return false;
-        return !Blocking(g, t) || TileGrid.IsPlatform(t) || TileGrid.IsRope(t) || TileGrid.IsDoor(t);
+        int cost = 0;
+        int low = Math.Min(yStart, yEnd);
+        int high = Math.Max(yStart, yEnd);
+        for (int y = low; y <= high; y++)
+        {
+            if (!g.InWorld(x, y, 1) || !g.TryGetTile(x, y, out var tile)) return CostImpassable;
+            if (TileGrid.IsLava(tile)) return CostImpassable;
+            if (TileGrid.IsDoor(tile)) return CostImpassable;
+            if (TileGrid.IsPlatform(tile) || TileGrid.IsRope(tile)) continue;
+            if (Blocking(g, tile)) cost += CostDigSoft;
+        }
+        return cost;
+    }
+
+    private static bool Standable(TileGrid g, int x, int y)
+    {
+        if (!g.InWorld(x, y, 1) || !g.InWorld(x, y - 1, 1)) return false;
+        if (!g.TryGetTile(x, y, out var feet) || !g.TryGetTile(x, y - 1, out var head)) return false;
+        if (TileGrid.IsLava(feet) || TileGrid.IsLava(head)) return false;
+        if (TileGrid.IsDoor(feet) || TileGrid.IsDoor(head)) return false;
+        if (TileGrid.IsPlatform(feet) || TileGrid.IsRope(feet) || TileGrid.IsDoor(feet)) return true;
+        if (!Blocking(g, head) && !Blocking(g, feet)) return true;
+        return TileGrid.IsSolidTop(feet) && !Blocking(g, head);
     }
 }
