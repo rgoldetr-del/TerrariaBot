@@ -97,6 +97,21 @@ internal static class NeedsDriver
         {
             int ex = (int)(enemy.Center.X / 16f), ey = (int)(enemy.Center.Y / 16f);
             string fightArg = BuildFightOrderArg(plr, enemy);
+            if (string.IsNullOrWhiteSpace(fightArg))
+            {
+                if (TryGetRetreatTarget(plr, enemy, out int retreatX, out int retreatY))
+                {
+                    if (BrainHttp.SetOrder(name, "goto", retreatX, retreatY, "no-weapon-retreat", RetreatHoldTicks))
+                        LogHybrid(name, $"no usable weapon; retreat from npc={enemy.whoAmI} -> ({retreatX},{retreatY})");
+                }
+                else
+                {
+                    if (BrainHttp.SetOrder(name, "rest", 0, 0, "afk", RetreatHoldTicks))
+                        LogHybrid(name, $"no usable weapon and no safe path from npc={enemy.whoAmI}; holding");
+                }
+                return;
+            }
+
             if (BrainHttp.SetOrder(name, "fight", ex, ey, fightArg, 600))
                 LogHybrid(name, $"fight npc={enemy.whoAmI} type={enemy.type} ({ex},{ey}) weapon={fightArg.Split(',')[2]} dmg={fightArg.Split(',')[3]}");
             return;
@@ -235,6 +250,9 @@ internal static class NeedsDriver
         float knockback = weapon?.knockBack ?? 0f;
         int useAnimation = Math.Clamp(weapon?.useAnimation ?? 15, 1, 300);
         int crit = Math.Clamp(weapon?.crit ?? 0, 0, 100);
+        if (weapon == null || damage <= 0)
+            return "";
+
         int defense = Math.Clamp(plr.statDefense, 0, 500);
         int npcDamage = Math.Clamp(enemy.damage, 0, short.MaxValue);
         int npcWidth = Math.Clamp(enemy.width, 1, 1000);
