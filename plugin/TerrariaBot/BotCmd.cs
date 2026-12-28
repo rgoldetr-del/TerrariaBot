@@ -105,6 +105,8 @@ internal static class BotCmd
                     bool bodyRunning = IsBodyRunning(name);
                     items.Add($"#{i}:{name}({(f.Active && f.IsPlaying ? "playing" : "offline")};body={(bodyRunning ? "running" : "stopped")})");
                 }
+                foreach (string pendingName in HybridBodies.Names.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                    items.Add($"{pendingName}(pending;body={(IsBodyRunning(pendingName) ? "running" : "stopped")})");
                 Reply(args, items.Count == 0 ? "no bots" : "bots: " + string.Join("; ", items));
                 break;
             }
@@ -226,6 +228,7 @@ internal static class BotCmd
             try { process.Dispose(); } catch { }
             BodyProcesses.Remove(name);
             HybridBodies.Remove(name);
+            BrainHttp.RemoveBot(name);
 
             int index = Array.FindIndex(Fakes, fake =>
                 fake != null && fake.External &&
@@ -253,7 +256,13 @@ internal static class BotCmd
         return false;
     }
 
-    internal static bool StopBodyFor(string name) => StopBody(name);
+    internal static bool StopBodyFor(string name)
+    {
+        bool stopped = StopBody(name);
+        if (!stopped)
+            BrainHttp.RemoveBot(name);
+        return stopped;
+    }
 
     private static string? FindBotClient()
     {
