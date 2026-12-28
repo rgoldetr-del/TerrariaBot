@@ -231,7 +231,7 @@ def main():
         add_cmd = "/bot add 2" if summary["two_bodies"] else "/bot add"
         code, body = srv.rawcmd(add_cmd)
         m = srv.wait_log(r"\[Bot 00001\] StartPlaying", 60, start=base)
-        kit = srv.wait_log(r"\[kit\] Bot 00001 starting kit applied", 20, start=base) if m else None
+        kit = srv.wait_log(r"\[kit\] Bot 00001 starting kit verified in server inventory", 20, start=base) if m else None
         record("bot_add_creates_bot1", code == 200 and bool(m), f"HTTP {code}" + (", Bot 00001 joined" if m else f", timeout; body={body[:200]!r}"))
         record("starting_kit_bot1", bool(kit), "copper shortsword/pickaxe/axe slots=0..2" if kit else "no [kit] log")
         if summary["hybrid_mode"]:
@@ -311,7 +311,7 @@ def main():
         base = len(srv.log())
         code, body = srv.rawcmd("/bot add")
         m2 = srv.wait_log(r"\[Bot 00002\] StartPlaying", 40, start=base)
-        kit2 = srv.wait_log(r"\[kit\] Bot 00002 starting kit applied", 20, start=base) if m2 else None
+        kit2 = srv.wait_log(r"\[kit\] Bot 00002 starting kit verified in server inventory", 20, start=base) if m2 else None
         record("bot_add_creates_bot2", code == 200 and bool(m2) and bool(kit2),
                f"HTTP {code}" + (", Bot 00002 joined with kit" if m2 and kit2 else f", bot2={bool(m2)} kit={bool(kit2)}"))
         time.sleep(2)
