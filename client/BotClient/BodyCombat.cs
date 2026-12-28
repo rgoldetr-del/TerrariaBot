@@ -82,7 +82,9 @@ internal sealed class BodyCombat
                 OtherPlayerSlot = playerSlot,
                 Damage = (short)damage,
                 HitDirection = (byte)hitDirection,
-                CoolDown = 40,
+                // CoolDown is the hurt-immunity slot index, not a duration.
+                // -1 selects Terraria's standard Player.immuneTime bucket.
+                CoolDown = -1,
                 Reason = reason,
             });
             send(new PlayerHealth { StatLife = (short)StatLife, StatLifeMax = (short)StatLifeMax });
