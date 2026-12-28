@@ -50,6 +50,8 @@ internal sealed class TileGrid
 
     private readonly object _sync = new();
     private readonly Dictionary<long, TileData[]> _chunks = new();
+    // Чанк — только контейнер памяти; loaded state ведётся отдельно для каждой клетки.
+    private readonly HashSet<long> _loadedTiles = new();
     private readonly HashSet<(int X, int Y)> _sections = new();
     private int _maxTilesX;
     private int _maxTilesY;
@@ -86,11 +88,11 @@ internal sealed class TileGrid
                    y >= padding && y < _maxTilesY - padding;
     }
 
-    /// <summary>Загружен ли чанк, содержащий тайл (x,y).</summary>
+    /// <summary>Получены ли данные именно этой клетки, а не просто соседней клетки чанка.</summary>
     public bool IsLoadedAt(int x, int y)
     {
         lock (_sync)
-            return _chunks.ContainsKey(ChunkKey(x >> ChunkShift, y >> ChunkShift));
+            return _loadedTiles.Contains(CellKey(x, y));
     }
 
     public bool TryGetTile(int x, int y, out TileData tile)
@@ -99,7 +101,8 @@ internal sealed class TileGrid
         int cy = y >> ChunkShift;
         lock (_sync)
         {
-            if (_chunks.TryGetValue(ChunkKey(cx, cy), out var chunk))
+            if (_loadedTiles.Contains(CellKey(x, y)) &&
+                _chunks.TryGetValue(ChunkKey(cx, cy), out var chunk))
             {
                 tile = chunk[((y & ChunkMask) << ChunkShift) | (x & ChunkMask)];
                 return true;
@@ -128,6 +131,7 @@ internal sealed class TileGrid
                 _chunks[key] = chunk;
             }
             chunk[((y & ChunkMask) << ChunkShift) | (x & ChunkMask)] = tile;
+            _loadedTiles.Add(CellKey(x, y));
         }
     }
 
@@ -178,24 +182,54 @@ internal sealed class TileGrid
         int height = data.Height;
         if (width <= 0 || height <= 0) return;
 
-        int total = width * height;
-        var tiles = data.Tiles ?? Array.Empty<ComplexTileData>();
-        int index = 0;
+        long totalLong = (long)width * height;
+        if (totalLong <= 0 || totalLong > int.MaxValue)
+        {
+            Program.LogError($"[world] invalid section dimensions {width}x{height}");
+            return;
+        }
 
+        // Не позволяем частично записанной/обрезанной секции превращать неизвестные клетки в air.
+        lock (_sync)
+        {
+            if (_maxTilesX <= 0 || _maxTilesY <= 0 ||
+                data.StartX < 0 || data.StartY < 0 ||
+                data.StartX + width > _maxTilesX ||
+                data.StartY + height > _maxTilesY)
+            {
+                Program.LogError($"[world] section outside world: ({data.StartX},{data.StartY}) {width}x{height}");
+                return;
+            }
+        }
+
+        int total = (int)totalLong;
+        var tiles = data.Tiles ?? Array.Empty<ComplexTileData>();
+        var decoded = new List<TileData>(total);
         foreach (var ct in tiles)
         {
-            if (index >= total) break;
             int repeat = ct.RepeatCount + 1;
-            if (repeat < 1) repeat = 1;
-            if (repeat > total - index) repeat = total - index;
+            if (repeat <= 0 || repeat > total - decoded.Count)
+            {
+                Program.LogError($"[world] invalid tile repeat in section ({data.StartX},{data.StartY})");
+                return;
+            }
 
             TileData tile = FromComplexTile(ct);
-            for (int r = 0; r < repeat; r++, index++)
-            {
-                int x = data.StartX + index % width;
-                int y = data.StartY + index / width;
-                SetTile(x, y, tile);
-            }
+            for (int r = 0; r < repeat; r++)
+                decoded.Add(tile);
+        }
+
+        if (decoded.Count != total)
+        {
+            Program.LogError($"[world] incomplete section ({data.StartX},{data.StartY}): {decoded.Count}/{total} tiles");
+            return;
+        }
+
+        for (int index = 0; index < total; index++)
+        {
+            int x = data.StartX + index % width;
+            int y = data.StartY + index / width;
+            SetTile(x, y, decoded[index]);
         }
 
         lock (_sync)
@@ -340,5 +374,6 @@ internal sealed class TileGrid
         return table;
     }
 
+    private static long CellKey(int x, int y) => ((long)x << 32) | (uint)y;
     private static long ChunkKey(int cx, int cy) => ((long)cx << 32) | (uint)cy;
 }
