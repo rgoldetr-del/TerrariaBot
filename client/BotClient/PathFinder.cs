@@ -11,13 +11,30 @@ internal static class PathFinder
 
     internal static List<Point>? FindPath(TileGrid grid, Point start, Point target)
     {
-        if (!grid.InWorld(start.X, start.Y, 1) || !grid.InWorld(target.X, target.Y, 1)) return null;
-        if (start == target) return new List<Point>();
+        if (!grid.InWorld(start.X, start.Y, 1) || !grid.InWorld(target.X, target.Y, 1))
+            return null;
+        if (start == target)
+            return new List<Point>();
+
+        // Серверный PathFinder ограничивает A* размерами мира. Не выделяем
+        // массивы за краями мира и не ищем путь в невозможных координатах.
+        int worldMaxX = grid.MaxTilesX - 2;
+        int worldMaxY = grid.MaxTilesY - 2;
+        if (worldMaxX < 1 || worldMaxY < 2)
+            return null;
+
         int minX = Math.Max(1, Math.Min(start.X, target.X) - MaxSearchRadius);
-        int maxX = Math.Max(minX, Math.Max(start.X, target.X) + MaxSearchRadius);
+        int maxX = Math.Min(worldMaxX, Math.Max(start.X, target.X) + MaxSearchRadius);
         int minY = Math.Max(2, Math.Min(start.Y, target.Y) - MaxSearchRadius);
-        int maxY = Math.Max(minY, Math.Max(start.Y, target.Y) + MaxSearchRadius);
-        int w = maxX - minX + 1, h = maxY - minY + 1;
+        int maxY = Math.Min(worldMaxY, Math.Max(start.Y, target.Y) + MaxSearchRadius);
+        if (start.X < minX || start.X > maxX || target.X < minX || target.X > maxX ||
+            start.Y < minY || start.Y > maxY || target.Y < minY || target.Y > maxY)
+            return null;
+
+        int w = maxX - minX + 1;
+        int h = maxY - minY + 1;
+        if (w <= 0 || h <= 0)
+            return null;
         var g = new int[w, h]; var closed = new bool[w, h];
         var cameX = new int[w, h]; var cameY = new int[w, h];
         for (int i = 0; i < w; i++) for (int j = 0; j < h; j++) { g[i, j] = int.MaxValue; cameX[i, j] = -1; cameY[i, j] = -1; }
