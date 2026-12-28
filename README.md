@@ -46,11 +46,14 @@ TShock-плагин. Проект является форком **FakePlayer** �
 Требования: .NET 9 SDK, Windows PowerShell, подготовленный каталог TShock 1.4.6
 (см. `docs/RUNBOOK.md`).
 
-Сборка плагина:
+Сборка плагина против локальных DLL TShock (каталог сервера не хранится в Git):
 
 ```powershell
-dotnet build plugin\TerrariaBot\TerrariaBot.csproj -c Release
+.\scripts\build-plugin.ps1 -TShockRoot "D:\путь\к\TShock\bin\Release\net9.0"
 ```
+
+При необходимости можно передать точные пути через параметры `-TShockApiDll` и
+`-TerrariaServerDll`. Подробности — в [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
 Деплой — копирование `plugin\TerrariaBot\bin\Release\net9.0\TerrariaBot.dll` в
 `ServerPlugins\` сервера TShock. Подробные пути, запуск сервера, локальная LLM,
