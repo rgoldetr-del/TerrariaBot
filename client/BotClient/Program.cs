@@ -269,10 +269,29 @@ internal static class Program
             if (BodyCombat.TryReadNpcLife(deadNpc, 55, out _))
                 throw new InvalidOperationException("SyncNPC with zero HP and no full-HP flag must be treated as dead");
 
-            var knockbackBody = new PlayerBody(grid);
+            var knockbackGrid = new TileGrid();
+            knockbackGrid.SetWorldSize(32, 32);
+            for (int x = 0; x < 32; x++)
+                for (int y = 0; y < 32; y++)
+                    knockbackGrid.SetTile(x, y, default);
+            for (int x = 0; x < 32; x++)
+                for (int y = 20; y < 22; y++)
+                    knockbackGrid.SetTile(x, y, new TileData { HasTile = true, Type = 1 });
+
+            var knockbackBody = new PlayerBody(knockbackGrid);
+            knockbackBody.PlaceAt(new Vector2(5 * 16, 15 * 16));
             knockbackBody.ApplyKnockback(5f, -3f);
-            if (knockbackBody.Velocity.X < 4.9f || knockbackBody.Velocity.Y > -2.9f || knockbackBody.Grounded)
-                throw new InvalidOperationException("hit knockback must apply a horizontal and upward velocity impulse");
+            if (knockbackBody.Velocity.X < 4.9f || knockbackBody.Velocity.Y > -2.9f ||
+                knockbackBody.Grounded || knockbackBody.ControlJump)
+                throw new InvalidOperationException("hit knockback must apply a physical impulse without pressing jump");
+            for (int tick = 0; tick < 240 && !knockbackBody.Grounded; tick++)
+                knockbackBody.Tick(tick * 16L);
+            float landedY = knockbackBody.Position.Y;
+            for (int tick = 0; tick < 30; tick++)
+                knockbackBody.Tick((240 + tick) * 16L);
+            if (!knockbackBody.Grounded || knockbackBody.ControlJump ||
+                Math.Abs(knockbackBody.Position.Y - landedY) > 0.1f)
+                throw new InvalidOperationException("hit knockback must settle on the floor without an automatic repeated jump");
 
             var hurtQueue = new List<object>();
             var combat = new BodyCombat();
@@ -285,8 +304,11 @@ internal static class Program
                     out _, out _, out _) ||
                 hurtQueue.Count(packet => packet is PlayerHurtV2) != 1)
                 throw new InvalidOperationException("урон NPC должен создать один PlayerHurtV2 за окно иммунитета");
+            var hurtPacket = (PlayerHurtV2)hurtQueue.Single(packet => packet is PlayerHurtV2);
+            if (hurtPacket.CoolDown != -1)
+                throw new InvalidOperationException("PlayerHurtV2 must use Terraria general cooldown slot -1");
             var packetSerializer = new PacketSerializer(true);
-            packetSerializer.Serialize((PlayerHurtV2)hurtQueue.Single(packet => packet is PlayerHurtV2));
+            packetSerializer.Serialize(hurtPacket);
             var friendlyQueue = new List<object>();
             if (new BodyCombat().TryHurt(
                     [syntheticNpc with { Type = 17 }], 0, 0, PlayerBody.BoxWidth, PlayerBody.BoxHeight, 0, 7,
@@ -570,8 +592,6 @@ internal sealed class BotSession
     private long _pendingChatAtMs;
     private long _greetingAtMs;
     private bool _greetingSent;
-    private long _hurtUntilMs;
-    private int _hurtDirection;
     private readonly object _stateLock = new();
 
     private byte _slot;
@@ -925,7 +945,6 @@ internal sealed class BotSession
                 TickActiveOrder();
                 TickIdleMicroAction();
                 TickPendingChat();
-                TickHurtReaction();
                 _body.Tick(Environment.TickCount64);
                 doorRequest = _body.TakePendingDoor();
 
@@ -940,10 +959,9 @@ internal sealed class BotSession
                     outgoing => Send((INetPacket)outgoing), combatNowMs,
                     out int damage, out int hitDirection, out short npcType))
                 {
-                    _hurtUntilMs = Environment.TickCount64 + Random.Shared.Next(500, 1001);
-                    _hurtDirection = hitDirection == 0 ? -1 : 1;
-                    float knockback = Math.Clamp(3.5f + damage * 0.06f, 3.5f, 7f);
-                    _body.ApplyKnockback(_hurtDirection * knockback, -3.0f);
+                    int knockbackDirection = hitDirection == 0 ? -1 : 1;
+                    float knockback = Math.Clamp(3.0f + damage * 0.05f, 3.0f, 5.5f);
+                    _body.ApplyKnockback(knockbackDirection * knockback, -2.5f);
                     Program.Log($"[hurt] dmg={damage} hp={_bodyCombat.StatLife} knockback=({_body.Velocity.X:0.0},{_body.Velocity.Y:0.0})");
                     if (_bodyCombat.Dead)
                     {
@@ -1444,16 +1462,6 @@ internal sealed class BotSession
         });
     }
 
-    private void TickHurtReaction()
-    {
-        long now = Environment.TickCount64;
-        if (now >= _hurtUntilMs) return;
-        _body.ControlLeft = _hurtDirection < 0;
-        _body.ControlRight = _hurtDirection > 0;
-        if (now < _hurtUntilMs - 250)
-            _body.ControlJump = _body.Grounded;
-    }
-
     private void TickIdleMicroAction()
     {
         long now = Environment.TickCount64;
@@ -1671,8 +1679,6 @@ internal sealed class BotSession
                 if (IsOwnSlot(hurt.OtherPlayerSlot))
                 {
                     Program.Log($"[combat] получен урон {hurt.Damage}");
-                    _hurtUntilMs = Environment.TickCount64 + Random.Shared.Next(500, 1001);
-                    _hurtDirection = hurt.HitDirection == 0 ? -1 : 1;
                 }
                 break;
 
