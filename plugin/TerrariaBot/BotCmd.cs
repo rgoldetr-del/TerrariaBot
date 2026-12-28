@@ -69,7 +69,7 @@ internal static class BotCmd
 
                     var fake = Fakes[idx]!;
                     string name = fake.TSPlayer?.Name ?? "?";
-                    StopBody(name);
+                    StopBodyFor(name);
                     try { fake.Close(); } catch { }
                     Fakes[idx] = null;
                     Reply(args, $"removed bot slot={idx} name='{name}'");
@@ -79,7 +79,7 @@ internal static class BotCmd
 
                 string pendingName = selector;
                 bool wasPending = HybridBodies.Remove(pendingName);
-                bool wasRunning = StopBody(pendingName);
+                bool wasRunning = StopBodyFor(pendingName);
                 int boundIndex = Array.FindIndex(Fakes, f =>
                     f != null && string.Equals(f.TSPlayer?.Name, pendingName, StringComparison.OrdinalIgnoreCase));
                 if (boundIndex >= 0 && Fakes[boundIndex] is DummyPlayer bound)
