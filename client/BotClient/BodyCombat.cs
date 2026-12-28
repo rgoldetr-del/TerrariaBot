@@ -7,7 +7,7 @@ using TrProtocol.NetPackets;
 namespace TerrariaBot.Client;
 
 internal readonly record struct NpcCombatant(
-    short Slot, short Type, Vector2 Position, int Life, int Damage, float StrengthMultiplier, int Width, int Height)
+    short Slot, short Type, byte Generation, Vector2 Position, int Life, int Damage, float StrengthMultiplier, int Width, int Height)
 {
     public bool Overlaps(float x, float y, int width, int height)
         => x < Position.X + Width && x + width > Position.X &&
