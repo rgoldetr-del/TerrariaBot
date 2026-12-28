@@ -324,6 +324,29 @@ internal static class Program
                     $"held jump retriggered after landing: launched={sawJump}, landed={landedAfterJump}, " +
                     $"grounded={heldJumpBody.Grounded}, jump={heldJumpBody.ControlJump}, y={heldJumpBody.Position.Y:0.00}");
 
+            var unknownGroundGrid = new TileGrid();
+            unknownGroundGrid.SetWorldSize(32, 32);
+            for (int x = 0; x < 32; x++)
+            {
+                for (int y = 0; y < 32; y++)
+                {
+                    if (x == 5 && y == 20) continue; // Simulate an unreceived tile below the feet.
+                    unknownGroundGrid.SetTile(x, y, default);
+                }
+                unknownGroundGrid.SetTile(x, 21, new TileData { HasTile = true, Type = 1 });
+            }
+            var unknownGroundBody = new PlayerBody(unknownGroundGrid);
+            unknownGroundBody.PlaceAt(new Vector2(5 * 16, 20 * 16 - PlayerBody.BoxHeight));
+            unknownGroundBody.Velocity = new Vector2(0f, 1f);
+            unknownGroundBody.Tick(0);
+            if (unknownGroundBody.Grounded)
+                throw new InvalidOperationException("an unloaded tile below the body must not be treated as ground");
+            unknownGroundGrid.SetTile(5, 20, default);
+            for (int tick = 0; tick < 90 && !unknownGroundBody.Grounded; tick++)
+                unknownGroundBody.Tick((tick + 1) * 16L);
+            if (!unknownGroundBody.Grounded)
+                throw new InvalidOperationException("the body did not land after the missing tile was streamed as air");
+
             var hurtQueue = new List<object>();
             var combat = new BodyCombat();
             combat.UpdateHealth(25, 25);
@@ -375,7 +398,7 @@ internal static class Program
             if (!walker.SelftestWalk())
                 throw new InvalidOperationException("тело не дошло само по ровной земле");
 
-            Console.WriteLine("BotClient selftest: проход — bury=yes flat=yes lava-barrier=no order-mine=yes npc-full-hp=yes knockback=yes hurt=immune friendly=ignored death=respawn");
+            Console.WriteLine("BotClient selftest: проход — bury=yes flat=yes lava-barrier=no order-mine=yes npc-full-hp=yes server-npc-metadata=yes unknown-floor=no-support knockback=yes hurt=immune friendly=ignored death=respawn");
             return 0;
         }
         catch (Exception ex)
@@ -643,6 +666,8 @@ internal sealed class BotSession
     private long _lastOrderReceivedAtMs;
     private long _lastNoOrdersLogAtMs;
     private long _lastBrainPollErrorAtMs;
+    private long _lastNpcMetadataPollErrorAtMs;
+    private int _lastAuthoritativeNpcCount = -1;
     private string _lastLoggedState = "";
     private bool _noOrdersLogged;
     private bool _spawnLogged;
@@ -1047,6 +1072,7 @@ internal sealed class BotSession
         if (!_tileFlagsLoaded) LoadServerTileFlags();
         if (!_spawned) return;
         PollSay();
+        PollNpcMetadata();
         var url = $"{_opt.BrainUrl.TrimEnd('/')}/order?name={Uri.EscapeDataString(_opt.Name)}";
         using var doc = System.Text.Json.JsonDocument.Parse(_brain.GetStringAsync(url).GetAwaiter().GetResult());
         BrainOrderEnvelope order = OrderDispatcher.ParseOrder(doc.RootElement);
@@ -1288,6 +1314,80 @@ internal sealed class BotSession
             metadata.Solid, metadata.SolidTop, metadata.Rope, metadata.ClosedDoors);
         _tileFlagsLoaded = true;
         Program.Log($"[world] runtime tile flags loaded count={metadata.Count}");
+    }
+
+    /// <summary>Use server-authoritative NPC hitboxes and damage instead of a partial local NPC type catalogue.</summary>
+    private void PollNpcMetadata()
+    {
+        if (_brain == null) return;
+
+        try
+        {
+            string url = $"{_opt.BrainUrl.TrimEnd('/')}/npcmeta";
+            string json = _brain.GetStringAsync(url).GetAwaiter().GetResult();
+            var metadata = System.Text.Json.JsonSerializer.Deserialize<BrainNpcMetadataEnvelope>(json)
+                ?? throw new InvalidDataException("NPC metadata response is empty");
+
+            if (metadata.ContractVersion != BrainContract.CurrentVersion ||
+                metadata.Npcs == null || metadata.Npcs.Length > 2048)
+                throw new InvalidDataException("NPC metadata contract or dimensions are invalid");
+
+            var parsed = new Dictionary<int, BrainNpcMetadata>();
+            foreach (var npc in metadata.Npcs)
+            {
+                if (npc == null || npc.Slot is < 0 or > byte.MaxValue ||
+                    npc.Type is < short.MinValue or > short.MaxValue ||
+                    !float.IsFinite(npc.X) || !float.IsFinite(npc.Y) ||
+                    npc.Width is < 1 or > 2048 || npc.Height is < 1 or > 2048 ||
+                    npc.Damage is < 1 or > short.MaxValue || npc.Life <= 0)
+                    continue;
+
+                parsed[npc.Slot] = npc;
+            }
+
+            long nowMs = Environment.TickCount64;
+            lock (_stateLock)
+            {
+                var next = new Dictionary<int, NpcCombatant>(parsed.Count);
+                foreach (var pair in parsed)
+                {
+                    var npc = pair.Value;
+                    short type = (short)npc.Type;
+                    byte generation = _npcSnapshots.TryGetValue(pair.Key, out NpcCombatant previous) &&
+                                      previous.Type == type
+                        ? previous.Generation
+                        : (byte)0;
+
+                    next[pair.Key] = new NpcCombatant(
+                        (short)pair.Key, type, generation,
+                        new Vector2(npc.X, npc.Y), npc.Life, npc.Damage,
+                        1f, npc.Width, npc.Height);
+                }
+
+                _npcSnapshots.Clear();
+                _npcSeenAtMs.Clear();
+                foreach (var pair in next)
+                {
+                    _npcSnapshots[pair.Key] = pair.Value;
+                    _npcSeenAtMs[pair.Key] = nowMs;
+                }
+            }
+
+            if (_lastAuthoritativeNpcCount != parsed.Count)
+            {
+                _lastAuthoritativeNpcCount = parsed.Count;
+                Program.Log($"[combat] authoritative NPC metadata: {parsed.Count} hostile NPC(s)");
+            }
+        }
+        catch (Exception ex)
+        {
+            long nowMs = Environment.TickCount64;
+            if (nowMs - _lastNpcMetadataPollErrorAtMs >= 5000)
+            {
+                _lastNpcMetadataPollErrorAtMs = nowMs;
+                Program.Log($"[combat] server NPC metadata unavailable: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
     }
 
     private void PollSay()
@@ -1758,7 +1858,7 @@ internal sealed class BotSession
                         bool hasCombatStats = NpcCombatCatalog.TryGetCombatStats(
                             npc.NPCType, out int baseDamage, out int width, out int height);
                         if (!hasCombatStats && _unknownNpcTypesLogged.Add(npc.NPCType))
-                            Program.Log($"[combat] unknown NPC stats: type={npc.NPCType}; incoming damage simulation disabled until catalog is verified");
+                            Program.Log($"[combat] NPC type={npc.NPCType} has no local damage fallback; waiting for authoritative server metadata");
                         int damage = hasCombatStats
                             ? Math.Max(1, (int)MathF.Round(baseDamage *
                                 (npc.StrengthMultiplier > 0f ? npc.StrengthMultiplier : 1f)))
