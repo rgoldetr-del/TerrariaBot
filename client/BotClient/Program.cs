@@ -462,6 +462,7 @@ internal sealed class BotSession
     private Timer? _telemetryTimer;
     private int _brainPolling;
     private int _telemetrySending;
+    private bool _tileFlagsLoaded;
     private long _lastOrderSeq = -1;
     private string _lastTelState = "";
     private string _lastTelAction = "";
@@ -884,7 +885,9 @@ internal sealed class BotSession
 
     private void PollBrainCore()
     {
-        if (_brain == null || !_spawned) return;
+        if (_brain == null) return;
+        if (!_tileFlagsLoaded) LoadServerTileFlags();
+        if (!_spawned) return;
         PollSay();
         var url = $"{_opt.BrainUrl.TrimEnd('/')}/order?name={Uri.EscapeDataString(_opt.Name)}";
         using var doc = System.Text.Json.JsonDocument.Parse(_brain.GetStringAsync(url).GetAwaiter().GetResult());
@@ -1039,6 +1042,48 @@ internal sealed class BotSession
             _exec.SetPath(PathFinder.FindPath(_grid, CurrentTile(), target), target);
         else
             _exec.SetPath(OrderDispatcher.FindActionPath(_grid, CurrentTile(), _body.Center, target), target);
+    }
+
+    private void LoadServerTileFlags()
+    {
+        if (_brain == null) return;
+
+        string url = $"{_opt.BrainUrl.TrimEnd('/')}/tilemeta";
+        using var doc = System.Text.Json.JsonDocument.Parse(
+            _brain.GetStringAsync(url).GetAwaiter().GetResult());
+        var root = doc.RootElement;
+        int count = root.GetProperty("count").GetInt32();
+        if (count is < 1 or > ushort.MaxValue + 1)
+            throw new InvalidDataException($"invalid tile metadata count: {count}");
+
+        bool[] solid = ReadBooleanArray(root, "solid", count);
+        bool[] solidTop = ReadBooleanArray(root, "solidTop", count);
+        bool[] rope = ReadBooleanArray(root, "rope", count);
+        bool[] closedDoors = ReadBooleanArray(root, "closedDoors", count);
+        TileGrid.ConfigureRuntimeTileTables(solid, solidTop, rope, closedDoors);
+        _tileFlagsLoaded = true;
+        Program.Log($"[world] runtime tile flags loaded count={count}");
+    }
+
+    private static bool[] ReadBooleanArray(System.Text.Json.JsonElement root, string property, int expectedCount)
+    {
+        if (!root.TryGetProperty(property, out var array) ||
+            array.ValueKind != System.Text.Json.JsonValueKind.Array ||
+            array.GetArrayLength() != expectedCount)
+            throw new InvalidDataException($"invalid tile metadata array '{property}'");
+
+        var values = new bool[expectedCount];
+        int index = 0;
+        foreach (var value in array.EnumerateArray())
+        {
+            if (value.ValueKind == System.Text.Json.JsonValueKind.True)
+                values[index++] = true;
+            else if (value.ValueKind == System.Text.Json.JsonValueKind.False)
+                values[index++] = false;
+            else
+                throw new InvalidDataException($"non-boolean value in tile metadata '{property}'");
+        }
+        return values;
     }
 
     private void PollSay()
