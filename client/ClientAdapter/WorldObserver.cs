@@ -83,7 +83,7 @@ namespace TerrariaBot.ClientAdapter
             _baselineSent = false;
             _visibleObjects.Clear();
             _observedTiles.Clear();
-            _playerItemsFingerprint = null;
+            _playerStateFingerprint = null;
         }
 
         public void Observe(GameSnapshot player, long tick, string sessionId, PipeTransport pipe)
@@ -188,7 +188,7 @@ namespace TerrariaBot.ClientAdapter
                     return;
                 }
                 _visibleObjects = currentVisible;
-                _playerItemsFingerprint = BuildPlayerStateFingerprint(player);
+                _playerStateFingerprint = BuildPlayerStateFingerprint(player);
                 _baselineSent = true;
                 _lastDroppedFrameCount = pipe.DroppedFrames;
                 Log.Write("world_baseline_sent tick=" + tick +
@@ -242,15 +242,15 @@ namespace TerrariaBot.ClientAdapter
             }
         }
 
-        private void EmitPlayerItemsIfChanged(GameSnapshot player, long tick, string sessionId, PipeTransport pipe)
+        private void EmitPlayerStateIfChanged(GameSnapshot player, long tick, string sessionId, PipeTransport pipe)
         {
-            string fingerprint = BuildPlayerItemsFingerprint(player);
-            if (string.Equals(fingerprint, _playerItemsFingerprint, StringComparison.Ordinal))
+            string fingerprint = BuildPlayerStateFingerprint(player);
+            if (string.Equals(fingerprint, _playerStateFingerprint, StringComparison.Ordinal))
             {
                 return;
             }
 
-            _playerItemsFingerprint = fingerprint;
+            _playerStateFingerprint = fingerprint;
             pipe.EnqueueJson(Protocol.FrameWorldDelta, new WorldDeltaDto
             {
                 ProtocolVersion = Protocol.Version,
@@ -275,7 +275,7 @@ namespace TerrariaBot.ClientAdapter
             });
         }
 
-        private static string BuildPlayerItemsFingerprint(GameSnapshot player)
+        private static string BuildPlayerStateFingerprint(GameSnapshot player)
         {
             var builder = new StringBuilder();
             AppendItems(builder, "inventory", player.Inventory);
