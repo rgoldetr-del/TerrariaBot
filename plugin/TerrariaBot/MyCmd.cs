@@ -140,7 +140,7 @@ internal class MyCmd
                 var existing = Fakes[i];
                 if (existing != null)
                 {
-                    BotCmd.StopBodyFor(existing.TSPlayer?.Name ?? "");
+                    BotCmd.StopBodyFor(existing.Name);
                     existing.Close();
                 }
                 Fakes[i] = null;
@@ -271,7 +271,7 @@ internal class MyCmd
                 if (Fakes[i] != null)
                 {
                     var existing = Fakes[i]!;
-                    BotCmd.StopBodyFor(existing.TSPlayer?.Name ?? "");
+                    BotCmd.StopBodyFor(existing.Name);
                     existing.Close();
                     Fakes[i] = null;
                     count++;
@@ -305,7 +305,7 @@ internal class MyCmd
             return;
         }
 
-        BotCmd.StopBodyFor(fake.TSPlayer?.Name ?? "");
+        BotCmd.StopBodyFor(fake.Name);
         fake.Close();
         Fakes[index] = null;
         SendMess(args.Player, "jiarenyichuchenggong!");
@@ -938,7 +938,7 @@ internal class MyCmd
             var f = Fakes[i];
             if (f != null)
             {
-                BotCmd.StopBodyFor(f.TSPlayer?.Name ?? "");
+                BotCmd.StopBodyFor(f.Name);
                 f.Close();
                 Fakes[i] = null;
             }
