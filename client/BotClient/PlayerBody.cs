@@ -187,7 +187,8 @@ internal sealed class PlayerBody
         {
             for (int tx = minX; tx <= maxX; tx++)
             {
-                if (!_grid.TryGetTile(tx, ty, out TileData t) || !TileGrid.IsActive(t)) continue;
+                if (!_grid.TryGetTile(tx, ty, out TileData t)) return true;
+                if (!TileGrid.IsActive(t)) continue;
                 if (TileGrid.IsDoor(t))
                 {
                     RequestDoor(tx, ty, t, nowMs);
@@ -235,7 +236,8 @@ internal sealed class PlayerBody
         {
             for (int tx = minX; tx <= maxX; tx++)
             {
-                if (!_grid.TryGetTile(tx, ty, out TileData t) || !TileGrid.IsActive(t)) continue;
+                if (!_grid.TryGetTile(tx, ty, out TileData t)) return true;
+                if (!TileGrid.IsActive(t)) continue;
 
                 if (TileGrid.IsDoor(t) || IsFullSolid(t)) return true;
                 if (movingUp) continue;
@@ -321,7 +323,8 @@ internal sealed class PlayerBody
         {
             for (int tx = minX; tx <= maxX; tx++)
             {
-                if (!_grid.TryGetTile(tx, ty, out TileData t) || !TileGrid.IsActive(t)) continue;
+                if (!_grid.TryGetTile(tx, ty, out TileData t)) return true;
+                if (!TileGrid.IsActive(t)) continue;
                 if (IsFullSolid(t)) return true;
             }
         }
