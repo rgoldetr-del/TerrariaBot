@@ -396,7 +396,18 @@ namespace TerrariaBot.ClientAdapter
                 Friendly = ReadBool(entity, false, "friendly"),
                 Hostile = ReadBool(entity, false, "hostile"),
                 Boss = ReadBool(entity, false, "boss"),
-                Chaseable = ReadBool(entity, false, "chaseable")
+                Chaseable = ReadBool(entity, false, "chaseable"),
+                Ai0 = ReadFloatArray(entity, "ai", 0),
+                Ai1 = ReadFloatArray(entity, "ai", 1),
+                Ai2 = ReadFloatArray(entity, "ai", 2),
+                Ai3 = ReadFloatArray(entity, "ai", 3),
+                LocalAi0 = ReadFloatArray(entity, "localAI", 0),
+                LocalAi1 = ReadFloatArray(entity, "localAI", 1),
+                LocalAi2 = ReadFloatArray(entity, "localAI", 2),
+                LocalAi3 = ReadFloatArray(entity, "localAI", 3),
+                RealLife = ReadInt(entity, -1, "realLife"),
+                NetId = ReadInt(entity, 0, "netID", "netId"),
+                SpriteDirection = ReadInt(entity, 0, "spriteDirection")
             };
         }
 
@@ -418,6 +429,17 @@ namespace TerrariaBot.ClientAdapter
                    oldValue.Hostile != newValue.Hostile ||
                    oldValue.Boss != newValue.Boss ||
                    oldValue.Chaseable != newValue.Chaseable ||
+                   oldValue.RealLife != newValue.RealLife ||
+                   oldValue.NetId != newValue.NetId ||
+                   oldValue.SpriteDirection != newValue.SpriteDirection ||
+                   Math.Abs(oldValue.Ai0 - newValue.Ai0) >= 0.25f ||
+                   Math.Abs(oldValue.Ai1 - newValue.Ai1) >= 0.25f ||
+                   Math.Abs(oldValue.Ai2 - newValue.Ai2) >= 0.25f ||
+                   Math.Abs(oldValue.Ai3 - newValue.Ai3) >= 0.25f ||
+                   Math.Abs(oldValue.LocalAi0 - newValue.LocalAi0) >= 1f ||
+                   Math.Abs(oldValue.LocalAi1 - newValue.LocalAi1) >= 1f ||
+                   Math.Abs(oldValue.LocalAi2 - newValue.LocalAi2) >= 1f ||
+                   Math.Abs(oldValue.LocalAi3 - newValue.LocalAi3) >= 1f ||
                    dx * dx + dy * dy >= 64f ||
                    dvx * dvx + dvy * dvy >= 0.25f;
         }
@@ -640,6 +662,16 @@ namespace TerrariaBot.ClientAdapter
             object value = ReadMember(vector, names);
             if (value == null) return 0f;
             try { return Convert.ToSingle(value); } catch { return 0f; }
+        }
+
+        private float ReadFloatArray(object target, string memberName, int index)
+        {
+            Array values = ReadMember(target, memberName) as Array;
+            if (values == null || index < 0 || index >= values.Length)
+            {
+                return 0f;
+            }
+            try { return Convert.ToSingle(values.GetValue(index)); } catch { return 0f; }
         }
 
         private object ReadMember(object target, params string[] names)

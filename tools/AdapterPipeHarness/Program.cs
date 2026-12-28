@@ -303,7 +303,7 @@ internal static class Program
                 TileDataAvailable = true,
                 Npcs = new List<WorldObjectDto>
                 {
-                    new WorldObjectDto { ObjectId = "npc:4", Category = "npc", TypeId = 3, X = 1600, Y = 3200, Life = 45 }
+                    new WorldObjectDto { ObjectId = "npc:4", Category = "npc", TypeId = 3, X = 1600, Y = 3200, Life = 45, Ai0 = 2.5f, LocalAi1 = 12f, RealLife = -1, NetId = 3, SpriteDirection = -1 }
                 },
                 Items = new List<WorldObjectDto>(),
                 Projectiles = new List<WorldObjectDto>(),
@@ -334,7 +334,9 @@ internal static class Program
             byte[] worldBytes = JsonCodec.Serialize(world);
             var worldDecoded = JsonCodec.Deserialize<WorldSnapshotDto>(worldBytes);
             if (worldDecoded == null || worldDecoded.Npcs.Count != 1 ||
-                worldDecoded.Npcs[0].TypeId != 3 || worldDecoded.Tiles.Count != 1 ||
+                worldDecoded.Npcs[0].TypeId != 3 || worldDecoded.Npcs[0].Ai0 != 2.5f ||
+                worldDecoded.Npcs[0].LocalAi1 != 12f || worldDecoded.Npcs[0].NetId != 3 ||
+                worldDecoded.Npcs[0].SpriteDirection != -1 || worldDecoded.Tiles.Count != 1 ||
                 worldDecoded.Tiles[0].TileType != 1 || worldDecoded.Inventory.Count != 1 ||
                 worldDecoded.Inventory[0].Type != 3507 || worldDecoded.Inventory[0].Stack != 12 ||
                 worldDecoded.Buffs.Count != 1 || worldDecoded.Buffs[0].Type != 1 ||
@@ -364,7 +366,7 @@ internal static class Program
                 statusDecoded.Buffs[0].Time != 600 || statusDecoded.GravDir != -1f)
                 throw new InvalidOperationException("Player status delta did not round-trip.");
 
-            Console.WriteLine("Adapter protocol selftest passed (commands, nullable aim, world snapshot, player status).");
+            Console.WriteLine("Adapter protocol selftest passed (commands, nullable aim, world snapshot, player status, entity AI).");
             return 0;
         }
         catch (Exception ex)

@@ -172,6 +172,17 @@ namespace TerrariaBot.ClientAdapter
         [DataMember(Name = "hostile", Order = 17)] public bool Hostile { get; set; }
         [DataMember(Name = "boss", Order = 18)] public bool Boss { get; set; }
         [DataMember(Name = "chaseable", Order = 19)] public bool Chaseable { get; set; }
+        [DataMember(Name = "ai0", Order = 20)] public float Ai0 { get; set; }
+        [DataMember(Name = "ai1", Order = 21)] public float Ai1 { get; set; }
+        [DataMember(Name = "ai2", Order = 22)] public float Ai2 { get; set; }
+        [DataMember(Name = "ai3", Order = 23)] public float Ai3 { get; set; }
+        [DataMember(Name = "localAi0", Order = 24)] public float LocalAi0 { get; set; }
+        [DataMember(Name = "localAi1", Order = 25)] public float LocalAi1 { get; set; }
+        [DataMember(Name = "localAi2", Order = 26)] public float LocalAi2 { get; set; }
+        [DataMember(Name = "localAi3", Order = 27)] public float LocalAi3 { get; set; }
+        [DataMember(Name = "realLife", Order = 28)] public int RealLife { get; set; }
+        [DataMember(Name = "netId", Order = 29)] public int NetId { get; set; }
+        [DataMember(Name = "spriteDirection", Order = 30)] public int SpriteDirection { get; set; }
     }
 
     [DataContract]
