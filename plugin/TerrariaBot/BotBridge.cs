@@ -1091,6 +1091,8 @@ internal static class BotBridge
                 dummy.NeedsAutoHold = false;
                 dummy.NeedsHoldUntil = 0;
                 dummy.JumpFrames = 0;
+                if (Config.HybridMode)
+                    BrainHttp.SetOrder(GetBotName(dummy), "rest", 0, 0, arg, 600);
                 Reply(dummy, arg == "retreat" ? "Отступаю." : "Жду.");
                 return $"rest-{arg}";
             case "heal":
