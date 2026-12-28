@@ -347,20 +347,17 @@ internal static class Program
             if (!unknownGroundBody.Grounded)
                 throw new InvalidOperationException("the body did not land after the missing tile was streamed as air");
 
-            var hurtQueue = new List<object>();
             var combat = new BodyCombat();
             combat.UpdateHealth(25, 25);
-            var syntheticNpc = new NpcCombatant(0, 1, 0, new Vector2(5, 5), 50, 10, 1f, 32, 24);
-            if (!combat.TryHurt([syntheticNpc], 0, 0, PlayerBody.BoxWidth, PlayerBody.BoxHeight, 2, 7, hurtQueue.Add, 1000,
-                    out int firstDamage, out _, out _) ||
-                firstDamage != 9 ||
-                combat.TryHurt([syntheticNpc], 0, 0, PlayerBody.BoxWidth, PlayerBody.BoxHeight, 2, 7, hurtQueue.Add, 1010,
-                    out _, out _, out _) ||
-                hurtQueue.Count(packet => packet is PlayerHurtV2) != 1)
-                throw new InvalidOperationException("урон NPC должен создать один PlayerHurtV2 за окно иммунитета");
-            var hurtPacket = (PlayerHurtV2)hurtQueue.Single(packet => packet is PlayerHurtV2);
-            if (hurtPacket.CoolDown != -1)
-                throw new InvalidOperationException("PlayerHurtV2 must use Terraria general cooldown slot -1");
+            if (combat.Dead || combat.StatLife != 25 || combat.StatLifeMax != 25)
+                throw new InvalidOperationException("server health snapshot was not applied");
+            combat.MarkDead(1000);
+            if (!combat.Dead || combat.StatLife != 0)
+                throw new InvalidOperationException("server death event was not reflected");
+            combat.MarkRespawned();
+            combat.UpdateHealth(25, 25);
+            if (combat.Dead || combat.StatLife != 25)
+                throw new InvalidOperationException("server respawn/health events did not restore combat state");
 
             var npcMetadataJson = System.Text.Json.JsonSerializer.Serialize(
                 new BrainNpcMetadataEnvelope(BrainContract.CurrentVersion,
@@ -370,50 +367,18 @@ internal static class Program
             var npcMetadata = System.Text.Json.JsonSerializer.Deserialize<BrainNpcMetadataEnvelope>(npcMetadataJson)
                 ?? throw new InvalidOperationException("server NPC metadata envelope did not deserialize");
             var metadataNpc = npcMetadata.Npcs.Single();
-            var metadataQueue = new List<object>();
-            var metadataCombat = new BodyCombat();
-            metadataCombat.UpdateHealth(100, 100);
             if (npcMetadata.ContractVersion != BrainContract.CurrentVersion ||
                 metadataNpc.Type != 190 || metadataNpc.Damage != 28 ||
-                !metadataCombat.TryHurt(
-                    [new NpcCombatant((short)metadataNpc.Slot, (short)metadataNpc.Type, 0,
-                        new Vector2(metadataNpc.X, metadataNpc.Y), metadataNpc.Life,
-                        metadataNpc.Damage, 1f, metadataNpc.Width, metadataNpc.Height)],
-                    0, 0, PlayerBody.BoxWidth, PlayerBody.BoxHeight, 0, 7,
-                    metadataQueue.Add, 1500, out int metadataDamage, out _, out _) ||
-                metadataDamage != 28)
-                throw new InvalidOperationException("authoritative server metadata must enable damage from unlisted NPC type 190");
+                metadataNpc.Width != 32 || metadataNpc.Height != 24)
+                throw new InvalidOperationException("authoritative NPC metadata was not preserved");
 
-            var packetSerializer = new PacketSerializer(true);
-            packetSerializer.Serialize(hurtPacket);
-            var friendlyQueue = new List<object>();
-            if (new BodyCombat().TryHurt(
-                    [syntheticNpc with { Type = 17 }], 0, 0, PlayerBody.BoxWidth, PlayerBody.BoxHeight, 0, 7,
-                    friendlyQueue.Add, 1000, out _, out _, out _) ||
-                friendlyQueue.Count != 0)
-                throw new InvalidOperationException("урон от town NPC не должен применяться");
-
-            var deathQueue = new List<object>();
-            var dyingCombat = new BodyCombat();
-            dyingCombat.UpdateHealth(5, 50);
-            if (!dyingCombat.TryHurt([syntheticNpc with { Damage = 10 }], 0, 0,
-                    PlayerBody.BoxWidth, PlayerBody.BoxHeight, 0, 7, deathQueue.Add,
-                    2000, out int fatalDamage, out _, out _) ||
-                fatalDamage != 10 ||
-                !dyingCombat.Dead ||
-                deathQueue.Count(packet => packet is PlayerDeathV2) != 1 ||
-                !dyingCombat.RespawnDue(5000))
-                throw new InvalidOperationException("смерть от NPC должна отправить PlayerDeathV2 и ожидать респаун");
-            dyingCombat.Respawn(new SpawnPlayer
-            {
-                Position = new Point16(20, 10),
-                Team = 0,
-                Context = PlayerSpawnContext.ReviveFromDeath,
-            }, deathQueue.Add);
-            if (dyingCombat.Dead || dyingCombat.StatLife != dyingCombat.StatLifeMax ||
-                deathQueue.Count(packet => packet is SpawnPlayer) != 1)
-                throw new InvalidOperationException("респаун не восстановил здоровье или не отправил SpawnPlayer");
-            packetSerializer.Serialize((PlayerDeathV2)deathQueue.Single(packet => packet is PlayerDeathV2));
+            var useInput = new WorldActions(_ => true, () => 7);
+            useInput.SelectSlot(0);
+            if (!useInput.SetAttackHeld(true) || !useInput.IsUsingItem ||
+                useInput.SelectedSlot != 0 || useInput.SetAttackHeld(true))
+                throw new InvalidOperationException("fight must hold one normal item-use control on the selected slot");
+            if (!useInput.SetAttackHeld(false) || useInput.IsUsingItem)
+                throw new InvalidOperationException("fight item-use control did not release cleanly");
 
             var offline = new ProtocolConnection();
             offline.Dispose();
@@ -636,7 +601,6 @@ internal sealed class BotSession
     private readonly BodyCombat _bodyCombat = new();
     private readonly PathExecutor _exec = new();
     private readonly WorldActions _worldActions;
-    private readonly CombatActions _combatActions;
     private HttpClient? _brain;
     private Timer? _brainTimer;
     private Timer? _telemetryTimer;
@@ -680,7 +644,6 @@ internal sealed class BotSession
     private volatile bool _stopRequested;
     private int _timerErrorLogged;
     private bool _physicsActive;
-    private int _defense = 0;
     private Vector2 _spawnPosition;
     private int _spawnTileX;
     private int _spawnTileY;
@@ -719,14 +682,6 @@ internal sealed class BotSession
         _uuid = uuid;
         _body = new PlayerBody(_grid);
         _worldActions = new WorldActions(packet =>
-        {
-            Send((INetPacket)packet);
-            return true;
-        }, () =>
-        {
-            lock (_stateLock) return _slotKnown ? _slot : (byte)0;
-        });
-        _combatActions = new CombatActions(packet =>
         {
             Send((INetPacket)packet);
             return true;
@@ -992,22 +947,13 @@ internal sealed class BotSession
 
             if (_bodyCombat.Dead)
             {
+                // Death and respawn are controlled by Terraria/TShock. Wait for the
+                // server's SpawnPlayer + PlayerHealth instead of sending fake client packets.
                 _exec.Clear();
                 _activeOrderDone = true;
+                _worldActions.StopUsingItem();
                 _body.ClearControls();
-                long nowMs = Environment.TickCount64;
-                if (_bodyCombat.RespawnDue(nowMs))
-                {
-                    _body.PlaceAt(_spawnPosition);
-                    _physicsActive = true;
-                    _bodyCombat.Respawn(new SpawnPlayer
-                    {
-                        Position = new Point16((short)_spawnTileX, (short)_spawnTileY),
-                        Team = 0,
-                        Context = PlayerSpawnContext.ReviveFromDeath,
-                    }, packet => Send((INetPacket)packet));
-                    Program.Log($"[respawn] tile=({_spawnTileX},{_spawnTileY}) hp={_bodyCombat.StatLife}/{_bodyCombat.StatLifeMax}");
-                }
+                _physicsActive = false;
             }
             else if (!_physicsActive)
             {
@@ -1027,29 +973,6 @@ internal sealed class BotSession
                 _body.Tick(Environment.TickCount64);
                 doorRequest = _body.TakePendingDoor();
 
-                long combatNowMs = Environment.TickCount64;
-                var currentNpcs = _npcSnapshots
-                    .Where(pair => _npcSeenAtMs.TryGetValue(pair.Key, out long seenAt) &&
-                                   combatNowMs - seenAt < 3000)
-                    .Select(pair => pair.Value)
-                    .ToArray();
-                if (_bodyCombat.TryHurt(currentNpcs, _body.Position.X, _body.Position.Y,
-                    PlayerBody.BoxWidth, PlayerBody.BoxHeight, _defense, _slot,
-                    outgoing => Send((INetPacket)outgoing), combatNowMs,
-                    out int damage, out int hitDirection, out short npcType))
-                {
-                    int knockbackDirection = hitDirection == 0 ? -1 : 1;
-                    float knockback = Math.Clamp(3.0f + damage * 0.05f, 3.0f, 5.5f);
-                    _body.ApplyKnockback(knockbackDirection * knockback, -2.5f);
-                    Program.Log($"[hurt] dmg={damage} hp={_bodyCombat.StatLife} knockback=({_body.Velocity.X:0.0},{_body.Velocity.Y:0.0})");
-                    if (_bodyCombat.Dead)
-                    {
-                        _physicsActive = false;
-                        _exec.Clear();
-                        _activeOrderDone = true;
-                        Program.Log($"[death] npc={npcType} dmg={damage}");
-                    }
-                }
             }
             _worldActions.Tick(Environment.TickCount64);
 
@@ -1172,6 +1095,7 @@ internal sealed class BotSession
             _activeOrderExpiresAtMs = expiresAtMs;
             _activeOrderTerminalState = "done";
             _activeActionStartedMs = 0;
+            _worldActions.StopUsingItem();
             _activePickPower = 35;
             _activePickAnimation = 15;
             _worldActions.SelectSlot(0);
@@ -1204,7 +1128,6 @@ internal sealed class BotSession
                         break;
                     }
                     _worldActions.SelectSlot(fightOrder.WeaponSlot);
-                    _defense = fightOrder.Defense;
                     SetOrderPath(kind, target);
                     break;
                 case "build":
@@ -1309,6 +1232,8 @@ internal sealed class BotSession
     {
         if (kind is "goto" or "explore")
             _exec.SetPath(PathFinder.FindPath(_grid, CurrentTile(), target), target);
+        else if (kind is "fight" or "attack")
+            _exec.SetPath(OrderDispatcher.FindFightPath(_grid, CurrentTile(), target), target);
         else
             _exec.SetPath(OrderDispatcher.FindActionPath(_grid, CurrentTile(), _body.Center, target), target);
     }
@@ -1529,6 +1454,7 @@ internal sealed class BotSession
             case "attack":
                 if (!TryParseFightOrder(_activeOrderArg, out FightOrderArgs fightOrder))
                 {
+                    _worldActions.SetAttackHeld(false);
                     CompleteActiveOrder("failed");
                     break;
                 }
@@ -1537,45 +1463,58 @@ internal sealed class BotSession
                 long now = Environment.TickCount64;
                 if (_npcSnapshots.TryGetValue(npcSlot, out NpcCombatant npcSnapshot))
                 {
-                    // Slot может быть повторно использован после смерти NPC.
-                    // Не продолжаем атаку, если серверный слот теперь занят другим типом.
                     if (npcSnapshot.Type != fightOrder.NpcType)
                     {
+                        _worldActions.SetAttackHeld(false);
                         CompleteActiveOrder("failed");
                         break;
                     }
 
-                    // Для выбранной цели берём damage/size из точного NPC instance на сервере,
-                    // а не из неполного клиентского каталога типов.
-                    if (fightOrder.NpcDamage > 0 && fightOrder.NpcWidth > 0 && fightOrder.NpcHeight > 0)
-                    {
-                        npcSnapshot = npcSnapshot with
-                        {
-                            Damage = fightOrder.NpcDamage,
-                            Width = fightOrder.NpcWidth,
-                            Height = fightOrder.NpcHeight,
-                        };
-                        _npcSnapshots[npcSlot] = npcSnapshot;
-                    }
-
-                    Vector2 npcPosition = npcSnapshot.Position;
-                    if (_activeActionStartedMs == 0) _activeActionStartedMs = now;
                     if (!_npcSeenAtMs.TryGetValue(npcSlot, out long seenAt) || now - seenAt >= 3000)
                     {
-                        CompleteActiveOrder();
+                        _worldActions.SetAttackHeld(false);
+                        CompleteActiveOrder("failed");
                         break;
                     }
-                    if (Vector2.Distance(npcPosition, _body.Center) <= 64f)
+
+                    Vector2 npcCenter = npcSnapshot.Position +
+                        new Vector2(npcSnapshot.Width / 2f, npcSnapshot.Height / 2f);
+                    float distance = Vector2.Distance(npcCenter, _body.Center);
+                    if (distance <= 64f)
                     {
-                        _combatActions.Strike(npcSlot, fightOrder.WeaponDamage, fightOrder.Knockback,
-                            Random.Shared.Next(100) < fightOrder.Crit, npcPosition, _body.Center,
-                            fightOrder.UseAnimation, npcSnapshot.Generation);
+                        // A real Terraria player attacks by holding use-item with the weapon
+                        // selected. The server then runs ItemCheck and applies damage, hit effects,
+                        // projectiles and item cooldowns authoritatively.
+                        _body.FacingRight = npcCenter.X >= _body.Center.X;
+                        if (_worldActions.SetAttackHeld(true))
+                            Program.Log($"[combat] vanilla item-use start slot={fightOrder.WeaponSlot} dmg={fightOrder.WeaponDamage} npc={npcSlot}/{fightOrder.NpcType}");
                     }
+                    else
+                    {
+                        _worldActions.SetAttackHeld(false);
+                        if (_exec.State == "arrived")
+                        {
+                            var chaseTarget = new Microsoft.Xna.Framework.Point(
+                                (int)MathF.Floor(npcCenter.X / 16f),
+                                (int)MathF.Floor(npcCenter.Y / 16f));
+                            if (chaseTarget != _exec.Target)
+                            {
+                                _activeOrderX = chaseTarget.X;
+                                _activeOrderY = chaseTarget.Y;
+                                SetOrderPath(_activeOrderKind, chaseTarget);
+                                Program.Log($"[combat] retarget npc={npcSlot} distance={distance:0.0} tile=({chaseTarget.X},{chaseTarget.Y})");
+                            }
+                        }
+                    }
+                    if (_activeActionStartedMs == 0) _activeActionStartedMs = now;
                 }
-                else if (_activeActionStartedMs == 0)
-                    _activeActionStartedMs = now;
-                else if (now - _activeActionStartedMs >= 3000)
-                    CompleteActiveOrder();
+                else
+                {
+                    _worldActions.SetAttackHeld(false);
+                    if (_activeActionStartedMs == 0) _activeActionStartedMs = now;
+                    else if (now - _activeActionStartedMs >= 3000)
+                        CompleteActiveOrder();
+                }
                 break;
         }
     }
@@ -1584,6 +1523,7 @@ internal sealed class BotSession
     {
         _activeOrderDone = true;
         _activeOrderTerminalState = terminalState;
+        _worldActions.StopUsingItem();
         _exec.Clear();
         _body.ClearControls();
     }
@@ -1832,16 +1772,29 @@ internal sealed class BotSession
             case PlayerHurtV2 hurt:
                 if (IsOwnSlot(hurt.OtherPlayerSlot))
                 {
-                    Program.Log($"[combat] получен урон {hurt.Damage}");
+                    lock (_stateLock)
+                    {
+                        int direction = hurt.HitDirection == 0 ? -1 : 1;
+                        float impulse = Math.Clamp(3.0f + hurt.Damage * 0.05f, 3.0f, 5.5f);
+                        _body.ApplyKnockback(direction * impulse, -2.5f);
+                    }
+                    Program.Log($"[combat] server-confirmed hurt dmg={hurt.Damage} direction={hurt.HitDirection}");
                 }
                 break;
 
             case PlayerDeathV2 death:
                 if (IsOwnSlot(death.PlayerSlot))
                 {
-                    _bodyCombat.MarkDead(Environment.TickCount64);
-                    _physicsActive = false;
-                    Program.Log($"[combat] смерть, урон={death.Damage}");
+                    lock (_stateLock)
+                    {
+                        _bodyCombat.MarkDead(Environment.TickCount64);
+                        _worldActions.StopUsingItem();
+                        _body.ClearControls();
+                        _exec.Clear();
+                        _activeOrderDone = true;
+                        _physicsActive = false;
+                    }
+                    Program.Log($"[combat] server-confirmed death, урон={death.Damage}; waiting for server respawn");
                 }
                 break;
 
@@ -2033,6 +1986,8 @@ internal sealed class BotSession
         lock (_stateLock)
         {
             _body.PlaceAt(position);
+            _bodyCombat.MarkRespawned();
+            _worldActions.StopUsingItem();
             _physicsActive = _playing;
         }
         Program.Log($"[net] PlayerSpawn: слот {spawnPlayer.PlayerSlot}, тайл=({spawnPlayer.Position.X},{spawnPlayer.Position.Y})");
