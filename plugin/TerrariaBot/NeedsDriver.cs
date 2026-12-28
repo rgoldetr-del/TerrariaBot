@@ -74,11 +74,20 @@ internal static class NeedsDriver
             }
 
             var retreatEnemy = FindNearestEnemy(plr);
-            if (retreatEnemy != null &&
-                TryGetRetreatTarget(plr, retreatEnemy, out int retreatX, out int retreatY))
+            if (retreatEnemy != null)
             {
-                if (BrainHttp.SetOrder(name, "goto", retreatX, retreatY, "retreat", RetreatHoldTicks))
-                    LogHybrid(name, $"retreat from npc={retreatEnemy.whoAmI} -> ({retreatX},{retreatY})");
+                if (TryGetRetreatTarget(plr, retreatEnemy, out int retreatX, out int retreatY))
+                {
+                    if (BrainHttp.SetOrder(name, "goto", retreatX, retreatY, "retreat", RetreatHoldTicks))
+                        LogHybrid(name, $"retreat from npc={retreatEnemy.whoAmI} -> ({retreatX},{retreatY})");
+                }
+                else
+                {
+                    // Нет безопасного пути — удерживаем тело, а не отправляем его в бой
+                    // с критически низким HP и пустым слотом лечения.
+                    if (BrainHttp.SetOrder(name, "rest", 0, 0, "afk", RetreatHoldTicks))
+                        LogHybrid(name, "retreat blocked: holding position");
+                }
                 return;
             }
         }
@@ -220,7 +229,7 @@ internal static class NeedsDriver
             }
         }
 
-        int damage = weapon?.damage ?? 0;
+        int damage = Math.Clamp(weapon?.damage ?? 0, 0, short.MaxValue);
         float knockback = weapon?.knockBack ?? 0f;
         int useAnimation = Math.Clamp(weapon?.useAnimation ?? 15, 1, 300);
         int crit = Math.Clamp(weapon?.crit ?? 0, 0, 100);
