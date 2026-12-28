@@ -169,6 +169,16 @@ internal static class Program
             if (flat == null)
                 throw new InvalidOperationException("ровная ходьба не найдена");
 
+            var fightTarget = new Point(20, 9);
+            var fightPath = OrderDispatcher.FindFightPath(grid, new Point(5, 9), fightTarget);
+            if (fightPath == null || fightPath.Count == 0)
+                throw new InvalidOperationException("боевой маршрут должен подходить к NPC, а не останавливаться на радиусе взаимодействия");
+            var fightEnd = fightPath[^1];
+            if (Math.Abs(fightEnd.X - fightTarget.X) > 1 ||
+                Math.Abs(fightEnd.Y - fightTarget.Y) > 1 ||
+                fightEnd == fightTarget)
+                throw new InvalidOperationException($"боевой маршрут не заканчивается на соседней клетке NPC: end={fightEnd} target={fightTarget}");
+
             for (int y = 1; y <= 29; y++)
                 grid.SetTile(30, y, new TileData
                 {
@@ -386,7 +396,7 @@ internal static class Program
             if (!walker.SelftestWalk())
                 throw new InvalidOperationException("тело не дошло само по ровной земле");
 
-            Console.WriteLine("BotClient selftest: проход — bury=yes flat=yes lava-barrier=no order-mine=yes npc-full-hp=yes server-npc-metadata=yes unknown-floor=no-support knockback=yes hurt=immune friendly=ignored death=respawn");
+            Console.WriteLine("BotClient selftest: проход — bury=yes flat=yes lava-barrier=no order-mine=yes npc-full-hp=yes fight-adjacent-path=yes held-item-use=yes server-authoritative-hurt=yes unknown-floor=no-support knockback-on-server-hurt=yes");
             return 0;
         }
         catch (Exception ex)
