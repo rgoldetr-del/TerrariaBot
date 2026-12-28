@@ -174,7 +174,12 @@ internal sealed class PlayerBody
         // Gravity uses fractional pixels, so collision can be missed for one tick when
         // the feet are exactly on a surface. Probe a small distance down to keep Grounded
         // stable for movement planning and jump input.
-        if (!Grounded && Velocity.Y >= 0f && CollidesY(Position.Y, Position.Y + 0.5f, movingUp: false))
+        // Unknown tiles block falling, but they are not a floor. Only an actual
+        // loaded collision surface may set Grounded; otherwise the bot can hover
+        // forever at the edge of an unloaded section.
+        if (!Grounded && Velocity.Y >= 0f &&
+            CollidesY(Position.Y, Position.Y + 0.5f, movingUp: false, out bool hasKnownSupport) &&
+            hasKnownSupport)
         {
             Grounded = true;
             Velocity.Y = 0f;
@@ -238,9 +243,9 @@ internal sealed class PlayerBody
         {
             float step = Math.Min(1f, remaining);
             float newY = Position.Y + sign * step;
-            if (CollidesY(Position.Y, newY, sign < 0))
+            if (CollidesY(Position.Y, newY, sign < 0, out bool knownFloorHit))
             {
-                if (sign > 0) floorHit = true;
+                if (sign > 0 && knownFloorHit) floorHit = true;
                 return true;
             }
             Position.Y = newY;
@@ -249,8 +254,9 @@ internal sealed class PlayerBody
         return false;
     }
 
-    private bool CollidesY(float oldY, float newY, bool movingUp)
+    private bool CollidesY(float oldY, float newY, bool movingUp, out bool floorHit)
     {
+        floorHit = false;
         float oldBottom = oldY + BoxHeight;
         float newTop = newY;
         float newBottom = newY + BoxHeight;
@@ -265,30 +271,50 @@ internal sealed class PlayerBody
         {
             for (int tx = minX; tx <= maxX; tx++)
             {
+                // Unknown cells remain solid barriers for movement, but are never
+                // considered support surfaces until their real tile data arrives.
                 if (!_grid.TryGetTile(tx, ty, out TileData t)) return true;
                 if (!TileGrid.IsActive(t)) continue;
 
-                if (TileGrid.IsDoor(t) || IsFullSolid(t)) return true;
+                if (TileGrid.IsDoor(t) || IsFullSolid(t))
+                {
+                    float tileTop = ty * 16f;
+                    if (!movingUp && oldBottom <= tileTop + Epsilon && newBottom > tileTop)
+                        floorHit = true;
+                    return true;
+                }
                 if (movingUp) continue;
 
                 if (t.Slope == 1 || t.Slope == 2)
                 {
                     float surface = SlopeTop(t, tx, ty, Position.X);
-                    if (oldBottom <= surface + Epsilon && newBottom > surface) return true;
+                    if (oldBottom <= surface + Epsilon && newBottom > surface)
+                    {
+                        floorHit = true;
+                        return true;
+                    }
                     continue;
                 }
 
                 if (t.HalfBrick)
                 {
                     float surface = ty * 16f + 8f;
-                    if (oldBottom <= surface + Epsilon && newBottom > surface) return true;
+                    if (oldBottom <= surface + Epsilon && newBottom > surface)
+                    {
+                        floorHit = true;
+                        return true;
+                    }
                     continue;
                 }
 
                 if (TileGrid.IsPlatform(t))
                 {
                     float surface = ty * 16f;
-                    if (oldBottom <= surface + Epsilon && newBottom > surface) return true;
+                    if (oldBottom <= surface + Epsilon && newBottom > surface)
+                    {
+                        floorHit = true;
+                        return true;
+                    }
                 }
             }
         }
