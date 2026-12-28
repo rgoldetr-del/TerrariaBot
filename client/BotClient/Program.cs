@@ -100,17 +100,18 @@ internal static class Program
 
             var streamingGrid = new TileGrid();
             streamingGrid.SetWorldSize(32, 32);
-            for (int x = 2; x <= 12; x++)
+            for (int x = 1; x <= 14; x++)
             {
-                for (int y = 2; y <= 6; y++)
+                for (int y = 1; y <= 8; y++)
                 {
                     if (x == 7 && y == 4) continue;
                     streamingGrid.SetTile(x, y, default);
                 }
             }
             if (!streamingGrid.TryFindUnloadedNearSegment(2, 4, 12, 4, out int missingX, out int missingY) ||
+                missingX != 7 || missingY != 4 ||
                 streamingGrid.IsLoadedAt(missingX, missingY))
-                throw new InvalidOperationException("failed path corridor did not locate an unknown tile to stream");
+                throw new InvalidOperationException($"failed path corridor did not locate the expected unknown tile: ({missingX},{missingY})");
 
             if (!TileGrid.IsSolid(new TileData { HasTile = true, Type = ushort.MaxValue }))
                 throw new InvalidOperationException("unknown active tile ID must be treated as a solid barrier");
