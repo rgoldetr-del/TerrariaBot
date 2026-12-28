@@ -1,6 +1,6 @@
 # Контракт приказов Brain → BotClient
 
-Текущая версия контракта: **1**. HTTP-мост привязан к loopback `127.0.0.1`; BotClient должен подключаться к тому же локальному экземпляру плагина, что и Terraria.
+Текущая версия контракта: **1**. Общие C# DTO и версия определены в `shared/BrainContracts.cs` и подключены через linked compile item к `client/BotClient` и `plugin/TerrariaBot`. HTTP-мост привязан к loopback `127.0.0.1`; BotClient должен подключаться к тому же локальному экземпляру плагина, что и Terraria.
 
 ## Ответ `GET /order?name=<bot>`
 
