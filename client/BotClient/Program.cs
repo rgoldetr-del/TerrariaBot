@@ -668,6 +668,11 @@ internal sealed class BotSession
     internal bool SelftestWalk()
     {
         _grid.SetWorldSize(60, 40);
+        // SelftestWalk моделирует полностью загруженную тестовую секцию.
+        for (int x = 0; x < 60; x++)
+            for (int y = 0; y < 40; y++)
+                _grid.SetTile(x, y, default);
+
         for (int x = 0; x < 60; x++)
             for (int y = 20; y < 30; y++)
                 _grid.SetTile(x, y, new TileData { HasTile = true, Type = 1 });
