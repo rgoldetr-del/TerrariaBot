@@ -1,13 +1,11 @@
 using Microsoft.Xna.Framework;
+using TerrariaBot.Contracts;
 
 namespace TerrariaBot.Client;
 
-internal readonly record struct BrainOrderEnvelope(
-    long Seq, string Kind, int X, int Y, string Arg, bool HasTtl, int TtlTicks);
-
 internal static class OrderDispatcher
 {
-    internal const int ContractVersion = 1;
+    internal const int ContractVersion = BrainContract.CurrentVersion;
 
     internal static BrainOrderEnvelope ParseOrder(System.Text.Json.JsonElement root)
     {
@@ -61,16 +59,8 @@ internal static class OrderDispatcher
     }
 
     internal static string FormatTelemetry(string name, long seq, string state, string action, bool done, int x, int y)
-        => System.Text.Json.JsonSerializer.Serialize(new
-        {
-            contractVersion = ContractVersion,
-            name,
-            seq,
-            state,
-            action,
-            done,
-            posTile = new[] { x, y },
-        });
+        => System.Text.Json.JsonSerializer.Serialize(new BrainTelemetryEnvelope(
+            ContractVersion, name, seq, state, action, done, new[] { x, y }));
 
     internal static List<Point>? FindActionPath(TileGrid grid, Point start, Vector2 bodyCenter, Point target)
     {
