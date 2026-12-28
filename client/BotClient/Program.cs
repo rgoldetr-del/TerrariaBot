@@ -967,7 +967,7 @@ internal sealed class BotSession
                 case "rest":
                     _exec.Clear();
                     _body.ClearControls();
-                    if (!string.Equals(_activeOrderArg, "night", StringComparison.OrdinalIgnoreCase))
+                    if (_activeOrderArg is not ("night" or "retreat" or "afk"))
                         CompleteActiveOrder("failed");
                     break;
                 case "craft":
