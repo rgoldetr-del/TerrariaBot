@@ -539,6 +539,11 @@ internal sealed class BotSession
     private readonly Dictionary<int, long> _npcSeenAtMs = new();
     private readonly HashSet<short> _unknownNpcTypesLogged = new();
 
+    private readonly record struct FightOrderArgs(
+        int NpcSlot, short NpcType, byte WeaponSlot, short WeaponDamage,
+        float Knockback, int UseAnimation, int Crit, int Defense,
+        int NpcDamage, int NpcWidth, int NpcHeight);
+
     private Thread? _tickThread;
     private Timer? _heartbeatTimer;
 
@@ -1004,12 +1009,14 @@ internal sealed class BotSession
                     break;
                 case "attack":
                 case "fight":
-                    if (!_worldActions.SelectBestWeaponSlot())
+                    if (!TryParseFightOrder(_activeOrderArg, out var fightOrder))
                     {
                         CompleteActiveOrder("failed");
-                        Program.Log($"[combat] no usable weapon for order seq={seq}");
+                        Program.Log($"[combat] invalid fight order seq={seq}");
                         break;
                     }
+                    _worldActions.SelectSlot(fightOrder.WeaponSlot);
+                    _defense = fightOrder.Defense;
                     SetOrderPath(kind, target);
                     break;
                 case "build":
@@ -1058,6 +1065,38 @@ internal sealed class BotSession
                 CompleteActiveOrder();
             }
         }
+    }
+
+    private static bool TryParseFightOrder(string arg, out FightOrderArgs fight)
+    {
+        fight = default;
+        string[] parts = (arg ?? "").Split(',', StringSplitOptions.TrimEntries);
+        if (parts.Length < 11 ||
+            !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int npcSlot) ||
+            !short.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out short npcType) ||
+            !byte.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out byte weaponSlot) ||
+            weaponSlot > 9 ||
+            !short.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out short weaponDamage) ||
+            weaponDamage <= 0 ||
+            !float.TryParse(parts[4], NumberStyles.Float, CultureInfo.InvariantCulture, out float knockback) ||
+            !int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out int useAnimation) ||
+            !int.TryParse(parts[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out int crit) ||
+            !int.TryParse(parts[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out int defense) ||
+            !int.TryParse(parts[8], NumberStyles.Integer, CultureInfo.InvariantCulture, out int npcDamage) ||
+            !int.TryParse(parts[9], NumberStyles.Integer, CultureInfo.InvariantCulture, out int npcWidth) ||
+            !int.TryParse(parts[10], NumberStyles.Integer, CultureInfo.InvariantCulture, out int npcHeight))
+            return false;
+
+        if (!float.IsFinite(knockback) || knockback < 0f || knockback > 100f ||
+            useAnimation is < 1 or > 300 || crit is < 0 or > 100 ||
+            defense is < 0 or > 500 || npcDamage < 0 ||
+            npcWidth is < 1 or > 1000 || npcHeight is < 1 or > 1000)
+            return false;
+
+        fight = new FightOrderArgs(
+            npcSlot, npcType, weaponSlot, weaponDamage, knockback,
+            useAnimation, crit, defense, npcDamage, npcWidth, npcHeight);
+        return true;
     }
 
     private void ApplyGatherArguments(string arg)
@@ -1243,34 +1282,35 @@ internal sealed class BotSession
                 break;
             case "fight":
             case "attack":
-                string[] fightArgs = _activeOrderArg.Split(',', StringSplitOptions.TrimEntries);
-                if (fightArgs.Length == 0 ||
-                    !int.TryParse(fightArgs[0], out int npcSlot))
+                if (!TryParseFightOrder(_activeOrderArg, out FightOrderArgs fightOrder))
                 {
                     CompleteActiveOrder("failed");
                     break;
                 }
 
-                short? expectedNpcType = null;
-                if (fightArgs.Length > 1)
-                {
-                    if (!short.TryParse(fightArgs[1], out short parsedNpcType))
-                    {
-                        CompleteActiveOrder("failed");
-                        break;
-                    }
-                    expectedNpcType = parsedNpcType;
-                }
-
+                int npcSlot = fightOrder.NpcSlot;
                 long now = Environment.TickCount64;
                 if (_npcSnapshots.TryGetValue(npcSlot, out NpcCombatant npcSnapshot))
                 {
                     // Slot может быть повторно использован после смерти NPC.
                     // Не продолжаем атаку, если серверный слот теперь занят другим типом.
-                    if (expectedNpcType.HasValue && npcSnapshot.Type != expectedNpcType.Value)
+                    if (npcSnapshot.Type != fightOrder.NpcType)
                     {
                         CompleteActiveOrder("failed");
                         break;
+                    }
+
+                    // Для выбранной цели берём damage/size из точного NPC instance на сервере,
+                    // а не из неполного клиентского каталога типов.
+                    if (fightOrder.NpcDamage > 0 && fightOrder.NpcWidth > 0 && fightOrder.NpcHeight > 0)
+                    {
+                        npcSnapshot = npcSnapshot with
+                        {
+                            Damage = fightOrder.NpcDamage,
+                            Width = fightOrder.NpcWidth,
+                            Height = fightOrder.NpcHeight,
+                        };
+                        _npcSnapshots[npcSlot] = npcSnapshot;
                     }
 
                     Vector2 npcPosition = npcSnapshot.Position;
@@ -1282,17 +1322,9 @@ internal sealed class BotSession
                     }
                     if (Vector2.Distance(npcPosition, _body.Center) <= 64f)
                     {
-                        var weapon = _worldActions.GetSelectedWeaponStats();
-                        if (weapon.Damage <= 0)
-                        {
-                            CompleteActiveOrder("failed");
-                            Program.Log($"[combat] selected slot={_worldActions.SelectedSlot} has no usable weapon damage");
-                            break;
-                        }
-
-                        _combatActions.Strike(npcSlot, weapon.Damage, weapon.Knockback,
-                            Random.Shared.Next(100) < weapon.Crit, npcPosition, _body.Center,
-                            weapon.UseAnimation, npcSnapshot.Generation);
+                        _combatActions.Strike(npcSlot, fightOrder.WeaponDamage, fightOrder.Knockback,
+                            Random.Shared.Next(100) < fightOrder.Crit, npcPosition, _body.Center,
+                            fightOrder.UseAnimation, npcSnapshot.Generation);
                     }
                 }
                 else if (_activeActionStartedMs == 0)
@@ -1599,8 +1631,6 @@ internal sealed class BotSession
                 {
                     _worldActions.SyncInventory((byte)Math.Clamp((int)equipment.ItemSlot, 0, 255),
                         equipment.ItemType, equipment.Stack, equipment.Prefix);
-                    lock (_stateLock)
-                        _defense = _worldActions.GetPlayerDefense();
                 }
                 break;
 
