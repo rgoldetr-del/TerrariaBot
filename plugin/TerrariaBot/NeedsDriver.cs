@@ -79,14 +79,12 @@ internal static class NeedsDriver
             return;
         }
 
-        for (int i = 0; i < Main.maxItems; i++)
+        // Подбор дропа — серверная атомарная операция: так исключаем гонку двух
+        // SyncItem пакетов и ложное подтверждение подбора, если сервер сохранил предмет.
+        int pickedStacks = ItemHandler.PickupNearby(dp, 7f);
+        if (pickedStacks > 0)
         {
-            var item = Main.item[i];
-            if (item == null || !item.active || item.stack <= 0) continue;
-            if (Vector2.Distance(item.position, plr.Center) > 7f * 16f) continue;
-            int ix = (int)(item.Center.X / 16f), iy = (int)(item.Center.Y / 16f);
-            if (BrainHttp.SetOrder(name, "item", ix, iy, "pickup", 300))
-                LogHybrid(name, $"pickup item={i}");
+            LogHybrid(name, $"pickup stacks={pickedStacks}");
             return;
         }
 
