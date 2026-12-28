@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Xna.Framework;
@@ -195,7 +196,7 @@ internal static class Program
             var hurtQueue = new List<object>();
             var combat = new BodyCombat();
             combat.UpdateHealth(25, 25);
-            var syntheticNpc = new NpcCombatant(0, 1, new Vector2(5, 5), 50, 10, 1f, 32, 24);
+            var syntheticNpc = new NpcCombatant(0, 1, 0, new Vector2(5, 5), 50, 10, 1f, 32, 24);
             if (!combat.TryHurt([syntheticNpc], 0, 0, PlayerBody.BoxWidth, PlayerBody.BoxHeight, 2, 7, hurtQueue.Add, 1000,
                     out int firstDamage, out _, out _) ||
                 firstDamage != 9 ||
@@ -1158,14 +1159,36 @@ internal sealed class BotSession
                 break;
             case "fight":
             case "attack":
-                if (!int.TryParse(_activeOrderArg.Split(',', StringSplitOptions.TrimEntries)[0], out int npcSlot))
+                string[] fightArgs = _activeOrderArg.Split(',', StringSplitOptions.TrimEntries);
+                if (fightArgs.Length == 0 ||
+                    !int.TryParse(fightArgs[0], out int npcSlot))
                 {
-                    CompleteActiveOrder();
+                    CompleteActiveOrder("failed");
                     break;
                 }
+
+                short? expectedNpcType = null;
+                if (fightArgs.Length > 1)
+                {
+                    if (!short.TryParse(fightArgs[1], out short parsedNpcType))
+                    {
+                        CompleteActiveOrder("failed");
+                        break;
+                    }
+                    expectedNpcType = parsedNpcType;
+                }
+
                 long now = Environment.TickCount64;
                 if (_npcSnapshots.TryGetValue(npcSlot, out NpcCombatant npcSnapshot))
                 {
+                    // Slot может быть повторно использован после смерти NPC.
+                    // Не продолжаем атаку, если серверный слот теперь занят другим типом.
+                    if (expectedNpcType.HasValue && npcSnapshot.Type != expectedNpcType.Value)
+                    {
+                        CompleteActiveOrder("failed");
+                        break;
+                    }
+
                     Vector2 npcPosition = npcSnapshot.Position;
                     if (_activeActionStartedMs == 0) _activeActionStartedMs = now;
                     if (!_npcSeenAtMs.TryGetValue(npcSlot, out long seenAt) || now - seenAt >= 3000)
@@ -1174,7 +1197,8 @@ internal sealed class BotSession
                         break;
                     }
                     if (Vector2.Distance(npcPosition, _body.Center) <= 64f)
-                        _combatActions.Strike(npcSlot, 10, 2f, Random.Shared.Next(100) < 10, npcPosition, _body.Center, 15);
+                        _combatActions.Strike(npcSlot, 10, 2f, Random.Shared.Next(100) < 10,
+                            npcPosition, _body.Center, 15, npcSnapshot.Generation);
                 }
                 else if (_activeActionStartedMs == 0)
                     _activeActionStartedMs = now;
@@ -1494,7 +1518,8 @@ internal sealed class BotSession
                                 (npc.StrengthMultiplier > 0f ? npc.StrengthMultiplier : 1f)))
                             : 0;
                         _npcSnapshots[npc.NPCSlot] = new NpcCombatant(
-                            npc.NPCSlot, npc.NPCType, npc.AnchoredPosition, life, damage, npc.StrengthMultiplier, width, height);
+                            npc.NPCSlot, npc.NPCType, ReadNpcGeneration(npc), npc.AnchoredPosition,
+                            life, damage, npc.StrengthMultiplier, width, height);
                     }
                     _npcSeenAtMs[npc.NPCSlot] = Environment.TickCount64;
                 }
@@ -1504,6 +1529,23 @@ internal sealed class BotSession
                 // TODO: в SyncProjectile нет надёжного признака враждебности для клиентского урона.
                 break;
         }
+    }
+
+    private static byte ReadNpcGeneration(SyncNPC packet)
+    {
+        // TrProtocol versions differ in how the generation member is surfaced.
+        // Read known member names without hard-binding the BotClient to one DLL layout.
+        var type = packet.GetType();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        foreach (string name in new[] { "NPCGeneration", "NpcGeneration", "Generation" })
+        {
+            object? value = type.GetProperty(name, flags)?.GetValue(packet) ??
+                            type.GetField(name, flags)?.GetValue(packet);
+            if (value == null) continue;
+            try { return Convert.ToByte(value, CultureInfo.InvariantCulture); }
+            catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException) { }
+        }
+        return 0;
     }
 
     private void OnLoadPlayer(byte slot)
