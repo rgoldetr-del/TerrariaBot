@@ -1031,8 +1031,12 @@ internal sealed class BotSession
                 _activeOrderX = x;
                 _activeOrderY = y;
                 _activeOrderArg = arg;
-                if (OrderDispatcher.IsMine(kind))
-                    ApplyGatherArguments(arg);
+                if (OrderDispatcher.IsMine(kind) && !ApplyGatherArguments(arg))
+                {
+                    CompleteActiveOrder("failed");
+                    Program.Log($"[order] seq={seq} gather rejected: no valid matching tool");
+                    return;
+                }
                 var updatedTarget = new Microsoft.Xna.Framework.Point(x, y);
                 if (_exec.State == "failed")
                     SetOrderPath(kind, updatedTarget);
@@ -1053,8 +1057,8 @@ internal sealed class BotSession
             _activePickPower = 35;
             _activePickAnimation = 15;
             _worldActions.SelectSlot(0);
-            if (OrderDispatcher.IsMine(kind))
-                ApplyGatherArguments(_activeOrderArg);
+            bool gatherArgsValid = !OrderDispatcher.IsMine(kind) ||
+                                   ApplyGatherArguments(_activeOrderArg);
 
             var target = new Microsoft.Xna.Framework.Point(_activeOrderX, _activeOrderY);
             switch (kind)
@@ -1063,7 +1067,15 @@ internal sealed class BotSession
                 case "explore":
                 case "mine":
                 case "gather":
-                    SetOrderPath(kind, target);
+                    if (!gatherArgsValid)
+                    {
+                        CompleteActiveOrder("failed");
+                        Program.Log($"[order] seq={seq} gather rejected: no valid matching tool");
+                    }
+                    else
+                    {
+                        SetOrderPath(kind, target);
+                    }
                     break;
                 case "attack":
                 case "fight":
@@ -1157,15 +1169,22 @@ internal sealed class BotSession
         return true;
     }
 
-    private void ApplyGatherArguments(string arg)
+    private bool ApplyGatherArguments(string arg)
     {
         var gatherArgs = (arg ?? "").Split('|', StringSplitOptions.TrimEntries);
-        if (gatherArgs.Length > 1 && byte.TryParse(gatherArgs[1], out byte pickPower))
-            _activePickPower = pickPower;
-        if (gatherArgs.Length > 2 && int.TryParse(gatherArgs[2], out int animation))
-            _activePickAnimation = Math.Clamp(animation, 1, 120);
-        if (gatherArgs.Length > 3 && byte.TryParse(gatherArgs[3], out byte toolSlot))
-            _worldActions.SelectSlot(toolSlot);
+        if (gatherArgs.Length < 4 ||
+            !byte.TryParse(gatherArgs[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out byte pickPower) ||
+            pickPower == 0 ||
+            !int.TryParse(gatherArgs[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int animation) ||
+            animation is < 1 or > 300 ||
+            !byte.TryParse(gatherArgs[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out byte toolSlot) ||
+            toolSlot > 9)
+            return false;
+
+        _activePickPower = pickPower;
+        _activePickAnimation = animation;
+        _worldActions.SelectSlot(toolSlot);
+        return true;
     }
 
     private void SetOrderPath(string kind, Microsoft.Xna.Framework.Point target)
