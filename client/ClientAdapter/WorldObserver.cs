@@ -89,8 +89,26 @@ namespace TerrariaBot.ClientAdapter
         public void Observe(GameSnapshot player, long tick, string sessionId, PipeTransport pipe)
         {
             if (player == null || pipe == null || !pipe.IsConnected ||
-                !player.InWorld || !player.PlayerActive || player.PlayerDead)
+                !player.InWorld || !player.PlayerActive)
             {
+                return;
+            }
+
+            if (player.PlayerDead)
+            {
+                if (_baselineSent)
+                {
+                    pipe.EnqueueJson(Protocol.FrameWorldDelta, new WorldDeltaDto
+                    {
+                        ProtocolVersion = Protocol.Version,
+                        SessionId = sessionId,
+                        Seq = ++_worldSequence,
+                        Tick = tick,
+                        TimeUtc = UtcNow(),
+                        EventType = "PlayerDied"
+                    });
+                }
+                Reset();
                 return;
             }
 
@@ -118,9 +136,10 @@ namespace TerrariaBot.ClientAdapter
 
             Dictionary<string, WorldObjectDto> currentVisible = new Dictionary<string, WorldObjectDto>();
             HashSet<string> allActiveIds = new HashSet<string>();
-            ReadEntityArray(_npcArrayField, "npc", player, currentVisible, allActiveIds);
-            ReadEntityArray(_itemArrayField, "item", player, currentVisible, allActiveIds);
-            ReadEntityArray(_projectileArrayField, "projectile", player, currentVisible, allActiveIds);
+            HashSet<string> deadNpcIds = new HashSet<string>();
+            ReadEntityArray(_npcArrayField, "npc", player, currentVisible, allActiveIds, deadNpcIds);
+            ReadEntityArray(_itemArrayField, "item", player, currentVisible, allActiveIds, deadNpcIds);
+            ReadEntityArray(_projectileArrayField, "projectile", player, currentVisible, allActiveIds, deadNpcIds);
 
             if (!_baselineSent)
             {
@@ -202,8 +221,10 @@ namespace TerrariaBot.ClientAdapter
 
                 WorldObjectDto previous = pair.Value;
                 bool stillActive = allActiveIds.Contains(pair.Key);
-                EmitObjectDelta(pipe, tick, sessionId, previous,
-                    stillActive ? LeftRangeEvent(previous.Category) : RemovedEvent(previous.Category));
+                string eventType = stillActive
+                    ? LeftRangeEvent(previous.Category)
+                    : (deadNpcIds.Contains(pair.Key) ? "NpcDied" : RemovedEvent(previous.Category));
+                EmitObjectDelta(pipe, tick, sessionId, previous, eventType);
             }
 
             _visibleObjects = currentVisible;
@@ -272,7 +293,8 @@ namespace TerrariaBot.ClientAdapter
             string category,
             GameSnapshot player,
             Dictionary<string, WorldObjectDto> visible,
-            HashSet<string> allActiveIds)
+            HashSet<string> allActiveIds,
+            HashSet<string> deadNpcIds)
         {
             if (arrayField == null)
             {
@@ -289,12 +311,23 @@ namespace TerrariaBot.ClientAdapter
             for (int i = 0; i < entities.Length; i++)
             {
                 object entity = entities.GetValue(i);
-                if (entity == null || !ReadBool(entity, false, "active"))
+                if (entity == null)
                 {
                     continue;
                 }
 
                 string objectId = category + ":" + i;
+                bool active = ReadBool(entity, false, "active");
+                if (!active)
+                {
+                    if (category == "npc" &&
+                        _visibleObjects.ContainsKey(objectId) &&
+                        ReadInt(entity, int.MaxValue, "life") <= 0)
+                    {
+                        deadNpcIds.Add(objectId);
+                    }
+                    continue;
+                }
                 allActiveIds.Add(objectId);
                 WorldObjectDto state = ReadEntity(entity, category, i);
                 float dx = state.X - player.X;
