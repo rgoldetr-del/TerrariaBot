@@ -257,7 +257,7 @@ def main():
             move_base = len(srv.log())
             srv.rawcmd("/bt goto-name Bot 00001 100 100")
             move_order = srv.wait_log(
-                r"\[order\] seq=\d+ goto \(100,100\)",
+                r"\[order\] seq=\d+ kind=goto target=\(100,100\)",
                 20, start=move_base,
             )
             record("hybrid_movement_order", bool(move_order),
@@ -271,7 +271,7 @@ def main():
             say_base = len(srv.log())
             srv.rawcmd("/bt act SAY free:гибрид тест")
             say_order = srv.wait_log(
-                r"\[order\] seq=\d+ say 'гибрид тест'",
+                r"\[order\] say text='гибрид тест'",
                 20, start=say_base,
             )
             record("hybrid_say_order", bool(say_order),
