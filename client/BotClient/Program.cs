@@ -101,6 +101,26 @@ internal static class Program
             if (!TileGrid.IsSolid(new TileData { HasTile = true, Type = ushort.MaxValue }))
                 throw new InvalidOperationException("unknown active tile ID must be treated as a solid barrier");
 
+            var runtimeSolid = new bool[800];
+            var runtimeSolidTop = new bool[800];
+            var runtimeRope = new bool[800];
+            var runtimeClosedDoors = new bool[800];
+            runtimeSolid[1] = false; // Runtime server table must override the fallback table.
+            runtimeSolid[777] = true;
+            runtimeSolidTop[777] = true;
+            runtimeRope[778] = true;
+            runtimeClosedDoors[779] = true;
+            TileGrid.ConfigureRuntimeTileTables(runtimeSolid, runtimeSolidTop, runtimeRope, runtimeClosedDoors);
+            bool runtimeTablesOk =
+                !TileGrid.IsSolid(new TileData { HasTile = true, Type = 1 }) &&
+                TileGrid.IsSolid(new TileData { HasTile = true, Type = 777 }) &&
+                TileGrid.IsPlatform(new TileData { HasTile = true, Type = 777 }) &&
+                TileGrid.IsRope(new TileData { HasTile = true, Type = 778 }) &&
+                TileGrid.IsDoor(new TileData { HasTile = true, Type = 779 });
+            TileGrid.ClearRuntimeTileTables();
+            if (!runtimeTablesOk)
+                throw new InvalidOperationException("runtime tile metadata did not override fallback tables");
+
             var grid = new TileGrid();
             grid.SetWorldSize(40, 30);
 
