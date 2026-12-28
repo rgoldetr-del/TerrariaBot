@@ -904,6 +904,7 @@ internal sealed class BotSession
             _activeActionStartedMs = 0;
             _activePickPower = 35;
             _activePickAnimation = 15;
+            _worldActions.SelectSlot(0);
             if (OrderDispatcher.IsMine(kind))
             {
                 var gatherArgs = _activeOrderArg.Split('|', StringSplitOptions.TrimEntries);
