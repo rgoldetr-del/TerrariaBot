@@ -48,6 +48,25 @@ internal sealed class TileGrid
     private static readonly bool[] Rope = BuildTable(213,214,353,365,366,449,450,451,504);
     private static readonly bool[] ClosedDoor = BuildTable(10,388);
 
+    private sealed record RuntimeTileTables(bool[] Solid, bool[] SolidTop, bool[] Rope, bool[] ClosedDoors);
+    private static RuntimeTileTables? _runtimeTables;
+
+    internal static void ConfigureRuntimeTileTables(
+        bool[] solid, bool[] solidTop, bool[] rope, bool[] closedDoors)
+    {
+        if (solid == null || solidTop == null || rope == null || closedDoors == null ||
+            solid.Length == 0 || solid.Length != solidTop.Length ||
+            solid.Length != rope.Length || solid.Length != closedDoors.Length)
+            throw new ArgumentException("Runtime tile flag arrays must have the same non-zero length.");
+
+        // Один атомарный snapshot: физика и A* никогда не увидят смешанные таблицы.
+        Volatile.Write(ref _runtimeTables, new RuntimeTileTables(
+            solid.ToArray(), solidTop.ToArray(), rope.ToArray(), closedDoors.ToArray()));
+    }
+
+    internal static void ClearRuntimeTileTables()
+        => Volatile.Write(ref _runtimeTables, null);
+
     private readonly object _sync = new();
     private readonly Dictionary<long, TileData[]> _chunks = new();
     // Чанк — только контейнер памяти; loaded state ведётся отдельно для каждой клетки.
@@ -138,22 +157,47 @@ internal sealed class TileGrid
     public static bool IsActive(in TileData t) => t.HasTile && !t.Inactive;
 
     public static bool IsSolid(in TileData t)
+    {
+        if (!IsActive(t)) return false;
+        var runtime = Volatile.Read(ref _runtimeTables);
+        if (runtime != null)
+            return t.Type >= runtime.Solid.Length || runtime.Solid[t.Type];
+
         // Неизвестные активные ID считаем solid консервативно: fallback безопаснее,
         // чем пропустить тело сквозь новый solid tile из модифицированной сборки.
-        => IsActive(t) && (t.Type >= Solid.Length || Solid[t.Type]);
+        return t.Type >= Solid.Length || Solid[t.Type];
+    }
 
     public static bool IsSolidTop(in TileData t)
-        => IsActive(t) && t.Type < SolidTop.Length && SolidTop[t.Type];
+    {
+        if (!IsActive(t)) return false;
+        var runtime = Volatile.Read(ref _runtimeTables);
+        return runtime != null
+            ? t.Type < runtime.SolidTop.Length && runtime.SolidTop[t.Type]
+            : t.Type < SolidTop.Length && SolidTop[t.Type];
+    }
 
     /// <summary>Платформа/стол/верстак: можно стоять, не блокирует тело (зеркало TileUtil.IsPlatformLike).</summary>
     public static bool IsPlatform(in TileData t) => IsSolidTop(t);
 
     /// <summary>Закрытая дверь (в т.ч. закрытые ворота): проходима с весом, но не твёрдая стена.</summary>
     public static bool IsDoor(in TileData t)
-        => IsActive(t) && t.Type < ClosedDoor.Length && ClosedDoor[t.Type];
+    {
+        if (!IsActive(t)) return false;
+        var runtime = Volatile.Read(ref _runtimeTables);
+        return runtime != null
+            ? t.Type < runtime.ClosedDoors.Length && runtime.ClosedDoors[t.Type]
+            : t.Type < ClosedDoor.Length && ClosedDoor[t.Type];
+    }
 
     public static bool IsRope(in TileData t)
-        => IsActive(t) && t.Type < Rope.Length && Rope[t.Type];
+    {
+        if (!IsActive(t)) return false;
+        var runtime = Volatile.Read(ref _runtimeTables);
+        return runtime != null
+            ? t.Type < runtime.Rope.Length && runtime.Rope[t.Type]
+            : t.Type < Rope.Length && Rope[t.Type];
+    }
 
     public static bool IsLava(in TileData t) => t.Liquid > 0 && t.LiquidType == 1;
 
