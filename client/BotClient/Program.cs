@@ -15,6 +15,7 @@ using TrProtocol.Models;
 using TrProtocol.Models.Interfaces;
 using TrProtocol.NetPackets;
 using TrProtocol.NetPackets.Modules;
+using TerrariaBot.Contracts;
 
 namespace TerrariaBot.Client;
 
@@ -1200,45 +1201,25 @@ internal sealed class BotSession
         if (_brain == null) return;
 
         string url = $"{_opt.BrainUrl.TrimEnd('/')}/tilemeta";
-        using var doc = System.Text.Json.JsonDocument.Parse(
-            _brain.GetStringAsync(url).GetAwaiter().GetResult());
-        var root = doc.RootElement;
-        int contractVersion = root.TryGetProperty("contractVersion", out var versionJson)
-            ? versionJson.GetInt32() : 0;
-        if (contractVersion != OrderDispatcher.ContractVersion)
-            throw new InvalidDataException($"unsupported tile metadata version {contractVersion}");
-        int count = root.GetProperty("count").GetInt32();
-        if (count is < 1 or > ushort.MaxValue + 1)
-            throw new InvalidDataException($"invalid tile metadata count: {count}");
+        string json = _brain.GetStringAsync(url).GetAwaiter().GetResult();
+        var metadata = System.Text.Json.JsonSerializer.Deserialize<BrainTileMetadataEnvelope>(json)
+            ?? throw new InvalidDataException("tile metadata response is empty");
 
-        bool[] solid = ReadBooleanArray(root, "solid", count);
-        bool[] solidTop = ReadBooleanArray(root, "solidTop", count);
-        bool[] rope = ReadBooleanArray(root, "rope", count);
-        bool[] closedDoors = ReadBooleanArray(root, "closedDoors", count);
-        TileGrid.ConfigureRuntimeTileTables(solid, solidTop, rope, closedDoors);
+        if (metadata.ContractVersion != BrainContract.CurrentVersion)
+            throw new InvalidDataException($"unsupported tile metadata version {metadata.ContractVersion}");
+        if (metadata.Count is < 1 or > ushort.MaxValue + 1 ||
+            metadata.Solid == null || metadata.SolidTop == null ||
+            metadata.Rope == null || metadata.ClosedDoors == null ||
+            metadata.Solid.Length != metadata.Count ||
+            metadata.SolidTop.Length != metadata.Count ||
+            metadata.Rope.Length != metadata.Count ||
+            metadata.ClosedDoors.Length != metadata.Count)
+            throw new InvalidDataException("tile metadata arrays have invalid dimensions");
+
+        TileGrid.ConfigureRuntimeTileTables(
+            metadata.Solid, metadata.SolidTop, metadata.Rope, metadata.ClosedDoors);
         _tileFlagsLoaded = true;
-        Program.Log($"[world] runtime tile flags loaded count={count}");
-    }
-
-    private static bool[] ReadBooleanArray(System.Text.Json.JsonElement root, string property, int expectedCount)
-    {
-        if (!root.TryGetProperty(property, out var array) ||
-            array.ValueKind != System.Text.Json.JsonValueKind.Array ||
-            array.GetArrayLength() != expectedCount)
-            throw new InvalidDataException($"invalid tile metadata array '{property}'");
-
-        var values = new bool[expectedCount];
-        int index = 0;
-        foreach (var value in array.EnumerateArray())
-        {
-            if (value.ValueKind == System.Text.Json.JsonValueKind.True)
-                values[index++] = true;
-            else if (value.ValueKind == System.Text.Json.JsonValueKind.False)
-                values[index++] = false;
-            else
-                throw new InvalidDataException($"non-boolean value in tile metadata '{property}'");
-        }
-        return values;
+        Program.Log($"[world] runtime tile flags loaded count={metadata.Count}");
     }
 
     private void PollSay()
