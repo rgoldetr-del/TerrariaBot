@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Terraria;
+using Terraria.ID;
 
 namespace FakePlayer;
 
@@ -212,6 +214,12 @@ internal static class BrainHttp
             return;
         }
 
+        if (path == "/tilemeta" && context.Request.HttpMethod == "GET")
+        {
+            Write(context.Response, 200, CreateTileMetadataJson());
+            return;
+        }
+
         if (path == "/telemetry" && context.Request.HttpMethod == "POST")
         {
             string json = ReadBody(context.Request);
@@ -286,6 +294,46 @@ internal static class BrainHttp
 
         Write(context.Response, path is "/order" or "/telemetry" or "/say" ? 405 : 404,
             "{\"err\":\"not-found\"}");
+    }
+
+    private static string CreateTileMetadataJson()
+    {
+        bool[] solidSource = Main.tileSolid;
+        bool[] solidTopSource = Main.tileSolidTop;
+        bool[] ropeSource = Main.tileRope;
+        bool[] closedDoorSource = TileID.Sets.ForAdvancedCollision.ClosedDoors;
+
+        int count = Math.Clamp(new[]
+        {
+            solidSource.Length,
+            solidTopSource.Length,
+            ropeSource.Length,
+            closedDoorSource.Length,
+        }.Max(), 1, ushort.MaxValue + 1);
+
+        var solid = new bool[count];
+        var solidTop = new bool[count];
+        var rope = new bool[count];
+        var closedDoors = new bool[count];
+
+        for (int i = 0; i < count; i++)
+        {
+            // Отсутствие значения в solid-таблице не должно создавать проход
+            // сквозь неизвестный тип тайла в кастомной сборке.
+            solid[i] = i >= solidSource.Length || solidSource[i];
+            solidTop[i] = i < solidTopSource.Length && solidTopSource[i];
+            rope[i] = i < ropeSource.Length && ropeSource[i];
+            closedDoors[i] = i < closedDoorSource.Length && closedDoorSource[i];
+        }
+
+        return JsonSerializer.Serialize(new
+        {
+            count,
+            solid,
+            solidTop,
+            rope,
+            closedDoors,
+        });
     }
 
     private static string ReadBody(HttpListenerRequest request)
