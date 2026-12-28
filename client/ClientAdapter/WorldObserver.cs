@@ -37,7 +37,7 @@ namespace TerrariaBot.ClientAdapter
         private bool _tileReadingDisabled;
         private long _lastDroppedFrameCount;
         private long _worldSequence;
-        private string _playerItemsFingerprint;
+        private string _playerStateFingerprint;
         private bool _availabilityLogged;
 
         public WorldObserver(Assembly gameAssembly)
@@ -122,7 +122,7 @@ namespace TerrariaBot.ClientAdapter
 
             if (_baselineSent)
             {
-                EmitPlayerItemsIfChanged(player, tick, sessionId, pipe);
+                EmitPlayerStateIfChanged(player, tick, sessionId, pipe);
             }
 
             if (tick % EntityScanEveryTicks != 0 && _baselineSent)
@@ -168,6 +168,14 @@ namespace TerrariaBot.ClientAdapter
                     Dyes = player.Dyes,
                     MiscEquipment = player.MiscEquipment,
                     MiscDyes = player.MiscDyes,
+                    GravDir = player.GravDir,
+                    Direction = player.Direction,
+                    Wet = player.Wet,
+                    HoneyWet = player.HoneyWet,
+                    LavaWet = player.LavaWet,
+                    Breath = player.Breath,
+                    MaxBreath = player.MaxBreath,
+                    Buffs = player.Buffs,
                     Npcs = FilterByCategory(currentVisible, "npc"),
                     Items = FilterByCategory(currentVisible, "item"),
                     Projectiles = FilterByCategory(currentVisible, "projectile"),
@@ -180,7 +188,7 @@ namespace TerrariaBot.ClientAdapter
                     return;
                 }
                 _visibleObjects = currentVisible;
-                _playerItemsFingerprint = BuildPlayerItemsFingerprint(player);
+                _playerItemsFingerprint = BuildPlayerStateFingerprint(player);
                 _baselineSent = true;
                 _lastDroppedFrameCount = pipe.DroppedFrames;
                 Log.Write("world_baseline_sent tick=" + tick +
@@ -250,12 +258,20 @@ namespace TerrariaBot.ClientAdapter
                 Seq = ++_worldSequence,
                 Tick = tick,
                 TimeUtc = UtcNow(),
-                EventType = "PlayerInventoryChanged",
+                EventType = "PlayerStatusChanged",
                 Inventory = player.Inventory,
                 Armor = player.Armor,
                 Dyes = player.Dyes,
                 MiscEquipment = player.MiscEquipment,
-                MiscDyes = player.MiscDyes
+                MiscDyes = player.MiscDyes,
+                GravDir = player.GravDir,
+                Direction = player.Direction,
+                Wet = player.Wet,
+                HoneyWet = player.HoneyWet,
+                LavaWet = player.LavaWet,
+                Breath = player.Breath,
+                MaxBreath = player.MaxBreath,
+                Buffs = player.Buffs
             });
         }
 
@@ -267,6 +283,23 @@ namespace TerrariaBot.ClientAdapter
             AppendItems(builder, "dyes", player.Dyes);
             AppendItems(builder, "miscEquipment", player.MiscEquipment);
             AppendItems(builder, "miscDyes", player.MiscDyes);
+            builder.Append("gravDir:").Append(player.GravDir.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)).Append('|')
+                   .Append("direction:").Append(player.Direction).Append('|')
+                   .Append("wet:").Append(player.Wet ? '1' : '0').Append('|')
+                   .Append("honeyWet:").Append(player.HoneyWet ? '1' : '0').Append('|')
+                   .Append("lavaWet:").Append(player.LavaWet ? '1' : '0').Append('|')
+                   .Append("breath:").Append(player.Breath).Append('/')
+                   .Append(player.MaxBreath).Append('|');
+            if (player.Buffs != null)
+            {
+                for (int i = 0; i < player.Buffs.Count; i++)
+                {
+                    PlayerBuffDto buff = player.Buffs[i];
+                    // Buff timers tick down continuously; quantize to seconds so this
+                    // status event does not flood IPC with one message per game tick.
+                    builder.Append(buff.Type).Append(',').Append(buff.Time / 60).Append(';');
+                }
+            }
             return builder.ToString();
         }
 

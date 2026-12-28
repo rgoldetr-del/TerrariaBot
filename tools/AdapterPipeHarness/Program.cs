@@ -315,6 +315,17 @@ internal static class Program
                 Dyes = new List<PlayerItemDto>(),
                 MiscEquipment = new List<PlayerItemDto>(),
                 MiscDyes = new List<PlayerItemDto>(),
+                GravDir = -1f,
+                Direction = -1,
+                Wet = true,
+                HoneyWet = false,
+                LavaWet = false,
+                Breath = 180,
+                MaxBreath = 200,
+                Buffs = new List<PlayerBuffDto>
+                {
+                    new PlayerBuffDto { Type = 1, Time = 600 }
+                },
                 Tiles = new List<WorldTileDto>
                 {
                     new WorldTileDto { X = 100, Y = 200, HasTile = true, TileType = 1 }
@@ -325,10 +336,35 @@ internal static class Program
             if (worldDecoded == null || worldDecoded.Npcs.Count != 1 ||
                 worldDecoded.Npcs[0].TypeId != 3 || worldDecoded.Tiles.Count != 1 ||
                 worldDecoded.Tiles[0].TileType != 1 || worldDecoded.Inventory.Count != 1 ||
-                worldDecoded.Inventory[0].Type != 3507 || worldDecoded.Inventory[0].Stack != 12)
+                worldDecoded.Inventory[0].Type != 3507 || worldDecoded.Inventory[0].Stack != 12 ||
+                worldDecoded.Buffs.Count != 1 || worldDecoded.Buffs[0].Type != 1 ||
+                worldDecoded.Buffs[0].Time != 600 || worldDecoded.GravDir != -1f ||
+                !worldDecoded.Wet || worldDecoded.Breath != 180)
                 throw new InvalidOperationException("World snapshot DTO did not round-trip.");
 
-            Console.WriteLine("Adapter protocol selftest passed (commands, nullable aim, world snapshot).");
+            var statusDelta = new WorldDeltaDto
+            {
+                ProtocolVersion = Protocol.Version,
+                SessionId = "self-test-session",
+                Seq = 2,
+                Tick = 61,
+                TimeUtc = DateTime.UtcNow.ToString("O"),
+                EventType = "PlayerStatusChanged",
+                GravDir = -1f,
+                Direction = -1,
+                Wet = true,
+                Breath = 180,
+                MaxBreath = 200,
+                Buffs = world.Buffs
+            };
+            WorldDeltaDto statusDecoded = JsonCodec.Deserialize<WorldDeltaDto>(
+                JsonCodec.Serialize(statusDelta));
+            if (statusDecoded == null || statusDecoded.EventType != "PlayerStatusChanged" ||
+                statusDecoded.Buffs == null || statusDecoded.Buffs.Count != 1 ||
+                statusDecoded.Buffs[0].Time != 600 || statusDecoded.GravDir != -1f)
+                throw new InvalidOperationException("Player status delta did not round-trip.");
+
+            Console.WriteLine("Adapter protocol selftest passed (commands, nullable aim, world snapshot, player status).");
             return 0;
         }
         catch (Exception ex)

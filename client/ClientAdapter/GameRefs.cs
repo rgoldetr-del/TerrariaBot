@@ -48,6 +48,14 @@ namespace TerrariaBot.ClientAdapter
         public List<PlayerItemDto> Dyes = new List<PlayerItemDto>();
         public List<PlayerItemDto> MiscEquipment = new List<PlayerItemDto>();
         public List<PlayerItemDto> MiscDyes = new List<PlayerItemDto>();
+        public float GravDir = 1f;
+        public int Direction = 1;
+        public bool Wet;
+        public bool HoneyWet;
+        public bool LavaWet;
+        public int Breath;
+        public int MaxBreath;
+        public List<PlayerBuffDto> Buffs = new List<PlayerBuffDto>();
     }
 
     /// <summary>
@@ -112,6 +120,14 @@ namespace TerrariaBot.ClientAdapter
         private readonly FieldInfo _playerOperatingAnother;
         private readonly FieldInfo _playerMouseInterface;
         private readonly FieldInfo _playerGravDir;
+        private readonly FieldInfo _playerDirection;
+        private readonly FieldInfo _playerWet;
+        private readonly FieldInfo _playerHoneyWet;
+        private readonly FieldInfo _playerLavaWet;
+        private readonly FieldInfo _playerBreath;
+        private readonly FieldInfo _playerMaxBreath;
+        private readonly FieldInfo _playerBuffTypeArray;
+        private readonly FieldInfo _playerBuffTimeArray;
         private readonly FieldInfo _playerInventoryArray;
         private readonly FieldInfo _playerArmorArray;
         private readonly FieldInfo _playerDyeArray;
@@ -202,6 +218,14 @@ namespace TerrariaBot.ClientAdapter
             _playerOperatingAnother = RequireField(_playerType, "isOperatingAnotherEntity", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerMouseInterface = RequireField(_playerType, "mouseInterface", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerGravDir = RequireField(_playerType, "gravDir", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerDirection = OptionalField(_playerType, "direction", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerWet = OptionalField(_playerType, "wet", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerHoneyWet = OptionalField(_playerType, "honeyWet", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerLavaWet = OptionalField(_playerType, "lavaWet", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerBreath = OptionalField(_playerType, "breath", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerMaxBreath = OptionalField(_playerType, "breathMax", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerBuffTypeArray = OptionalField(_playerType, "buffType", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerBuffTimeArray = OptionalField(_playerType, "buffTime", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerInventoryArray = RequireField(_playerType, "inventory", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerArmorArray = OptionalField(_playerType, "armor", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerDyeArray = OptionalField(_playerType, "dye", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -320,6 +344,17 @@ namespace TerrariaBot.ClientAdapter
             snap.Mana = (int)_playerMana.GetValue(player);
             snap.MaxMana = (int)_playerMaxMana.GetValue(player);
             snap.SelectedSlot = (int)_playerSelectedItem.GetValue(player, null);
+            snap.GravDir = ReadFloatField(_playerGravDir, player, 1f);
+            snap.Direction = ReadIntField(_playerDirection, player, 1);
+            snap.Wet = ReadBoolField(_playerWet, player, false);
+            snap.HoneyWet = ReadBoolField(_playerHoneyWet, player, false);
+            snap.LavaWet = ReadBoolField(_playerLavaWet, player, false);
+            snap.Breath = ReadIntField(_playerBreath, player, 0);
+            snap.MaxBreath = ReadIntField(_playerMaxBreath, player, 0);
+            if (includePlayerItems)
+            {
+                snap.Buffs = ReadBuffs(player);
+            }
 
             object inventoryObj = _playerInventoryArray.GetValue(player);
             Array inventory = inventoryObj as Array;
@@ -347,6 +382,54 @@ namespace TerrariaBot.ClientAdapter
             snap.ControlUseItem = (bool)_playerControlUseItem.GetValue(player);
             snap.ControlUseTile = (bool)_playerControlUseTile.GetValue(player);
             return snap;
+        }
+
+        private List<PlayerBuffDto> ReadBuffs(object player)
+        {
+            var result = new List<PlayerBuffDto>();
+            Array types = _playerBuffTypeArray == null ? null : _playerBuffTypeArray.GetValue(player) as Array;
+            Array times = _playerBuffTimeArray == null ? null : _playerBuffTimeArray.GetValue(player) as Array;
+            if (types == null || times == null)
+            {
+                return result;
+            }
+
+            int count = Math.Min(types.Length, times.Length);
+            for (int i = 0; i < count; i++)
+            {
+                int type = ReadArrayInt(types, i, 0);
+                int time = ReadArrayInt(times, i, 0);
+                if (type <= 0 || time <= 0)
+                {
+                    continue;
+                }
+
+                result.Add(new PlayerBuffDto { Type = type, Time = time });
+            }
+            return result;
+        }
+
+        private static int ReadArrayInt(Array array, int index, int fallback)
+        {
+            try { return Convert.ToInt32(array.GetValue(index)); } catch { return fallback; }
+        }
+
+        private static int ReadIntField(FieldInfo field, object instance, int fallback)
+        {
+            if (field == null) return fallback;
+            try { return Convert.ToInt32(field.GetValue(instance)); } catch { return fallback; }
+        }
+
+        private static bool ReadBoolField(FieldInfo field, object instance, bool fallback)
+        {
+            if (field == null) return fallback;
+            try { return Convert.ToBoolean(field.GetValue(instance)); } catch { return fallback; }
+        }
+
+        private static float ReadFloatField(FieldInfo field, object instance, float fallback)
+        {
+            if (field == null) return fallback;
+            try { return Convert.ToSingle(field.GetValue(instance)); } catch { return fallback; }
         }
 
         private List<PlayerItemDto> ReadOptionalItemArray(FieldInfo field, object player)

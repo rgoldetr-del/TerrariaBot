@@ -10,7 +10,7 @@ namespace TerrariaBot.ClientAdapter
 {
     internal static class Protocol
     {
-        public const int Version = 1;
+        public const int Version = 2;
         public const byte FrameHello = 1;
         public const byte FrameTelemetry = 2;
         public const byte FrameCommand = 3;
@@ -144,6 +144,13 @@ namespace TerrariaBot.ClientAdapter
     }
 
     [DataContract]
+    public sealed class PlayerBuffDto
+    {
+        [DataMember(Name = "type", Order = 1)] public int Type { get; set; }
+        [DataMember(Name = "time", Order = 2)] public int Time { get; set; }
+    }
+
+    [DataContract]
     public sealed class WorldObjectDto
     {
         [DataMember(Name = "objectId", Order = 1)] public string ObjectId { get; set; }
@@ -211,6 +218,14 @@ namespace TerrariaBot.ClientAdapter
         [DataMember(Name = "dyes", Order = 24)] public List<PlayerItemDto> Dyes { get; set; }
         [DataMember(Name = "miscEquipment", Order = 25)] public List<PlayerItemDto> MiscEquipment { get; set; }
         [DataMember(Name = "miscDyes", Order = 26)] public List<PlayerItemDto> MiscDyes { get; set; }
+        [DataMember(Name = "gravDir", Order = 27)] public float GravDir { get; set; }
+        [DataMember(Name = "direction", Order = 28)] public int Direction { get; set; }
+        [DataMember(Name = "wet", Order = 29)] public bool Wet { get; set; }
+        [DataMember(Name = "honeyWet", Order = 30)] public bool HoneyWet { get; set; }
+        [DataMember(Name = "lavaWet", Order = 31)] public bool LavaWet { get; set; }
+        [DataMember(Name = "breath", Order = 32)] public int Breath { get; set; }
+        [DataMember(Name = "maxBreath", Order = 33)] public int MaxBreath { get; set; }
+        [DataMember(Name = "buffs", Order = 34)] public List<PlayerBuffDto> Buffs { get; set; }
     }
 
     [DataContract]
@@ -229,6 +244,14 @@ namespace TerrariaBot.ClientAdapter
         [DataMember(Name = "dyes", Order = 11, EmitDefaultValue = false)] public List<PlayerItemDto> Dyes { get; set; }
         [DataMember(Name = "miscEquipment", Order = 12, EmitDefaultValue = false)] public List<PlayerItemDto> MiscEquipment { get; set; }
         [DataMember(Name = "miscDyes", Order = 13, EmitDefaultValue = false)] public List<PlayerItemDto> MiscDyes { get; set; }
+        [DataMember(Name = "gravDir", Order = 14)] public float GravDir { get; set; }
+        [DataMember(Name = "direction", Order = 15)] public int Direction { get; set; }
+        [DataMember(Name = "wet", Order = 16)] public bool Wet { get; set; }
+        [DataMember(Name = "honeyWet", Order = 17)] public bool HoneyWet { get; set; }
+        [DataMember(Name = "lavaWet", Order = 18)] public bool LavaWet { get; set; }
+        [DataMember(Name = "breath", Order = 19)] public int Breath { get; set; }
+        [DataMember(Name = "maxBreath", Order = 20)] public int MaxBreath { get; set; }
+        [DataMember(Name = "buffs", Order = 21, EmitDefaultValue = false)] public List<PlayerBuffDto> Buffs { get; set; }
     }
 
     internal static class JsonCodec
