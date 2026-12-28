@@ -11,7 +11,7 @@ internal static class BrainHttp
     private sealed record BrainOrder(
         long Seq, string Kind, int X, int Y, string Arg, long ExpiresAtTick);
 
-    private sealed class RequestBodyTooLargeException : Exception;
+    private sealed class RequestBodyTooLargeException : Exception { }
     private const int MaxRequestBodyBytes = 64 * 1024;
     private const int MaxBotNameLength = 64;
     private const int MaxChatTextLength = 512;
