@@ -174,7 +174,97 @@ internal class Configuration
         }
         if (clean.Count == 0) { clean.Add("бот"); clean.Add("bot"); }
         config.ChatTriggers = clean;
+
+        config.NormalizeValues();
         return config;
+    }
+
+    private void NormalizeValues()
+    {
+        bool changed = false;
+
+        void ClampInt(ref int value, int min, int max, string key)
+        {
+            int normalized = Math.Clamp(value, min, max);
+            if (normalized == value) return;
+            TShock.Log.ConsoleError($"[{PluginName}] invalid {key}={value}; clamped to {normalized}");
+            value = normalized;
+            changed = true;
+        }
+
+        void ClampFloat(ref float value, float min, float max, string key)
+        {
+            float normalized = float.IsFinite(value) ? Math.Clamp(value, min, max) : min;
+            if (normalized.Equals(value)) return;
+            TShock.Log.ConsoleError($"[{PluginName}] invalid {key}={value}; clamped to {normalized}");
+            value = normalized;
+            changed = true;
+        }
+
+        if (string.IsNullOrWhiteSpace(Names))
+        {
+            Names = "Bot";
+            changed = true;
+        }
+        else
+        {
+            string normalized = Names.Trim();
+            if (normalized != Names)
+            {
+                Names = normalized;
+                changed = true;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(DefPass))
+        {
+            DefPass = "botpass";
+            changed = true;
+        }
+        if (string.IsNullOrWhiteSpace(Version))
+        {
+            Version = "Terraria329";
+            changed = true;
+        }
+
+        ClampInt(ref BrainPort, 1024, 65535, nameof(BrainPort));
+        ClampInt(ref DefTeam, 0, 5, nameof(DefTeam));
+        ClampInt(ref LlmTimeoutMs, 1000, 120000, nameof(LlmTimeoutMs));
+        ClampInt(ref LlmMaxTokens, 16, 4096, nameof(LlmMaxTokens));
+        ClampInt(ref CommandCooldownMs, 100, 60000, nameof(CommandCooldownMs));
+        ClampInt(ref UpdateTime, 1, 60, nameof(UpdateTime));
+        ClampInt(ref StopDist, 1, 20, nameof(StopDist));
+        ClampInt(ref NpcRange, 1, 200, nameof(NpcRange));
+        ClampInt(ref RoamDist, 10, 5000, nameof(RoamDist));
+        ClampInt(ref RangeRng, 1, 1000, nameof(RangeRng));
+        ClampInt(ref DodgeLook, 1, 60, nameof(DodgeLook));
+        ClampInt(ref DodgeCool, 1, 600, nameof(DodgeCool));
+
+        ClampFloat(ref MoveSpeed, 0.1f, 20f, nameof(MoveSpeed));
+        ClampFloat(ref LlmTemperature, 0f, 2f, nameof(LlmTemperature));
+        ClampFloat(ref RoamVert, 0f, 1f, nameof(RoamVert));
+        ClampFloat(ref AtkDistMul, 0.1f, 2f, nameof(AtkDistMul));
+        ClampFloat(ref DodgeCheckRadius, 1f, 200f, nameof(DodgeCheckRadius));
+        ClampFloat(ref DodgeRange, 1f, 200f, nameof(DodgeRange));
+        ClampFloat(ref DgExpand, 0f, 30f, nameof(DgExpand));
+
+        if (!Uri.TryCreate(LlmUrl, UriKind.Absolute, out var llmUri) ||
+            (llmUri.Scheme != Uri.UriSchemeHttp && llmUri.Scheme != Uri.UriSchemeHttps))
+        {
+            TShock.Log.ConsoleError($"[{PluginName}] invalid LlmUrl; using the default endpoint and disabling LLM until configured");
+            LlmUrl = "http://127.0.0.1:8080/v1/chat/completions";
+            LlmEnabled = false;
+            changed = true;
+        }
+
+        ChatTriggers ??= new List<string>();
+        CommandWhitelist ??= new List<string>();
+        UsageNotes ??= new List<string>();
+        BlockNpc ??= new List<int>();
+        BlockNpc = BlockNpc.Where(id => id >= 0).Distinct().ToList();
+
+        if (changed)
+            TShock.Log.ConsoleInfo($"[{PluginName}] configuration values normalized");
     }
 
     public static string FormatPath(string path)
