@@ -29,7 +29,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 Затем выполняется протокольный self-test. Ожидаемый итог:
 
 ~~~text
-Adapter protocol selftest passed (commands, nullable aim, world snapshot).
+Adapter protocol selftest passed (commands, nullable aim, world snapshot, player status, entity AI).
 Build and protocol checks passed.
 ~~~
 
@@ -143,6 +143,15 @@ Get-Content .\local\harness-observe.log -Tail 100
 ~~~
 
 В adapter.log ищи events_subscribed, hook_tick_fired, ipc_state connected=True, world_baseline_sent. Если есть world_tile_observer_disabled, приложи эту строку: значит чтение тайлов не прошло и его нужно отдельно диагностировать.
+
+
+### Какие данные передаются
+
+После входа бота в мир начальная синхронизация содержит локального персонажа, его инвентарь/экипировку/баффы, ближайших NPC, предметы на земле, снаряды и область тайлов вокруг игрока.
+
+Для NPC и снарядов передаются позиция, скорость, тип, здоровье/урон и доступные значения ai[]/localAI[]. Для персонажа передаются здоровье, мана, направление гравитации, направление взгляда, состояние жидкости, дыхание и активные баффы.
+
+Далее адаптер отправляет изменения объектов, тайлов, инвентаря и состояния игрока. Это локальная область наблюдения вокруг бота, а не полная выгрузка карты. При потере кадров адаптер заново отправляет базовую синхронизацию.
 
 ## 8. Проверки управления в безопасном тестовом мире
 
