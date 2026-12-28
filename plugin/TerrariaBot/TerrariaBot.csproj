@@ -8,8 +8,17 @@
     <Nullable>enable</Nullable>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- Path to the built TShock 1.4.6.2 server tree (see scripts/build-tshock.ps1). -->
+    <!-- Set TShockBin to the server output directory, or pass the two DLL paths directly. -->
+    <TShockBin Condition="'$(TShockBin)' == '' and '$(TSHOCK_BIN)' != ''">$(TSHOCK_BIN)</TShockBin>
     <TShockBin Condition="'$(TShockBin)' == ''">$(MSBuildThisFileDirectory)..\..\vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0</TShockBin>
+
+    <TShockApiDll Condition="'$(TShockApiDll)' == '' and Exists('$(TShockBin)\ServerPlugins\TShockAPI.dll')">$(TShockBin)\ServerPlugins\TShockAPI.dll</TShockApiDll>
+    <TShockApiDll Condition="'$(TShockApiDll)' == '' and Exists('$(TShockBin)\TShockAPI.dll')">$(TShockBin)\TShockAPI.dll</TShockApiDll>
+    <TShockApiDll Condition="'$(TShockApiDll)' == ''">$(TShockBin)\ServerPlugins\TShockAPI.dll</TShockApiDll>
+
+    <TerrariaServerDll Condition="'$(TerrariaServerDll)' == '' and Exists('$(TShockBin)\bin\TerrariaServer.dll')">$(TShockBin)\bin\TerrariaServer.dll</TerrariaServerDll>
+    <TerrariaServerDll Condition="'$(TerrariaServerDll)' == '' and Exists('$(TShockBin)\TerrariaServer.dll')">$(TShockBin)\TerrariaServer.dll</TerrariaServerDll>
+    <TerrariaServerDll Condition="'$(TerrariaServerDll)' == ''">$(TShockBin)\bin\TerrariaServer.dll</TerrariaServerDll>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,11 +27,11 @@
 
   <ItemGroup>
     <Reference Include="TShockAPI">
-      <HintPath>$(TShockBin)\ServerPlugins\TShockAPI.dll</HintPath>
+      <HintPath>$(TShockApiDll)</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="TerrariaServer">
-      <HintPath>$(TShockBin)\bin\TerrariaServer.dll</HintPath>
+      <HintPath>$(TerrariaServerDll)</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="TrProtocol">
@@ -35,5 +44,10 @@
   <ItemGroup>
     <Compile Include="..\..\shared\BrainContracts.cs" Link="Contracts\BrainContracts.cs" />
   </ItemGroup>
+
+  <Target Name="ValidateTShockReferences" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(TShockApiDll)')" Text="TShockAPI.dll was not found at '$(TShockApiDll)'. Pass -p:TShockApiDll=&quot;FULL_PATH_TO_TShockAPI.dll&quot; or set TShockBin to the TShock server output directory." />
+    <Error Condition="!Exists('$(TerrariaServerDll)')" Text="TerrariaServer.dll was not found at '$(TerrariaServerDll)'. Pass -p:TerrariaServerDll=&quot;FULL_PATH_TO_TerrariaServer.dll&quot; or set TShockBin to the TShock server output directory." />
+  </Target>
 
 </Project>
