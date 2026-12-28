@@ -291,7 +291,9 @@ internal static class Program
                 knockbackBody.Tick((240 + tick) * 16L);
             if (!knockbackBody.Grounded || knockbackBody.ControlJump ||
                 Math.Abs(knockbackBody.Position.Y - landedY) > 0.1f)
-                throw new InvalidOperationException("hit knockback must settle on the floor without an automatic repeated jump");
+                throw new InvalidOperationException(
+                    $"hit knockback did not settle: grounded={knockbackBody.Grounded}, jump={knockbackBody.ControlJump}, " +
+                    $"y={knockbackBody.Position.Y:0.00}, landedY={landedY:0.00}, velocity=({knockbackBody.Velocity.X:0.00},{knockbackBody.Velocity.Y:0.00})");
 
             var hurtQueue = new List<object>();
             var combat = new BodyCombat();
