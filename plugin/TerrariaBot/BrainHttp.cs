@@ -214,6 +214,7 @@ internal static class BrainHttp
                 : 0;
             string body = JsonSerializer.Serialize(new
             {
+                contractVersion = ContractVersion,
                 seq = order.Seq,
                 kind = order.Kind,
                 x = order.X,
@@ -243,6 +244,8 @@ internal static class BrainHttp
                     ? n.GetString() ?? name : name;
                 if (string.IsNullOrWhiteSpace(botName) ||
                     botName.Length > MaxBotNameLength ||
+                    !root.TryGetProperty("contractVersion", out var versionElement) ||
+                    !versionElement.TryGetInt32(out int version) || version != ContractVersion ||
                     !root.TryGetProperty("seq", out var seqElement) ||
                     !seqElement.TryGetInt64(out long receivedSeq) || receivedSeq <= 0 ||
                     !root.TryGetProperty("done", out var doneElement) ||
@@ -340,6 +343,7 @@ internal static class BrainHttp
 
         return JsonSerializer.Serialize(new
         {
+            contractVersion = ContractVersion,
             count,
             solid,
             solidTop,
