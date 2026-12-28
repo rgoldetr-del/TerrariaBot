@@ -502,7 +502,6 @@ internal sealed class BotSession
     private long _lastBrainPollErrorAtMs;
     private string _lastLoggedState = "";
     private bool _noOrdersLogged;
-    private bool _gridRetryRequested;
     private bool _spawnLogged;
     private readonly Dictionary<short, (Vector2 Position, short ItemType, short Stack, byte Prefix)> _droppedItems = new();
     private readonly Dictionary<int, NpcCombatant> _npcSnapshots = new();
@@ -702,13 +701,13 @@ internal sealed class BotSession
             slot = _slot;
             sections = _loadedSections;
 
-            int centerX = (int)Math.Floor((_body.Center.X) / 16f);
-            int centerY = (int)Math.Floor((_body.Center.Y) / 16f);
+            int requestCenterX = (int)Math.Floor((_body.Center.X) / 16f);
+            int requestCenterY = (int)Math.Floor((_body.Center.Y) / 16f);
 
             // Сначала просим секцию с активной целью, затем первую незагруженную
             // клетку полного AABB тела (20x42), включая соседние столбцы.
-            requestX = centerX;
-            requestY = centerY;
+            requestX = requestCenterX;
+            requestY = requestCenterY;
             bool missing = false;
             if (!_activeOrderDone && !_grid.IsLoadedAt(_activeOrderX, _activeOrderY))
             {
@@ -1387,7 +1386,6 @@ internal sealed class BotSession
                 {
                     _playing = true;
                     _startPlayingAtMs = Environment.TickCount64;
-                    _gridRetryRequested = false;
                     if (_spawned)
                     {
                         _body.PlaceAt(_spawnPosition);
