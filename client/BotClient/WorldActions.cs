@@ -18,7 +18,10 @@ internal sealed class WorldActions
     private long _lastPlaceTick;
     private long _mineUntilTick;
     public bool IsUsingItem { get; private set; }
+    public byte SelectedSlot { get; private set; }
+    private readonly object _inventoryLock = new();
     private readonly Dictionary<byte, (short ItemType, short Stack, byte Prefix)> _inventory = new();
+
 
     public WorldActions(Func<object, bool> send, Func<byte> playerSlot)
     {
@@ -63,27 +66,43 @@ internal sealed class WorldActions
         if (now - _lastPlaceTick < 100) return;
         Vector2 tileCenter = new(tile.X * 16 + 8, tile.Y * 16 + 8);
         if (Vector2.Distance(bodyPosition, tileCenter) > 7f * 16f) return;
-        byte? slot = null;
-        foreach (var pair in _inventory)
-            if (pair.Value.ItemType == tileType && pair.Value.Stack > 0) { slot = pair.Key; break; }
-        if (slot == null) return;
-        _lastPlaceTick = now;
-        _send(new TileChange
+        lock (_inventoryLock)
         {
-            ChangeType = TileEditAction.PlaceTile,
-            Position = new Point16((short)tile.X, (short)tile.Y),
-            TileType = tileType,
-            Style = style,
-        });
-        var current = _inventory[slot.Value];
-        short stack = (short)Math.Max(0, current.Stack - 1);
-        _inventory[slot.Value] = (current.ItemType, stack, current.Prefix);
+            byte? slot = null;
+            foreach (var pair in _inventory)
+            {
+                if (pair.Value.ItemType != tileType || pair.Value.Stack <= 0) continue;
+                slot = pair.Key;
+                break;
+            }
+            if (slot == null) return;
+
+            _lastPlaceTick = now;
+            _send(new TileChange
+            {
+                ChangeType = TileEditAction.PlaceTile,
+                Position = new Point16((short)tile.X, (short)tile.Y),
+                TileType = tileType,
+                Style = style,
+            });
+            var current = _inventory[slot.Value];
+            short stack = (short)Math.Max(0, current.Stack - 1);
+            _inventory[slot.Value] = (current.ItemType, stack, current.Prefix);
+        }
+    }
+
+    public void SelectSlot(byte slot)
+    {
+        SelectedSlot = (byte)Math.Clamp((int)slot, 0, 9);
     }
 
     public void SyncInventory(byte slot, short itemType, short stack, byte prefix)
     {
-        if (stack <= 0 || itemType <= 0) _inventory.Remove(slot);
-        else _inventory[slot] = (itemType, stack, prefix);
+        lock (_inventoryLock)
+        {
+            if (stack <= 0 || itemType <= 0) _inventory.Remove(slot);
+            else _inventory[slot] = (itemType, stack, prefix);
+        }
     }
 
     public void OpenChest(Point tile)

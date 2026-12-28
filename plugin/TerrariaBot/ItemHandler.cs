@@ -209,15 +209,18 @@ internal static class ItemHandler
 
         int idx = Item.NewItem(new EntitySource_DebugCommand(), plr.Center, type, stack);
         var w = (idx >= 0 && idx < Main.maxItems) ? Main.item[idx] : null;
-        if (w != null)
+        if (w == null || !w.active)
         {
-            w.prefix = prefix;
-            w.velocity = new Vector2(plr.direction * 2, -2);
-            TSPlayer.All.SendData(PacketTypes.ItemDrop, "", idx);
+            Plugin.Log($"[item] drop '{name}' type={type} x{stack} failed: no world item slot");
+            return "drop-failed";
         }
-        Plugin.Log($"[item] drop '{name}' type={type} x{stack} idx={idx} active={(w != null && w.active)}");
 
-        // очистить слот
+        w.prefix = prefix;
+        w.velocity = new Vector2(plr.direction * 2, -2);
+        TSPlayer.All.SendData(PacketTypes.ItemDrop, "", idx);
+        Plugin.Log($"[item] drop '{name}' type={type} x{stack} idx={idx} active={w.active}");
+
+        // Списываем предмет только после подтверждения активного WorldItem.
         plr.inventory[slot].TurnToAir();
         dp.SendPacket(new SyncEquipment
         {
@@ -319,13 +322,18 @@ internal static class ItemHandler
         byte prefix = it.prefix;
 
         int idx = Item.NewItem(new EntitySource_DebugCommand(), targetPlayer.TPlayer.Center, type, stack);
-        if (idx >= 0 && idx < Main.maxItems)
+        var worldItem = (idx >= 0 && idx < Main.maxItems) ? Main.item[idx] : null;
+        if (worldItem == null || !worldItem.active)
         {
-            Main.item[idx].prefix = prefix;
-            Main.item[idx].velocity = new Vector2(0, -2);
-            TSPlayer.All.SendData(PacketTypes.ItemDrop, "", idx);
+            Plugin.Log($"[item] give type={type} x{stack} to='{targetPlayer.Name}' failed: no world item slot");
+            return "give-failed";
         }
 
+        worldItem.prefix = prefix;
+        worldItem.velocity = new Vector2(0, -2);
+        TSPlayer.All.SendData(PacketTypes.ItemDrop, "", idx);
+
+        // Не удаляем исходный стек, пока сервер не создал предмет у получателя.
         plr.inventory[slot].TurnToAir();
         dp.SendPacket(new SyncEquipment
         {

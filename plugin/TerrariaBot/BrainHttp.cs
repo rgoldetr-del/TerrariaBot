@@ -1,144 +1,377 @@
-// TerrariaBot: HTTP мост мозг->тело: приказы, телеметрия и чат (P1.3/P4).
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Terraria;
+using Terraria.ID;
+using TerrariaBot.Contracts;
+
 namespace FakePlayer;
 
+/// <summary>Локальный HTTP-контракт между серверным мозгом и отдельными BotClient.</summary>
 internal static class BrainHttp
 {
-    private static HttpListener? _l; private static Thread? _t;
+    private sealed record BrainOrder(
+        long Seq, string Kind, int X, int Y, string Arg, long ExpiresAtTick);
+
+    private sealed class RequestBodyTooLargeException : Exception { }
+    private const int MaxRequestBodyBytes = 64 * 1024;
+    private const int MaxBotNameLength = 64;
+    private const int MaxChatTextLength = 512;
+
+    private static HttpListener? _listener;
+    private static Thread? _thread;
     private static long _seq;
     private static readonly object OrderGate = new();
-    private static readonly ConcurrentDictionary<string, (long seq, string kind, int x, int y, string arg, int ttlTicks)> _orders = new();
-    private static readonly ConcurrentDictionary<string, string> _tel = new();
-    private static readonly ConcurrentDictionary<string, string> _say = new();
+    private static readonly ConcurrentDictionary<string, BrainOrder> Orders =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, string> Telemetry =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, string> PendingSay =
+        new(StringComparer.OrdinalIgnoreCase);
 
     internal static void Start(int port)
     {
-        _l = new HttpListener(); _l.Prefixes.Add($"http://127.0.0.1:{port}/"); _l.Start();
-        _t = new Thread(Loop) { IsBackground = true, Name = "BrainHttp" }; _t.Start();
+        if (port is < 1 or > 65535)
+            throw new ArgumentOutOfRangeException(nameof(port));
+
+        Stop();
+        var listener = new HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+        _listener = listener;
+        _thread = new Thread(() => Loop(listener))
+        {
+            IsBackground = true,
+            Name = "BrainHttp",
+        };
+        _thread.Start();
         Plugin.Log($"[brain] HTTP слушает 127.0.0.1:{port}");
     }
-    internal static void Stop() { try { _l?.Stop(); _l?.Close(); } catch { } _l = null; }
+
+    internal static void Stop()
+    {
+        var listener = _listener;
+        _listener = null;
+        try { listener?.Stop(); } catch { }
+        try { listener?.Close(); } catch { }
+        try
+        {
+            if (_thread != null && _thread != Thread.CurrentThread)
+                _thread.Join(1000);
+        }
+        catch { }
+        _thread = null;
+        lock (OrderGate) Orders.Clear();
+        Telemetry.Clear();
+        PendingSay.Clear();
+    }
+
     internal static bool SetOrder(string name, string kind, int x, int y)
         => SetOrder(name, kind, x, y, "", 0);
+
     internal static bool SetOrder(string name, string kind, int x, int y, string arg, int ttlTicks)
     {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Bot name is required.", nameof(name));
+        if (string.IsNullOrWhiteSpace(kind))
+            throw new ArgumentException("Order kind is required.", nameof(kind));
+
         arg ??= "";
+        ttlTicks = Math.Max(0, ttlTicks);
+        long expiresAt = ttlTicks > 0 ? Plugin.Tick + ttlTicks : 0;
+
         lock (OrderGate)
         {
-            if (_orders.TryGetValue(name, out var current) &&
-                SameLogicalOrder(current, kind, x, y, arg))
+            if (Orders.TryGetValue(name, out var current) &&
+                SameLogicalOrder(current, kind, x, y, arg) &&
+                !IsDone(name, current))
             {
-                if (!IsDone(name, current.seq))
+                // Повторная выдача той же цели продлевает её TTL, не меняя seq.
+                Orders[name] = current with
                 {
-                    _orders[name] = (current.seq, kind, x, y, arg, Math.Max(0, ttlTicks));
-                    return false;
-                }
+                    X = x,
+                    Y = y,
+                    Arg = arg,
+                    ExpiresAtTick = expiresAt,
+                };
+                return false;
             }
-            _orders[name] = (Interlocked.Increment(ref _seq), kind, x, y, arg, Math.Max(0, ttlTicks));
+
+            Orders[name] = new BrainOrder(
+                Interlocked.Increment(ref _seq), kind, x, y, arg, expiresAt);
             return true;
         }
     }
+
     internal static bool IsDone(string name)
     {
-        if (!_orders.TryGetValue(name, out var order)) return false;
-        return IsDone(name, order.seq);
+        return Orders.TryGetValue(name, out var order) && IsDone(name, order);
     }
 
-    private static bool IsDone(string name, long seq)
+    private static bool IsDone(string name, BrainOrder order)
     {
-        if (!_tel.TryGetValue(name, out var json)) return false;
+        if (order.ExpiresAtTick > 0 && Plugin.Tick >= order.ExpiresAtTick)
+            return true;
+
+        if (!Telemetry.TryGetValue(name, out string? json))
+            return false;
+
         try
         {
-            using var doc = JsonDocument.Parse(json);
-            return doc.RootElement.TryGetProperty("seq", out var s) && s.GetInt64() == seq &&
-                   doc.RootElement.TryGetProperty("done", out var d) && d.ValueKind == JsonValueKind.True;
+            var telemetry = JsonSerializer.Deserialize<BrainTelemetryEnvelope>(json);
+            return telemetry != null &&
+                   telemetry.ContractVersion == BrainContract.CurrentVersion &&
+                   telemetry.Seq == order.Seq &&
+                   telemetry.Done;
         }
-        catch (JsonException) { return false; }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
-    private static bool SameLogicalOrder(
-        (long seq, string kind, int x, int y, string arg, int ttlTicks) current,
-        string kind, int x, int y, string arg)
+    private static bool SameLogicalOrder(BrainOrder current, string kind, int x, int y, string arg)
     {
-        if (!string.Equals(current.kind, kind, StringComparison.Ordinal) ||
-            !string.Equals(OrderIdentityArg(current.kind, current.arg), OrderIdentityArg(kind, arg), StringComparison.Ordinal))
+        if (!string.Equals(current.Kind, kind, StringComparison.Ordinal) ||
+            !string.Equals(OrderIdentityArg(current.Kind, current.Arg),
+                OrderIdentityArg(kind, arg), StringComparison.Ordinal))
             return false;
-        return kind is "fight" or "attack" || (current.x == x && current.y == y);
+
+        return kind is "fight" or "attack" || (current.X == x && current.Y == y);
     }
 
     private static string OrderIdentityArg(string kind, string arg)
         => kind is "mine" or "gather" ? arg.Split('|', 2)[0] : arg;
 
-    internal static string? Tel(string name) => _tel.TryGetValue(name, out var s) ? s : null;
-    internal static void Say(string name, string text) => _say[name] = text;
+    internal static string? Tel(string name)
+        => Telemetry.TryGetValue(name, out var value) ? value : null;
 
-    private static void Loop()
+    internal static void RemoveBot(string name)
     {
-        while (_l != null && _l.IsListening)
+        if (string.IsNullOrWhiteSpace(name)) return;
+        lock (OrderGate)
+            Orders.TryRemove(name, out _);
+        Telemetry.TryRemove(name, out _);
+        PendingSay.TryRemove(name, out _);
+    }
+
+    internal static void Say(string name, string text)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return;
+        PendingSay[name] = text ?? "";
+    }
+
+    private static void Loop(HttpListener listener)
+    {
+        while (listener.IsListening)
         {
-            HttpListenerContext c; try { c = _l.GetContext(); } catch { break; }
-            try { Route(c); } catch { try { c.Response.StatusCode = 500; c.Response.Close(); } catch { } }
+            HttpListenerContext context;
+            try { context = listener.GetContext(); }
+            catch (HttpListenerException) { break; }
+            catch (ObjectDisposedException) { break; }
+
+            try { Route(context); }
+            catch (RequestBodyTooLargeException)
+            {
+                try { Write(context.Response, 413, "{\"err\":\"body-too-large\"}"); }
+                catch { }
+            }
+            catch (Exception ex)
+            {
+                Plugin.LogError("[brain] request failed", ex);
+                try { Write(context.Response, 500, "{\"err\":\"internal-error\"}"); }
+                catch { }
+            }
         }
     }
-    private static void Route(HttpListenerContext c)
+
+    private static void Route(HttpListenerContext context)
     {
-        string path = c.Request.Url?.AbsolutePath ?? ""; string name = c.Request.QueryString["name"] ?? "";
-        string body = ""; int code = 200;
-        if (path == "/order" && c.Request.HttpMethod == "GET")
+        string path = context.Request.Url?.AbsolutePath ?? "";
+        string name = context.Request.QueryString["name"] ?? "";
+
+        if (name.Length > MaxBotNameLength)
         {
-            var o = _orders.TryGetValue(name, out var v) ? v : (0, "idle", 0, 0, "", 0);
-            using var ms = new MemoryStream();
-            using (var jw = new Utf8JsonWriter(ms))
-            {
-                jw.WriteStartObject();
-                jw.WriteNumber("seq", o.seq);
-                jw.WriteString("kind", o.kind);
-                jw.WriteNumber("x", o.x);
-                jw.WriteNumber("y", o.y);
-                jw.WriteString("arg", o.arg);
-                jw.WriteNumber("ttlTicks", o.ttlTicks);
-                jw.WriteEndObject();
-            }
-            body = Encoding.UTF8.GetString(ms.ToArray());
+            Write(context.Response, 400, "{\"err\":\"name-too-long\"}");
+            return;
         }
-        else if (path == "/telemetry" && c.Request.HttpMethod == "POST")
+
+        if (path == "/order" && context.Request.HttpMethod == "GET")
         {
-            using var r = new StreamReader(c.Request.InputStream, Encoding.UTF8);
-            string json = r.ReadToEnd();
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                Write(context.Response, 400, "{\"err\":\"name-required\"}");
+                return;
+            }
+
+            Orders.TryGetValue(name, out var order);
+            order ??= new BrainOrder(0, "idle", 0, 0, "", 0);
+            bool hasTtl = order.ExpiresAtTick > 0;
+            int remaining = hasTtl
+                ? (int)Math.Clamp(order.ExpiresAtTick - Plugin.Tick, 0, int.MaxValue)
+                : 0;
+            string body = JsonSerializer.Serialize(new BrainOrderEnvelope(
+                BrainContract.CurrentVersion,
+                order.Seq,
+                order.Kind,
+                order.X,
+                order.Y,
+                order.Arg,
+                hasTtl,
+                remaining));
+            Write(context.Response, 200, body);
+            return;
+        }
+
+        if (path == "/tilemeta" && context.Request.HttpMethod == "GET")
+        {
+            Write(context.Response, 200, CreateTileMetadataJson());
+            return;
+        }
+
+        if (path == "/telemetry" && context.Request.HttpMethod == "POST")
+        {
+            string json = ReadBody(context.Request);
+            try
+            {
+                var telemetry = JsonSerializer.Deserialize<BrainTelemetryEnvelope>(json);
+                if (telemetry == null ||
+                    telemetry.ContractVersion != BrainContract.CurrentVersion ||
+                    string.IsNullOrWhiteSpace(telemetry.Name) ||
+                    telemetry.Name.Length > MaxBotNameLength ||
+                    telemetry.Seq <= 0 ||
+                    string.IsNullOrWhiteSpace(telemetry.State) ||
+                    telemetry.State.Length > 32 ||
+                    string.IsNullOrWhiteSpace(telemetry.Action) ||
+                    telemetry.Action.Length > 32 ||
+                    telemetry.PosTile is not { Length: 2 })
+                {
+                    Write(context.Response, 400, "{\"err\":\"invalid-telemetry\"}");
+                    return;
+                }
+
+                bool accepted = false;
+                if (Orders.TryGetValue(telemetry.Name, out var current) &&
+                    current.Seq == telemetry.Seq)
+                {
+                    Telemetry[telemetry.Name] = json;
+                    accepted = true;
+                }
+                Write(context.Response, 200, JsonSerializer.Serialize(new { ok = true, accepted }));
+            }
+            catch (JsonException)
+            {
+                Write(context.Response, 400, "{\"err\":\"invalid-json\"}");
+            }
+            return;
+        }
+
+        if (path == "/say" && context.Request.HttpMethod == "GET")
+        {
+            PendingSay.TryRemove(name, out string? text);
+            Write(context.Response, 200, JsonSerializer.Serialize(new { text = text ?? "" }));
+            return;
+        }
+
+        if (path == "/say" && context.Request.HttpMethod == "POST")
+        {
+            string json = ReadBody(context.Request);
             try
             {
                 using var doc = JsonDocument.Parse(json);
-                string botName = doc.RootElement.TryGetProperty("name", out var n) ? n.GetString() ?? name : name;
-                _tel[botName] = json;
+                string botName = doc.RootElement.TryGetProperty("name", out var n)
+                    ? n.GetString() ?? name : name;
+                string text = doc.RootElement.TryGetProperty("text", out var t)
+                    ? t.GetString() ?? "" : "";
+                if (string.IsNullOrWhiteSpace(botName) || botName.Length > MaxBotNameLength ||
+                    text.Length > MaxChatTextLength)
+                {
+                    Write(context.Response, 400, "{\"err\":\"invalid-say\"}");
+                    return;
+                }
+                if (text.Length > 0)
+                    PendingSay[botName] = text;
             }
-            catch { }
-            body = "{\"ok\":true}";
-        }
-        else if (path == "/say" && c.Request.HttpMethod == "GET")
-        {
-            _say.TryRemove(name, out string? text);
-            body = JsonSerializer.Serialize(new { text = text ?? "" });
-        }
-        else if (path == "/say" && c.Request.HttpMethod == "POST")
-        {
-            using var r = new StreamReader(c.Request.InputStream, Encoding.UTF8);
-            string json = r.ReadToEnd();
-            try
+            catch (JsonException)
             {
-                using var doc = JsonDocument.Parse(json);
-                string botName = doc.RootElement.TryGetProperty("name", out var n) ? n.GetString() ?? name : name;
-                string text = doc.RootElement.TryGetProperty("text", out var t) ? t.GetString() ?? "" : "";
-                if (text.Length > 0 && botName.Length > 0) _say[botName] = text;
+                Write(context.Response, 400, "{\"err\":\"invalid-json\"}");
+                return;
             }
-            catch { }
-            body = "{\"ok\":true}";
+            Write(context.Response, 200, "{\"ok\":true}");
+            return;
         }
-        else { code = 404; body = "{\"err\":\"not-found\"}"; }
-        var buf = Encoding.UTF8.GetBytes(body);
-        c.Response.StatusCode = code; c.Response.ContentType = "application/json";
-        c.Response.ContentLength64 = buf.Length; c.Response.OutputStream.Write(buf, 0, buf.Length); c.Response.Close();
+
+        Write(context.Response, path is "/order" or "/telemetry" or "/say" ? 405 : 404,
+            "{\"err\":\"not-found\"}");
+    }
+
+    private static string CreateTileMetadataJson()
+    {
+        bool[] solidSource = Main.tileSolid;
+        bool[] solidTopSource = Main.tileSolidTop;
+        bool[] ropeSource = Main.tileRope;
+        bool[] closedDoorSource = TileID.Sets.ForAdvancedCollision.ClosedDoors;
+
+        int count = Math.Clamp(new[]
+        {
+            solidSource.Length,
+            solidTopSource.Length,
+            ropeSource.Length,
+            closedDoorSource.Length,
+        }.Max(), 1, ushort.MaxValue + 1);
+
+        var solid = new bool[count];
+        var solidTop = new bool[count];
+        var rope = new bool[count];
+        var closedDoors = new bool[count];
+
+        for (int i = 0; i < count; i++)
+        {
+            // Отсутствие значения в solid-таблице не должно создавать проход
+            // сквозь неизвестный тип тайла в кастомной сборке.
+            solid[i] = i >= solidSource.Length || solidSource[i];
+            solidTop[i] = i < solidTopSource.Length && solidTopSource[i];
+            rope[i] = i < ropeSource.Length && ropeSource[i];
+            closedDoors[i] = i < closedDoorSource.Length && closedDoorSource[i];
+        }
+
+        return JsonSerializer.Serialize(new BrainTileMetadataEnvelope(
+            BrainContract.CurrentVersion,
+            count,
+            solid,
+            solidTop,
+            rope,
+            closedDoors));
+    }
+
+    private static string ReadBody(HttpListenerRequest request)
+    {
+        if (request.ContentLength64 > MaxRequestBodyBytes)
+            throw new RequestBodyTooLargeException();
+
+        using var output = new MemoryStream();
+        byte[] buffer = new byte[4096];
+        int total = 0;
+        while (true)
+        {
+            int read = request.InputStream.Read(buffer, 0, buffer.Length);
+            if (read <= 0) break;
+            total += read;
+            if (total > MaxRequestBodyBytes)
+                throw new RequestBodyTooLargeException();
+            output.Write(buffer, 0, read);
+        }
+        return Encoding.UTF8.GetString(output.ToArray());
+    }
+
+    private static void Write(HttpListenerResponse response, int statusCode, string body)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(body);
+        response.StatusCode = statusCode;
+        response.ContentType = "application/json; charset=utf-8";
+        response.ContentLength64 = bytes.Length;
+        response.OutputStream.Write(bytes, 0, bytes.Length);
+        response.Close();
     }
 }

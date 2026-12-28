@@ -54,6 +54,11 @@ public class Plugin(Main game) : TerrariaPlugin(game)
                 x.CommandDelegate == MyCmd.MainCmd || x.CommandDelegate == BtCmd.MainCmd || x.CommandDelegate == BotCmd.MainCmd);
             BotBridge.Shutdown();
             BotCmd.StopAllBodies();
+            foreach (string pendingName in HybridBodies.Names.ToArray())
+            {
+                HybridBodies.Remove(pendingName);
+                BotCmd.StopBodyFor(pendingName);
+            }
 
             // Примечание.
             for (int i = 0; i < Fakes.Length; i++)
@@ -84,7 +89,29 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     }
     private static void ReloadConfig(ReloadEventArgs args)
     {
+        int runningBrainPort = Config.BrainPort;
+        bool runningHybridMode = Config.HybridMode;
+
         LoadConfig();
+
+        // Эти значения определяют endpoint и способ входа BotClient. Их изменение
+        // на лету оставило бы уже запущенные процессы на старом URL/режиме.
+        bool restartRequired = Config.BrainPort != runningBrainPort ||
+                               Config.HybridMode != runningHybridMode;
+        if (restartRequired)
+        {
+            Config.BrainPort = runningBrainPort;
+            Config.HybridMode = runningHybridMode;
+            try { Config.Write(); }
+            catch (Exception ex) { LogError("failed to restore restart-only config values", ex); }
+
+            args.Player.SendMessage(
+                $"[{PluginName}] BrainPort и HybridMode применяются только после полного перезапуска сервера; прежние значения восстановлены.",
+                255, 190, 90);
+            Log($"[config] restart-only change rejected: BrainPort={runningBrainPort}, HybridMode={runningHybridMode}");
+            return;
+        }
+
         args.Player.SendMessage($"[{PluginName}]chongxinjiazaipeizhiwanbi。", color);
     }
     private static void LoadConfig()
@@ -167,6 +194,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
                 if (f.PlayerSlot == args.Who)
                 {
+                    BotCmd.StopBodyFor(f.Name);
                     f.Close();
                     Fakes[i] = null;
                     continue;
@@ -253,6 +281,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     {
         Tick++;
         BotBridge.Update();
+        BotCmd.UpdateBodies();
         HybridBodies.Update();
         if (Tick == 1 || Tick == 301)
             TShock.Log.ConsoleInfo($"[TerrariaBot] tick={Tick} world='{Main.worldName}' autostart={Config.AutoStart}");

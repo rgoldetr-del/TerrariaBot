@@ -2,27 +2,68 @@ using TShockAPI;
 
 namespace FakePlayer;
 
-/// Боты, чьё тело (BotClient) запущено, но ещё не вошло на сервер.
+/// Боты, для которых BotClient запущен, но TSPlayer ещё не привязан.
 internal static class HybridBodies
 {
-    private static readonly Dictionary<string, DummyPlayer> Waiting = new(StringComparer.OrdinalIgnoreCase);
+    private sealed record PendingBody(DummyPlayer Player, long StartedAtTick);
 
-    internal static IEnumerable<string> Names => Waiting.Keys;
+    private static readonly Dictionary<string, PendingBody> Waiting =
+        new(StringComparer.OrdinalIgnoreCase);
+    private const long LoginTimeoutTicks = 30 * 60;
 
-    internal static void Add(DummyPlayer dp) => Waiting[dp.Name] = dp;
+    internal static IEnumerable<string> Names => Waiting.Keys.ToArray();
+
+    internal static void Add(DummyPlayer dp)
+    {
+        if (dp == null) throw new ArgumentNullException(nameof(dp));
+        Waiting[dp.Name] = new PendingBody(dp, Plugin.Tick);
+    }
+
+    internal static bool Remove(string name)
+        => !string.IsNullOrWhiteSpace(name) && Waiting.Remove(name);
+
+    internal static bool IsWaiting(string name)
+        => !string.IsNullOrWhiteSpace(name) && Waiting.ContainsKey(name);
 
     internal static void Update()
     {
         if (Waiting.Count == 0) return;
-        foreach (var (name, dp) in Waiting.ToArray())
-        {
-            var player = TShock.Players.FirstOrDefault(p => p != null && p.Active && p.IsLoggedIn && p.Name == name);
-            if (player == null) continue;
 
-            dp.Bind(player.Index);
-            Plugin.Fakes[player.Index] = dp;
+        foreach (var (name, pending) in Waiting.ToArray())
+        {
+            var player = TShock.Players.FirstOrDefault(p =>
+                p != null && p.Active && p.IsLoggedIn &&
+                string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+
+            if (player != null)
+            {
+                var dp = pending.Player;
+                dp.Bind(player.Index);
+                Plugin.Fakes[player.Index] = dp;
+
+                // Выдать стартовый набор после привязки к настоящему TSPlayer:
+                // Hybrid SyncEquipment синхронизируется сервером в авторитетный инвентарь.
+                StartingKit.Apply(dp);
+
+                Waiting.Remove(name);
+                Plugin.Log($"[body] {name}: мозг подключён к телу, слот {player.Index}");
+                continue;
+            }
+
+            long pendingTicks = Plugin.Tick - pending.StartedAtTick;
+            if (pendingTicks > 2 * 60 && !BotCmd.IsBodyRunning(name))
+            {
+                Waiting.Remove(name);
+                Plugin.LogError($"[body] {name}: BotClient завершился до входа на сервер");
+                continue;
+            }
+
+            if (pendingTicks < LoginTimeoutTicks)
+                continue;
+
             Waiting.Remove(name);
-            Plugin.Log($"[body] {name}: мозг подключён к телу, слот {player.Index}");
+            BotCmd.StopBodyFor(name);
+            Plugin.LogError($"[body] {name}: истёк тайм-аут входа BotClient ({LoginTimeoutTicks / 60}s)");
         }
     }
 }

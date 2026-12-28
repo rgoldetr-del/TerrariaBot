@@ -772,6 +772,13 @@ internal static class BotBridge
         return Apply(new BotAction(speaker, fn, arg, text, source));
     }
 
+    /// <summary>Выполнить серверное REST-действие для конкретного гибридного тела.</summary>
+    internal static string ApplyHybridRest(DummyPlayer dummy, string arg)
+    {
+        if (dummy == null) return "no-bot";
+        return HandleRest(dummy, BotMemory.Get(dummy.TSPlayer?.Name ?? ""), arg ?? "");
+    }
+
     private static bool HasRealPlayerOnline()
     {
         var players = TShock.Players;
@@ -1084,6 +1091,8 @@ internal static class BotBridge
                 dummy.NeedsAutoHold = false;
                 dummy.NeedsHoldUntil = 0;
                 dummy.JumpFrames = 0;
+                if (Config.HybridMode)
+                    BrainHttp.SetOrder(GetBotName(dummy), "rest", 0, 0, arg, 600);
                 Reply(dummy, arg == "retreat" ? "Отступаю." : "Жду.");
                 return $"rest-{arg}";
             case "heal":

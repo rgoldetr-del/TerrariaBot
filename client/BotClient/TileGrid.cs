@@ -48,8 +48,29 @@ internal sealed class TileGrid
     private static readonly bool[] Rope = BuildTable(213,214,353,365,366,449,450,451,504);
     private static readonly bool[] ClosedDoor = BuildTable(10,388);
 
+    private sealed record RuntimeTileTables(bool[] Solid, bool[] SolidTop, bool[] Rope, bool[] ClosedDoors);
+    private static RuntimeTileTables? _runtimeTables;
+
+    internal static void ConfigureRuntimeTileTables(
+        bool[] solid, bool[] solidTop, bool[] rope, bool[] closedDoors)
+    {
+        if (solid == null || solidTop == null || rope == null || closedDoors == null ||
+            solid.Length == 0 || solid.Length != solidTop.Length ||
+            solid.Length != rope.Length || solid.Length != closedDoors.Length)
+            throw new ArgumentException("Runtime tile flag arrays must have the same non-zero length.");
+
+        // Один атомарный snapshot: физика и A* никогда не увидят смешанные таблицы.
+        Volatile.Write(ref _runtimeTables, new RuntimeTileTables(
+            solid.ToArray(), solidTop.ToArray(), rope.ToArray(), closedDoors.ToArray()));
+    }
+
+    internal static void ClearRuntimeTileTables()
+        => Volatile.Write(ref _runtimeTables, null);
+
     private readonly object _sync = new();
     private readonly Dictionary<long, TileData[]> _chunks = new();
+    // Чанк — только контейнер памяти; loaded state ведётся отдельно для каждой клетки.
+    private readonly HashSet<long> _loadedTiles = new();
     private readonly HashSet<(int X, int Y)> _sections = new();
     private int _maxTilesX;
     private int _maxTilesY;
@@ -86,11 +107,72 @@ internal sealed class TileGrid
                    y >= padding && y < _maxTilesY - padding;
     }
 
-    /// <summary>Загружен ли чанк, содержащий тайл (x,y).</summary>
+    /// <summary>Получены ли данные именно этой клетки, а не просто соседней клетки чанка.</summary>
     public bool IsLoadedAt(int x, int y)
     {
         lock (_sync)
-            return _chunks.ContainsKey(ChunkKey(x >> ChunkShift, y >> ChunkShift));
+            return _loadedTiles.Contains(CellKey(x, y));
+    }
+
+    /// <summary>
+    /// Finds the first unknown cell in a small corridor around the direct segment.
+    /// Used after A* fails so the client can request missing sections before declaring no-path.
+    /// </summary>
+    public bool TryFindUnloadedNearSegment(
+        int startX, int startY, int targetX, int targetY,
+        out int missingX, out int missingY)
+    {
+        lock (_sync)
+        {
+            if (_maxTilesX <= 2 || _maxTilesY <= 2 ||
+                startX < 1 || startY < 1 ||
+                targetX < 1 || targetY < 1 ||
+                startX >= _maxTilesX - 1 || targetX >= _maxTilesX - 1 ||
+                startY >= _maxTilesY - 1 || targetY >= _maxTilesY - 1)
+            {
+                missingX = 0;
+                missingY = 0;
+                return false;
+            }
+
+            int dx = Math.Abs(targetX - startX);
+            int sx = startX < targetX ? 1 : -1;
+            int dy = -Math.Abs(targetY - startY);
+            int sy = startY < targetY ? 1 : -1;
+            int error = dx + dy;
+            int x = startX;
+            int y = startY;
+
+            int maxSteps = Math.Min(4096, Math.Max(dx, -dy) + 1);
+            for (int step = 0; step < maxSteps; step++)
+            {
+                // 5x5 corridor tolerates small detours around obstacles without
+                // requesting the entire 240x240 A* search rectangle.
+                for (int oy = -2; oy <= 2; oy++)
+                {
+                    for (int ox = -2; ox <= 2; ox++)
+                    {
+                        int tx = x + ox;
+                        int ty = y + oy;
+                        if (tx < 1 || ty < 1 || tx >= _maxTilesX - 1 || ty >= _maxTilesY - 1)
+                            continue;
+                        if (_loadedTiles.Contains(CellKey(tx, ty))) continue;
+                        missingX = tx;
+                        missingY = ty;
+                        return true;
+                    }
+                }
+
+                if (x == targetX && y == targetY) break;
+                int twiceError = 2 * error;
+                if (twiceError >= dy) { error += dy; x += sx; }
+                if (twiceError <= dx) { error += dx; y += sy; }
+            }
+        }
+
+        missingX = 0;
+        missingY = 0;
+        return false;
     }
 
     public bool TryGetTile(int x, int y, out TileData tile)
@@ -99,7 +181,8 @@ internal sealed class TileGrid
         int cy = y >> ChunkShift;
         lock (_sync)
         {
-            if (_chunks.TryGetValue(ChunkKey(cx, cy), out var chunk))
+            if (_loadedTiles.Contains(CellKey(x, y)) &&
+                _chunks.TryGetValue(ChunkKey(cx, cy), out var chunk))
             {
                 tile = chunk[((y & ChunkMask) << ChunkShift) | (x & ChunkMask)];
                 return true;
@@ -128,26 +211,54 @@ internal sealed class TileGrid
                 _chunks[key] = chunk;
             }
             chunk[((y & ChunkMask) << ChunkShift) | (x & ChunkMask)] = tile;
+            _loadedTiles.Add(CellKey(x, y));
         }
     }
 
     public static bool IsActive(in TileData t) => t.HasTile && !t.Inactive;
 
     public static bool IsSolid(in TileData t)
-        => IsActive(t) && t.Type < Solid.Length && Solid[t.Type];
+    {
+        if (!IsActive(t)) return false;
+        var runtime = Volatile.Read(ref _runtimeTables);
+        if (runtime != null)
+            return t.Type >= runtime.Solid.Length || runtime.Solid[t.Type];
+
+        // Неизвестные активные ID считаем solid консервативно: fallback безопаснее,
+        // чем пропустить тело сквозь новый solid tile из модифицированной сборки.
+        return t.Type >= Solid.Length || Solid[t.Type];
+    }
 
     public static bool IsSolidTop(in TileData t)
-        => IsActive(t) && t.Type < SolidTop.Length && SolidTop[t.Type];
+    {
+        if (!IsActive(t)) return false;
+        var runtime = Volatile.Read(ref _runtimeTables);
+        return runtime != null
+            ? t.Type < runtime.SolidTop.Length && runtime.SolidTop[t.Type]
+            : t.Type < SolidTop.Length && SolidTop[t.Type];
+    }
 
     /// <summary>Платформа/стол/верстак: можно стоять, не блокирует тело (зеркало TileUtil.IsPlatformLike).</summary>
     public static bool IsPlatform(in TileData t) => IsSolidTop(t);
 
     /// <summary>Закрытая дверь (в т.ч. закрытые ворота): проходима с весом, но не твёрдая стена.</summary>
     public static bool IsDoor(in TileData t)
-        => IsActive(t) && t.Type < ClosedDoor.Length && ClosedDoor[t.Type];
+    {
+        if (!IsActive(t)) return false;
+        var runtime = Volatile.Read(ref _runtimeTables);
+        return runtime != null
+            ? t.Type < runtime.ClosedDoors.Length && runtime.ClosedDoors[t.Type]
+            : t.Type < ClosedDoor.Length && ClosedDoor[t.Type];
+    }
 
     public static bool IsRope(in TileData t)
-        => IsActive(t) && t.Type < Rope.Length && Rope[t.Type];
+    {
+        if (!IsActive(t)) return false;
+        var runtime = Volatile.Read(ref _runtimeTables);
+        return runtime != null
+            ? t.Type < runtime.Rope.Length && runtime.Rope[t.Type]
+            : t.Type < Rope.Length && Rope[t.Type];
+    }
 
     public static bool IsLava(in TileData t) => t.Liquid > 0 && t.LiquidType == 1;
 
@@ -178,24 +289,54 @@ internal sealed class TileGrid
         int height = data.Height;
         if (width <= 0 || height <= 0) return;
 
-        int total = width * height;
-        var tiles = data.Tiles ?? Array.Empty<ComplexTileData>();
-        int index = 0;
+        long totalLong = (long)width * height;
+        if (totalLong <= 0 || totalLong > int.MaxValue)
+        {
+            Program.LogError($"[world] invalid section dimensions {width}x{height}");
+            return;
+        }
 
+        // Не позволяем частично записанной/обрезанной секции превращать неизвестные клетки в air.
+        lock (_sync)
+        {
+            if (_maxTilesX <= 0 || _maxTilesY <= 0 ||
+                data.StartX < 0 || data.StartY < 0 ||
+                data.StartX + width > _maxTilesX ||
+                data.StartY + height > _maxTilesY)
+            {
+                Program.LogError($"[world] section outside world: ({data.StartX},{data.StartY}) {width}x{height}");
+                return;
+            }
+        }
+
+        int total = (int)totalLong;
+        var tiles = data.Tiles ?? Array.Empty<ComplexTileData>();
+        var decoded = new List<TileData>(total);
         foreach (var ct in tiles)
         {
-            if (index >= total) break;
             int repeat = ct.RepeatCount + 1;
-            if (repeat < 1) repeat = 1;
-            if (repeat > total - index) repeat = total - index;
+            if (repeat <= 0 || repeat > total - decoded.Count)
+            {
+                Program.LogError($"[world] invalid tile repeat in section ({data.StartX},{data.StartY})");
+                return;
+            }
 
             TileData tile = FromComplexTile(ct);
-            for (int r = 0; r < repeat; r++, index++)
-            {
-                int x = data.StartX + index % width;
-                int y = data.StartY + index / width;
-                SetTile(x, y, tile);
-            }
+            for (int r = 0; r < repeat; r++)
+                decoded.Add(tile);
+        }
+
+        if (decoded.Count != total)
+        {
+            Program.LogError($"[world] incomplete section ({data.StartX},{data.StartY}): {decoded.Count}/{total} tiles");
+            return;
+        }
+
+        for (int index = 0; index < total; index++)
+        {
+            int x = data.StartX + index % width;
+            int y = data.StartY + index / width;
+            SetTile(x, y, decoded[index]);
         }
 
         lock (_sync)
@@ -206,16 +347,37 @@ internal sealed class TileGrid
     public void ApplySquare(in SquareData data)
     {
         var tiles = data.Tiles;
-        if (tiles == null || data.Width == 0 || data.Height == 0) return;
-        int w = Math.Min((int)data.Width, tiles.GetLength(0));
-        int h = Math.Min((int)data.Height, tiles.GetLength(1));
-        for (int x = 0; x < w; x++)
+        int width = data.Width;
+        int height = data.Height;
+        int startX = data.TilePosX;
+        int startY = data.TilePosY;
+        if (tiles == null || width <= 0 || height <= 0) return;
+
+        if (tiles.GetLength(0) != width || tiles.GetLength(1) != height)
         {
-            for (int y = 0; y < h; y++)
+            Program.LogError($"[world] rejected incomplete TileSquare: declared={width}x{height}, payload={tiles.GetLength(0)}x{tiles.GetLength(1)}");
+            return;
+        }
+
+        lock (_sync)
+        {
+            if (_maxTilesX <= 0 || _maxTilesY <= 0 ||
+                startX < 0 || startY < 0 ||
+                startX + width > _maxTilesX ||
+                startY + height > _maxTilesY)
+            {
+                Program.LogError($"[world] rejected TileSquare outside world: ({startX},{startY}) {width}x{height}");
+                return;
+            }
+        }
+
+        for (int x = 0; x < width; x++)
+        {
+            for (int y = 0; y < height; y++)
             {
                 SimpleTileData src = tiles[x, y];
                 TileData tile = FromSimpleTile(src, data.ChangeType);
-                SetTile(data.TilePosX + x, data.TilePosY + y, tile);
+                SetTile(startX + x, startY + y, tile);
             }
         }
     }
@@ -340,5 +502,6 @@ internal sealed class TileGrid
         return table;
     }
 
+    private static long CellKey(int x, int y) => ((long)x << 32) | (uint)y;
     private static long ChunkKey(int cx, int cy) => ((long)cx << 32) | (uint)cy;
 }

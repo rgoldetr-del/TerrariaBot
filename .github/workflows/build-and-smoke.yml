@@ -1,0 +1,51 @@
+name: build-and-smoke
+
+on:
+  push:
+    branches:
+      - main
+      - repair/**
+  pull_request:
+    branches:
+      - main
+      - repair/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  client-and-python:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Build BotClient
+        run: dotnet build client/BotClient/BotClient.csproj --configuration Release
+
+      - name: Run BotClient selftest
+        run: dotnet run --project client/BotClient/BotClient.csproj --configuration Release --no-build -- --selftest
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile Python smoke scripts
+        run: python -m py_compile scripts/bot-smoke.py scripts/llm-smoke.py scripts/wiki-smoke.py scripts/build-wiki.py
+
+      - name: Build plugin when target TShock binaries are present
+        shell: bash
+        run: |
+          TSHOCK_BIN="vendor/TShock-1.4.6/TShockLauncher/bin/Release/net9.0"
+          if [[ -f "$TSHOCK_BIN/ServerPlugins/TShockAPI.dll" && -f "$TSHOCK_BIN/bin/TerrariaServer.dll" ]]; then
+            dotnet build plugin/TerrariaBot/TerrariaBot.csproj --configuration Release -p:TShockBin="$TSHOCK_BIN"
+          else
+            echo "::notice::Plugin build skipped: target TShock 1.4.6.2 binaries are not committed. Run the plugin build against the server's exact DLL set."
+          fi

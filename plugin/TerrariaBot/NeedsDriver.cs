@@ -42,12 +42,52 @@ internal static class NeedsDriver
         string name = dp.TSPlayer.Name;
         var state = BotMemory.Get(name);
 
+        // Ночной режим держит именно этого бота на месте до рассвета или ухода с поверхности.
+        if (dp.NeedsAutoHold)
+        {
+            if (Main.dayTime || !IsSurface(plr))
+            {
+                dp.HoldPosition = false;
+                dp.NeedsAutoHold = false;
+                dp.NeedsHoldUntil = 0;
+            }
+            else
+            {
+                // Продлеваем серверный приказ ночного отдыха, пока NeedsDriver
+                // намеренно не выбирает другие цели. Без этого TTL истечёт через 10 секунд.
+                if (BrainHttp.SetOrder(name, "rest", 0, 0, "night", 600))
+                    LogHybrid(name, "rest night: TTL refreshed");
+                return;
+            }
+        }
+
         if (plr.statLifeMax2 > 0 && plr.statLife < plr.statLifeMax2 * LowHpFraction)
         {
             if (HasHealPotion(plr))
             {
-                if (BrainHttp.SetOrder(name, "rest", 0, 0, "heal", 600))
-                    LogHybrid(name, "rest heal");
+                // Зелье употребляется сервером: изменение HP и списание инвентаря подтверждены
+                // авторитетным состоянием Terraria, а не фиктивным клиентским "rest".
+                string result = BotBridge.ApplyHybridRest(dp, "heal");
+                if (result.StartsWith("rest-heal", StringComparison.Ordinal))
+                    LogHybrid(name, $"rest heal result={result}");
+                return;
+            }
+
+            var retreatEnemy = FindNearestEnemy(plr);
+            if (retreatEnemy != null)
+            {
+                if (TryGetRetreatTarget(plr, retreatEnemy, out int retreatX, out int retreatY))
+                {
+                    if (BrainHttp.SetOrder(name, "goto", retreatX, retreatY, "retreat", RetreatHoldTicks))
+                        LogHybrid(name, $"retreat from npc={retreatEnemy.whoAmI} -> ({retreatX},{retreatY})");
+                }
+                else
+                {
+                    // Нет безопасного пути — удерживаем тело, а не отправляем его в бой
+                    // с критически низким HP и пустым слотом лечения.
+                    if (BrainHttp.SetOrder(name, "rest", 0, 0, "afk", RetreatHoldTicks))
+                        LogHybrid(name, "retreat blocked: holding position");
+                }
                 return;
             }
         }
@@ -56,61 +96,69 @@ internal static class NeedsDriver
         if (enemy != null)
         {
             int ex = (int)(enemy.Center.X / 16f), ey = (int)(enemy.Center.Y / 16f);
-            if (BrainHttp.SetOrder(name, "fight", ex, ey, enemy.whoAmI.ToString(System.Globalization.CultureInfo.InvariantCulture), 600))
-                LogHybrid(name, $"fight npc={enemy.whoAmI} ({ex},{ey})");
+            string fightArg = BuildFightOrderArg(plr, enemy);
+            if (string.IsNullOrWhiteSpace(fightArg))
+            {
+                if (TryGetRetreatTarget(plr, enemy, out int retreatX, out int retreatY))
+                {
+                    if (BrainHttp.SetOrder(name, "goto", retreatX, retreatY, "no-weapon-retreat", RetreatHoldTicks))
+                        LogHybrid(name, $"no usable weapon; retreat from npc={enemy.whoAmI} -> ({retreatX},{retreatY})");
+                }
+                else
+                {
+                    if (BrainHttp.SetOrder(name, "rest", 0, 0, "afk", RetreatHoldTicks))
+                        LogHybrid(name, $"no usable weapon and no safe path from npc={enemy.whoAmI}; holding");
+                }
+                return;
+            }
+
+            if (BrainHttp.SetOrder(name, "fight", ex, ey, fightArg, 600))
+                LogHybrid(name, $"fight npc={enemy.whoAmI} type={enemy.type} ({ex},{ey}) weapon={fightArg.Split(',')[2]} dmg={fightArg.Split(',')[3]}");
             return;
         }
 
-        for (int i = 0; i < Main.maxItems; i++)
+        // Подбор дропа — серверная атомарная операция: так исключаем гонку двух
+        // SyncItem пакетов и ложное подтверждение подбора, если сервер сохранил предмет.
+        int pickedStacks = ItemHandler.PickupNearby(dp, 7f);
+        if (pickedStacks > 0)
         {
-            var item = Main.item[i];
-            if (item == null || !item.active || item.stack <= 0) continue;
-            if (Vector2.Distance(item.position, plr.Center) > 7f * 16f) continue;
-            int ix = (int)(item.Center.X / 16f), iy = (int)(item.Center.Y / 16f);
-            if (BrainHttp.SetOrder(name, "item", ix, iy, "pickup", 300))
-                LogHybrid(name, $"pickup item={i}");
+            LogHybrid(name, $"pickup stacks={pickedStacks}");
             return;
         }
 
         if (!Main.dayTime && IsSurface(plr))
         {
+            dp.HoldPosition = true;
+            dp.NeedsAutoHold = true;
+            dp.NeedsHoldUntil = 0; // Завершение определяется фактическим временем мира, не таймером.
             if (BrainHttp.SetOrder(name, "rest", 0, 0, "night", 600))
-                LogHybrid(name, "rest night");
+                LogHybrid(name, "rest night: holding until daytime");
             return;
         }
 
-        int stationX = (int)(plr.Center.X / 16f), stationY = (int)(plr.Center.Y / 16f);
         if (!FindNearbyTile(plr, TileID.WorkBenches, StationUseRadius) &&
             HasItem(plr, ItemID.WorkBench))
         {
-            if (BrainHttp.SetOrder(name, "craft", stationX, stationY, "workbench", 900))
-                LogHybrid(name, "craft workbench");
+            string result = CraftHandler.PlaceWorkBench(dp);
+            if (result == "workbench-placed")
+                LogHybrid(name, "craft workbench: placed");
+            else
+                LogHybrid(name, $"craft workbench: {result}");
             return;
         }
 
-        if (FindNearestOre(plr, state.CurrentStage, out int oreX, out int oreY, out string oreTrade))
-        {
-            if (BrainHttp.SetOrder(name, "gather", oreX, oreY, GatherOrderArg(plr, oreTrade), 900))
-                LogHybrid(name, $"ore {oreTrade} ({oreX},{oreY})");
+        if (FindNearestOre(plr, state.CurrentStage, out int oreX, out int oreY, out string oreTrade) &&
+            TryQueueGather(name, plr, oreX, oreY, oreTrade, $"ore {oreTrade} ({oreX},{oreY})"))
             return;
-        }
 
-        if (FindNearestWoodOrStone(plr, out int tx, out int ty, out string trade))
-        {
-            if (BrainHttp.SetOrder(name, "gather", tx, ty, GatherOrderArg(plr, trade), 900))
-                LogHybrid(name, $"gather {trade} ({tx},{ty})");
+        if (FindNearestWoodOrStone(plr, out int tx, out int ty, out string trade) &&
+            TryQueueGather(name, plr, tx, ty, trade, $"gather {trade} ({tx},{ty})"))
             return;
-        }
 
-        if (CopperUnits(plr) < 15)
-        {
-            if (FindNearestTile(plr, TileID.Copper, out tx, out ty))
-            {
-                if (BrainHttp.SetOrder(name, "gather", tx, ty, GatherOrderArg(plr, "copper"), 900))
-                    LogHybrid(name, $"gather copper ({tx},{ty})");
-                return;
-            }
-        }
+        if (CopperUnits(plr) < 15 &&
+            FindNearestTile(plr, TileID.Copper, out tx, out ty) &&
+            TryQueueGather(name, plr, tx, ty, "copper", $"gather copper ({tx},{ty})"))
+            return;
 
         int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
         int wx = cx + (Main.rand.Next(24) - 12), wy = cy + (Main.rand.Next(12) - 6);
@@ -139,20 +187,115 @@ internal static class NeedsDriver
         return true;
     }
 
+    private static bool TryQueueGather(string name, Player plr, int x, int y, string trade, string logMessage)
+    {
+        string arg = GatherOrderArg(plr, trade);
+        if (string.IsNullOrWhiteSpace(arg))
+        {
+            LogHybrid(name, $"skip {trade}: no matching hotbar tool");
+            return false;
+        }
+
+        if (BrainHttp.SetOrder(name, "gather", x, y, arg, 900))
+            LogHybrid(name, logMessage);
+        return true;
+    }
+
     private static string GatherOrderArg(Player plr, string trade)
     {
-        int power = 35;
+        bool useAxe = string.Equals(trade, "wood", StringComparison.OrdinalIgnoreCase);
+        int power = 0;
         int animation = 15;
+        int selectedSlot = useAxe ? 2 : 1; // Начальный набор: кирка в 1, топор в 2.
         if (plr.inventory != null)
         {
-            foreach (var item in plr.inventory)
+            // SelectedItem в PlayerControls адресует только hotbar 0..9.
+            for (int slot = 0; slot < plr.inventory.Length && slot < 10; slot++)
             {
-                if (item == null || item.IsAir || item.pick <= 0 || item.pick < power) continue;
-                power = item.pick;
+                var item = plr.inventory[slot];
+                if (item == null || item.IsAir || item.stack <= 0) continue;
+                int candidatePower = useAxe ? item.axe : item.pick;
+                if (candidatePower <= power) continue;
+                power = candidatePower;
                 animation = Math.Max(1, item.useAnimation);
+                selectedSlot = slot;
             }
         }
-        return $"{trade}|{power}|{animation}";
+        return power > 0 ? $"{trade}|{power}|{animation}|{selectedSlot}" : "";
+    }
+
+    private static string BuildFightOrderArg(Player plr, NPC enemy)
+    {
+        Item? weapon = null;
+        int weaponSlot = 0;
+        int bestDamage = 0;
+
+        if (plr.inventory != null)
+        {
+            for (int slot = 0; slot < plr.inventory.Length && slot < 10; slot++)
+            {
+                var item = plr.inventory[slot];
+                if (item == null || item.IsAir || item.stack <= 0 ||
+                    item.damage <= bestDamage || item.pick > 0 || item.axe > 0 || item.hammer > 0 ||
+                    item.sentry || !(item.melee || item.ranged || item.magic || item.summon))
+                    continue;
+
+                bestDamage = item.damage;
+                weapon = item;
+                weaponSlot = slot;
+            }
+        }
+
+        int damage = Math.Clamp(weapon?.damage ?? 0, 0, short.MaxValue);
+        float knockback = weapon?.knockBack ?? 0f;
+        int useAnimation = Math.Clamp(weapon?.useAnimation ?? 15, 1, 300);
+        int crit = Math.Clamp(weapon?.crit ?? 0, 0, 100);
+        if (weapon == null || damage <= 0)
+            return "";
+
+        int defense = Math.Clamp(plr.statDefense, 0, 500);
+        int npcDamage = Math.Clamp(enemy.damage, 0, short.MaxValue);
+        int npcWidth = Math.Clamp(enemy.width, 1, 1000);
+        int npcHeight = Math.Clamp(enemy.height, 1, 1000);
+
+        return string.Join(",",
+            enemy.whoAmI.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            enemy.type.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            weaponSlot.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            damage.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            knockback.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            useAnimation.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            crit.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            defense.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            npcDamage.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            npcWidth.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            npcHeight.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private static bool TryGetRetreatTarget(Player plr, NPC enemy, out int targetX, out int targetY)
+    {
+        int cx = (int)(plr.Center.X / 16f);
+        int cy = (int)(plr.Center.Y / 16f);
+        int enemyX = (int)(enemy.Center.X / 16f);
+        int direction = cx >= enemyX ? 1 : -1;
+        if (cx == enemyX)
+            direction = plr.direction >= 0 ? -1 : 1;
+
+        // Ищем ближайшую точку на полу в направлении от врага. Не выдаём
+        // приказ на координаты за границей мира или без серверного пути.
+        foreach (int distance in new[] { 8, 12, 16, 20 })
+        {
+            int x = cx + direction * distance;
+            if (!WorldGen.InWorld(x, cy, 3)) continue;
+            if (PathFinder.FindPath(plr, x, cy) == null) continue;
+            targetX = x;
+            targetY = cy;
+            return true;
+        }
+
+        targetX = cx;
+        targetY = cy;
+        return false;
     }
 
     private static NPC? FindNearestEnemy(Player plr)
@@ -172,11 +315,12 @@ internal static class NeedsDriver
 
     private static bool FindNearestOre(Player plr, string stage, out int tx, out int ty, out string trade)
     {
-        int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
+        int cx = (int)(plr.Center.X / 16f);
+        int cy = (int)(plr.Center.Y / 16f);
         tx = cx;
         ty = cy;
         trade = "";
-        float bestDistance = 41f * 41f;
+
         int bestPick = 0;
         if (plr.inventory != null)
         {
@@ -188,33 +332,46 @@ internal static class NeedsDriver
             }
         }
 
-        for (int radius = 2; radius <= 40; radius += 2)
+        // Сканируем квадрат один раз (старый расширяющийся цикл повторно обходил
+        // одни и те же клетки) и выполняем pathfinding только для ближайших кандидатов.
+        var candidates = new List<(int X, int Y, string Trade, int DistanceSquared)>();
+        for (int dy = -40; dy <= 40; dy += 2)
         {
-            for (int dy = -radius; dy <= radius; dy += 2)
+            for (int dx = -40; dx <= 40; dx += 2)
             {
-                for (int dx = -radius; dx <= radius; dx += 2)
+                int x = cx + dx;
+                int y = cy + dy;
+                if (!WorldGen.InWorld(x, y, 2)) continue;
+
+                var tile = Main.tile[x, y];
+                if (tile == null || !tile.active() ||
+                    !TryGetOreTrade(stage, tile.type, out string candidateTrade))
+                    continue;
+
+                if (y > cy + 15)
                 {
-                    int x = cx + dx, y = cy + dy;
-                    if (!WorldGen.InWorld(x, y, 2)) continue;
-                    var tile = Main.tile[x, y];
-                    if (tile == null || !tile.active()) continue;
-                    if (!TryGetOreTrade(stage, tile.type, out string candidateTrade)) continue;
-                    if (y > cy + 15)
-                    {
-                        int requiredPick = stage == "hardmode" ? 200 : stage == "iron_age" ? 40 : 35;
-                        if (bestPick < requiredPick) continue;
-                    }
-                    if (PathFinder.FindPath(plr, x, y) == null) continue;
-                    float distance = dx * dx + dy * dy;
-                    if (distance >= bestDistance) continue;
-                    bestDistance = distance;
-                    tx = x;
-                    ty = y;
-                    trade = candidateTrade;
+                    int requiredPick = stage == "hardmode" ? 200 : stage == "iron_age" ? 40 : 35;
+                    if (bestPick < requiredPick) continue;
                 }
+
+                candidates.Add((x, y, candidateTrade, dx * dx + dy * dy));
             }
         }
-        return trade.Length > 0;
+
+        foreach (var candidate in candidates
+                     .OrderBy(c => c.DistanceSquared)
+                     .Take(16))
+        {
+            if (PathFinder.FindPath(plr, candidate.X, candidate.Y) == null)
+                continue;
+
+            tx = candidate.X;
+            ty = candidate.Y;
+            trade = candidate.Trade;
+            return true;
+        }
+
+        return false;
     }
 
     private static bool TryGetOreTrade(string stage, int tileType, out string trade)

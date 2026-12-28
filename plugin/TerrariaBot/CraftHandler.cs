@@ -19,6 +19,75 @@ namespace FakePlayer;
 /// Примечание.
 internal static class CraftHandler
 {
+    /// <summary>
+    /// Hybrid-путь размещает верстак серверной WorldGen-операцией, а не имитацией клиентского craft.
+    /// Это важно: предмет WorkBench (item ID) не совпадает с TileID.WorkBenches.
+    /// </summary>
+    internal static string PlaceWorkBench(DummyPlayer dp)
+    {
+        var plr = dp.TSPlayer?.TPlayer;
+        if (plr?.inventory == null) return "no-player";
+
+        int itemId = 0;
+        int style = 0;
+        for (int i = 0; i < 58 && i < plr.inventory.Length; i++)
+        {
+            var item = plr.inventory[i];
+            if (item == null || item.IsAir || item.stack <= 0 ||
+                item.createTile != TileID.WorkBenches)
+                continue;
+            itemId = item.type;
+            style = item.placeStyle;
+            break;
+        }
+
+        if (itemId <= 0) return "no-workbench-item";
+
+        int centerX = (int)(plr.Center.X / 16f);
+        int feetY = (int)((plr.position.Y + plr.height + 2f) / 16f);
+        int groundY = -1;
+
+        // Ищем ближайшую опорную поверхность непосредственно под игроком.
+        for (int y = feetY; y >= feetY - 4; y--)
+        {
+            if (!WorldGen.InWorld(centerX, y, 1)) continue;
+            var tile = Main.tile[centerX, y];
+            if (tile != null && tile.active() && Main.tileSolid[tile.type] &&
+                !Main.tileSolidTop[tile.type])
+            {
+                groundY = y;
+                break;
+            }
+        }
+
+        if (groundY < 0) return "no-ground";
+
+        int[] offsets = plr.direction >= 0
+            ? new[] { 0, 1, -1, 2, -2, 3, -3 }
+            : new[] { 0, -1, 1, -2, 2, -3, 3 };
+
+        string lastError = "place-failed";
+        foreach (int dx in offsets)
+        {
+            int x = centerX + dx;
+            int y = groundY - 1;
+            if (!WorldGen.InWorld(x, y, 2)) continue;
+            if (!Builder.PlaceBlock(dp, plr, x, y, itemId, TileID.WorkBenches, style, out string error))
+            {
+                lastError = error;
+                continue;
+            }
+
+            BotMemory.AddDiary(dp.TSPlayer?.Name ?? "bot", "craft",
+                $"placed workbench at ({x},{y})");
+            Plugin.Log($"[craft] {dp.TSPlayer?.Name} placed workbench at ({x},{y})");
+            return "workbench-placed";
+        }
+
+        Plugin.Log($"[craft] {dp.TSPlayer?.Name} workbench placement failed: {lastError}");
+        return $"workbench-{lastError}";
+    }
+
     internal static string Run(DummyPlayer dp, string arg)
     {
         var plr = dp.TSPlayer?.TPlayer;
@@ -86,19 +155,26 @@ internal static class CraftHandler
             return "missing-items";
         }
 
-        // 4) удалить ингредиенты
+        // 4) Проверяем вместимость ДО списания ингредиентов, чтобы не терять ресурсы.
+        int resultType = recipe.createItem.type;
+        int resultStack = Math.Max(1, recipe.createItem.stack);
+        byte resultPrefix = (byte)recipe.createItem.prefix;
+        if (!CanFitOutput(plr, resultType, resultStack, resultPrefix))
+        {
+            BotBridge.Reply(dp, "Инвентарь полон — не могу положить результат.");
+            Plugin.Log($"[craft] inventory full before consuming ingredients, result {resultType} x{resultStack}");
+            return "inventory-full";
+        }
+
+        // 5) удалить ингредиенты и положить результат.
         foreach (var kv in neededByType)
             ConsumeFromInventory(dp, plr, kv.Key, kv.Value);
 
-        // 5) положить результат
-        int resultType = recipe.createItem.type;
-        int resultStack = recipe.createItem.stack;
-        if (resultStack <= 0) resultStack = 1;
-        if (!AddToInventory(dp, plr, resultType, resultStack, (byte)recipe.createItem.prefix))
+        if (!AddToInventory(dp, plr, resultType, resultStack, resultPrefix))
         {
-            BotBridge.Reply(dp, "Инвентарь полон — не могу положить результат.");
-            Plugin.Log($"[craft] inventory full, result {resultType} x{resultStack} lost");
-            return "inventory-full";
+            // Защита на случай модификации инвентаря между preflight и commit.
+            Plugin.LogError($"[craft] inventory changed during craft; result {resultType} x{resultStack} could not be added");
+            return "inventory-race";
         }
 
         string resultName = Lang.GetItemNameValue(resultType) ?? $"#{resultType}";
@@ -206,50 +282,77 @@ internal static class CraftHandler
         }
     }
 
+    private static bool CanFitOutput(Player plr, int type, int stack, byte prefix)
+    {
+        if (plr.inventory == null || type <= 0 || stack <= 0) return false;
+
+        int capacity = 0;
+        int maxStack;
+        try { maxStack = Math.Max(1, ContentSamples.ItemsByType[type].maxStack); }
+        catch { return false; }
+
+        for (int i = 0; i < 58 && i < plr.inventory.Length; i++)
+        {
+            var item = plr.inventory[i];
+            if (item == null || item.IsAir || item.stack <= 0)
+                capacity += maxStack;
+            else if (item.type == type && item.prefix == prefix)
+                capacity += Math.Max(0, item.maxStack - item.stack);
+
+            if (capacity >= stack) return true;
+        }
+        return false;
+    }
+
     private static bool AddToInventory(DummyPlayer dp, Player plr, int type, int stack, byte prefix)
     {
-        // Попробовать существующий стек с тем же типом (если maxStack > 1)
-        for (int i = 0; i < 58; i++)
+        if (plr.inventory == null || type <= 0 || stack <= 0) return false;
+
+        // Сначала заполняем существующие совместимые стеки.
+        for (int i = 0; i < 58 && i < plr.inventory.Length && stack > 0; i++)
         {
-            var it = plr.inventory[i];
-            if (it == null || it.IsAir) continue;
-            if (it.type != type) continue;
-            int max = it.maxStack;
-            if (it.stack >= max) continue;
-            int add = Math.Min(max - it.stack, stack);
+            var item = plr.inventory[i];
+            if (item == null || item.IsAir || item.type != type || item.prefix != prefix)
+                continue;
+
+            int add = Math.Min(Math.Max(0, item.maxStack - item.stack), stack);
             if (add <= 0) continue;
-            it.stack += add;
+            item.stack += add;
             dp.SendPacket(new SyncEquipment
             {
                 PlayerSlot = dp.PlayerSlot,
                 ItemSlot = (byte)i,
-                Stack = (short)it.stack,
-                Prefix = it.prefix,
-                ItemType = (short)it.type,
+                Stack = (short)item.stack,
+                Prefix = item.prefix,
+                ItemType = (short)item.type,
             });
             stack -= add;
-            if (stack <= 0) return true;
         }
 
-        // Найти свободный слот
-        for (int i = 0; i < 58; i++)
+        // Остаток распределяем по свободным слотам, не превышая maxStack.
+        for (int i = 0; i < 58 && i < plr.inventory.Length && stack > 0; i++)
         {
-            var it = plr.inventory[i];
-            if (it is null) continue;
-            if (!it.IsAir && it.stack > 0) continue;
-            it.SetDefaults(type);
-            it.stack = stack;
-            it.prefix = prefix;
+            var item = plr.inventory[i];
+            if (item != null && !item.IsAir && item.stack > 0) continue;
+
+            item ??= new Item();
+            item.SetDefaults(type);
+            int add = Math.Min(Math.Max(1, item.maxStack), stack);
+            item.stack = add;
+            item.prefix = prefix;
+            plr.inventory[i] = item;
+
             dp.SendPacket(new SyncEquipment
             {
                 PlayerSlot = dp.PlayerSlot,
                 ItemSlot = (byte)i,
-                Stack = (short)stack,
+                Stack = (short)add,
                 Prefix = prefix,
                 ItemType = (short)type,
             });
-            return true;
+            stack -= add;
         }
-        return false;
+
+        return stack <= 0;
     }
 }

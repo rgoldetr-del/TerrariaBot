@@ -380,3 +380,29 @@ python scripts\bot-smoke.py [путь к summary.json]
   начинается с 0 (`1` = Bot 00002, а действие применяется к первому активному боту Bot 00001).
 - **LLM отвечает медленно/таймаут** — проверить `/health`, VRAM и что llama-server догрузился
   (~1.5–2 мин после старта); при недоступности автоматически включится fallback.
+
+## Проверка ветки исправлений P0/P1/P2
+
+Для текущей ветки `repair/p0-p1-p2` перед деплоем пересоберите обе части на той же машине и тех же DLL, которые использует тестовый сервер:
+
+```powershell
+dotnet build client\BotClient\BotClient.csproj -c Release
+dotnet run --project client\BotClient\BotClient.csproj -c Release --no-build -- --selftest
+dotnet build plugin\TerrariaBot\TerrariaBot.csproj -c Release -p:TShockBin="<путь-к-вашей-TShock-1.4.6.2>"
+python -m py_compile scripts\bot-smoke.py scripts\llm-smoke.py scripts\wiki-smoke.py scripts\build-wiki.py
+```
+
+Плагин и BotClient должны быть собраны против целевого окружения Terraria 1.4.6.2; не используйте DLL от другой версии TShock. В гибридном режиме BotCmd запускает BotClient с фактическим `Netplay.ListenPort`, паролем аккаунта и отдельным `--server-password`, если пароль сервера задан.
+
+Перед первым приказом BotClient загружает с локального `/tilemeta` таблицы collision flags работающего Terraria API. При сообщении об ошибке версии контракта проверьте, что DLL плагина и BotClient взяты из одной и той же ветки/сборки.
+
+После деплоя на **копию** мира и базы проверьте:
+
+- `/bot add` → `/bot list`: состояние connected/pending и `body=running`;
+- лог `[kit] ... starting kit verified in server inventory`;
+- `/bt goto-name ...`: движение и terminal telemetry;
+- добычу дерева/руды, серверный pickup, расход/создание предметов;
+- лечение, ночной отдых, отступление от врагов, установку верстака;
+- два тела, удаление pending/connected бота, disconnect и остановку процесса.
+
+Полный статус пунктов, автоматические проверки и известные ограничения ведутся в `docs/REPAIR_PROGRESS.md`; описание формата приказов находится в `docs/ORDER_CONTRACT.md`. Runtime smoke и продолжительный античит-прогон нельзя считать пройденными по одному offline selftest.

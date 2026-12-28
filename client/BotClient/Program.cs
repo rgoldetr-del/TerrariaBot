@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Xna.Framework;
@@ -14,6 +15,7 @@ using TrProtocol.Models;
 using TrProtocol.Models.Interfaces;
 using TrProtocol.NetPackets;
 using TrProtocol.NetPackets.Modules;
+using TerrariaBot.Contracts;
 
 namespace TerrariaBot.Client;
 
@@ -89,8 +91,62 @@ internal static class Program
     {
         try
         {
+            var sparseGrid = new TileGrid();
+            sparseGrid.SetWorldSize(64, 64);
+            sparseGrid.SetTile(1, 1, new TileData());
+            if (!sparseGrid.TryGetTile(1, 1, out _) ||
+                sparseGrid.TryGetTile(2, 1, out _) ||
+                sparseGrid.IsLoadedAt(2, 1))
+                throw new InvalidOperationException("unknown tile in a partially loaded chunk was treated as loaded");
+
+            var streamingGrid = new TileGrid();
+            streamingGrid.SetWorldSize(32, 32);
+            for (int x = 1; x <= 14; x++)
+            {
+                for (int y = 1; y <= 8; y++)
+                {
+                    if (x == 7 && y == 4) continue;
+                    streamingGrid.SetTile(x, y, default);
+                }
+            }
+            if (!streamingGrid.TryFindUnloadedNearSegment(2, 4, 12, 4, out int missingX, out int missingY) ||
+                missingX != 7 || missingY != 4 ||
+                streamingGrid.IsLoadedAt(missingX, missingY))
+                throw new InvalidOperationException($"failed path corridor did not locate the expected unknown tile: ({missingX},{missingY})");
+            if (streamingGrid.TryFindUnloadedNearSegment(int.MinValue, 4, int.MaxValue, 4, out _, out _))
+                throw new InvalidOperationException("out-of-world route coordinates were accepted for tile streaming");
+
+            if (!TileGrid.IsSolid(new TileData { HasTile = true, Type = ushort.MaxValue }))
+                throw new InvalidOperationException("unknown active tile ID must be treated as a solid barrier");
+
+            var runtimeSolid = new bool[800];
+            var runtimeSolidTop = new bool[800];
+            var runtimeRope = new bool[800];
+            var runtimeClosedDoors = new bool[800];
+            runtimeSolid[1] = false; // Runtime server table must override the fallback table.
+            runtimeSolid[777] = true;
+            runtimeSolidTop[777] = true;
+            runtimeRope[778] = true;
+            runtimeClosedDoors[779] = true;
+            TileGrid.ConfigureRuntimeTileTables(runtimeSolid, runtimeSolidTop, runtimeRope, runtimeClosedDoors);
+            bool runtimeTablesOk =
+                !TileGrid.IsSolid(new TileData { HasTile = true, Type = 1 }) &&
+                TileGrid.IsSolid(new TileData { HasTile = true, Type = 777 }) &&
+                TileGrid.IsPlatform(new TileData { HasTile = true, Type = 777 }) &&
+                TileGrid.IsRope(new TileData { HasTile = true, Type = 778 }) &&
+                TileGrid.IsDoor(new TileData { HasTile = true, Type = 779 });
+            TileGrid.ClearRuntimeTileTables();
+            if (!runtimeTablesOk)
+                throw new InvalidOperationException("runtime tile metadata did not override fallback tables");
+
             var grid = new TileGrid();
             grid.SetWorldSize(40, 30);
+
+            // В offline-тесте эта область должна моделировать полностью полученную
+            // секцию мира: пустые клетки тоже записываем явно, а не выводим из chunk defaults.
+            for (int x = 0; x < 40; x++)
+                for (int y = 0; y < 30; y++)
+                    grid.SetTile(x, y, default);
 
             for (int x = 0; x < 40; x++)
             {
@@ -175,10 +231,38 @@ internal static class Program
                 !telemetry.RootElement.GetProperty("done").GetBoolean())
                 throw new InvalidOperationException("телеметрия приказа mine некорректна");
 
+            string orderJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                contractVersion = OrderDispatcher.ContractVersion,
+                seq = 9L,
+                kind = "goto",
+                x = 12,
+                y = 15,
+                arg = "",
+                hasTtl = true,
+                ttlTicks = 30,
+            });
+            using var orderDoc = System.Text.Json.JsonDocument.Parse(orderJson);
+            BrainOrderEnvelope parsedOrder = OrderDispatcher.ParseOrder(orderDoc.RootElement);
+            if (parsedOrder.Seq != 9 || parsedOrder.Kind != "goto" ||
+                parsedOrder.X != 12 || parsedOrder.Y != 15 ||
+                !parsedOrder.HasTtl || parsedOrder.TtlTicks != 30)
+                throw new InvalidOperationException("typed order envelope parsing failed");
+
+            bool rejectedVersion = false;
+            using (var badOrderDoc = System.Text.Json.JsonDocument.Parse(
+                orderJson.Replace("\"contractVersion\":1", "\"contractVersion\":2", StringComparison.Ordinal)))
+            {
+                try { OrderDispatcher.ParseOrder(badOrderDoc.RootElement); }
+                catch (InvalidDataException) { rejectedVersion = true; }
+            }
+            if (!rejectedVersion)
+                throw new InvalidOperationException("unsupported brain contract version was not rejected");
+
             var hurtQueue = new List<object>();
             var combat = new BodyCombat();
             combat.UpdateHealth(25, 25);
-            var syntheticNpc = new NpcCombatant(1, new Vector2(5, 5), 50, 10, 1f, 32, 24);
+            var syntheticNpc = new NpcCombatant(0, 1, 0, new Vector2(5, 5), 50, 10, 1f, 32, 24);
             if (!combat.TryHurt([syntheticNpc], 0, 0, PlayerBody.BoxWidth, PlayerBody.BoxHeight, 2, 7, hurtQueue.Add, 1000,
                     out int firstDamage, out _, out _) ||
                 firstDamage != 9 ||
@@ -441,6 +525,10 @@ internal sealed class BotSession
     private readonly CombatActions _combatActions;
     private HttpClient? _brain;
     private Timer? _brainTimer;
+    private Timer? _telemetryTimer;
+    private int _brainPolling;
+    private int _telemetrySending;
+    private bool _tileFlagsLoaded;
     private long _lastOrderSeq = -1;
     private string _lastTelState = "";
     private string _lastTelAction = "";
@@ -455,6 +543,9 @@ internal sealed class BotSession
     private byte _activePickPower = 35;
     private int _activePickAnimation = 15;
     private bool _activeOrderDone = true;
+    private bool _activeOrderHasTtl;
+    private long _activeOrderExpiresAtMs;
+    private string _activeOrderTerminalState = "done";
     private long _activeActionStartedMs;
     private long _idleSinceMs;
     private long _nextIdleActionMs;
@@ -482,16 +573,22 @@ internal sealed class BotSession
     private int _spawnTileX;
     private int _spawnTileY;
     private long _startPlayingAtMs;
+    private long _lastTileRequestAtMs;
     private long _lastOrderReceivedAtMs;
     private long _lastNoOrdersLogAtMs;
     private long _lastBrainPollErrorAtMs;
     private string _lastLoggedState = "";
     private bool _noOrdersLogged;
-    private bool _gridRetryRequested;
     private bool _spawnLogged;
     private readonly Dictionary<short, (Vector2 Position, short ItemType, short Stack, byte Prefix)> _droppedItems = new();
     private readonly Dictionary<int, NpcCombatant> _npcSnapshots = new();
     private readonly Dictionary<int, long> _npcSeenAtMs = new();
+    private readonly HashSet<short> _unknownNpcTypesLogged = new();
+
+    private readonly record struct FightOrderArgs(
+        int NpcSlot, short NpcType, byte WeaponSlot, short WeaponDamage,
+        float Knockback, int UseAnimation, int Crit, int Defense,
+        int NpcDamage, int NpcWidth, int NpcHeight);
 
     private Thread? _tickThread;
     private Timer? _heartbeatTimer;
@@ -581,16 +678,24 @@ internal sealed class BotSession
         _heartbeatTimer = new Timer(_ => SafeTick(TickSecond), null, 1000, 1000);
         _brain = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
         _brainTimer = new Timer(_ => SafeTick(PollBrain), null, 200, 200);
+        // Телеметрия уходит отдельным worker timer: HTTP не должен блокировать физику 60 Гц.
+        _telemetryTimer = new Timer(_ => SafeTick(MaybeTelemetry), null, 250, 250);
     }
 
     private void StopTimers()
     {
-        try { _tickThread?.Join(500); } catch { }
-        _tickThread = null;
+        _stopRequested = true;
+        try { _brainTimer?.Dispose(); } catch { }
+        _brainTimer = null;
+        try { _telemetryTimer?.Dispose(); } catch { }
+        _telemetryTimer = null;
         try { _heartbeatTimer?.Dispose(); } catch { }
         _heartbeatTimer = null;
-        try { _brainTimer?.Dispose(); } catch { } _brainTimer = null;
-        try { _brain?.Dispose(); } catch { } _brain = null;
+        try { _conn.Dispose(); } catch { }
+        try { _tickThread?.Join(2000); } catch { }
+        _tickThread = null;
+        try { _brain?.Dispose(); } catch { }
+        _brain = null;
     }
 
     /// <summary>Цикл физики и отправки PlayerControls на 60 Гц (шаг 1/60 с).</summary>
@@ -637,6 +742,11 @@ internal sealed class BotSession
     internal bool SelftestWalk()
     {
         _grid.SetWorldSize(60, 40);
+        // SelftestWalk моделирует полностью загруженную тестовую секцию.
+        for (int x = 0; x < 60; x++)
+            for (int y = 0; y < 40; y++)
+                _grid.SetTile(x, y, default);
+
         for (int x = 0; x < 60; x++)
             for (int y = 20; y < 30; y++)
                 _grid.SetTile(x, y, new TileData { HasTile = true, Type = 1 });
@@ -663,7 +773,7 @@ internal sealed class BotSession
         bool playing;
         byte slot;
         int sections;
-        bool retryGrid;
+        bool requestWorldData;
         int requestX;
         int requestY;
         long nowMs = Environment.TickCount64;
@@ -678,16 +788,68 @@ internal sealed class BotSession
             playing = _playing;
             slot = _slot;
             sections = _loadedSections;
-            retryGrid = _playing && _spawned && !_gridRetryRequested && _startPlayingAtMs != 0 &&
-                        nowMs - _startPlayingAtMs >= 5000 && sections == 0;
-            requestX = (int)Math.Floor((_body.Center.X) / 16f);
-            requestY = (int)Math.Floor((_body.Center.Y) / 16f);
-            if (retryGrid) _gridRetryRequested = true;
+
+            int requestCenterX = (int)Math.Floor((_body.Center.X) / 16f);
+            int requestCenterY = (int)Math.Floor((_body.Center.Y) / 16f);
+
+            // Сначала просим секцию с активной целью, затем первую незагруженную
+            // клетку полного AABB тела (20x42), включая соседние столбцы.
+            requestX = requestCenterX;
+            requestY = requestCenterY;
+            bool missing = false;
+
+            if (!_activeOrderDone && _exec.State == "failed")
+            {
+                // Цель уже может быть загружена, но A* встретил неизвестные клетки
+                // по пути. Запрашиваем следующую незагруженную точку вдоль коридора.
+                if (_grid.TryFindUnloadedNearSegment(
+                    requestCenterX, requestCenterY, _activeOrderX, _activeOrderY,
+                    out int pathTileX, out int pathTileY))
+                {
+                    requestX = pathTileX;
+                    requestY = pathTileY;
+                    missing = true;
+                }
+                else
+                {
+                    CompleteActiveOrder("failed");
+                }
+            }
+
+            if (!missing && !_activeOrderDone && !_grid.IsLoadedAt(_activeOrderX, _activeOrderY))
+            {
+                requestX = _activeOrderX;
+                requestY = _activeOrderY;
+                missing = true;
+            }
+
+            if (!missing)
+            {
+                int minBodyX = (int)Math.Floor(_body.Position.X / 16f);
+                int maxBodyX = (int)Math.Floor((_body.Position.X + PlayerBody.BoxWidth - 1f) / 16f);
+                int minBodyY = (int)Math.Floor(_body.Position.Y / 16f);
+                int maxBodyY = (int)Math.Floor((_body.Position.Y + PlayerBody.BoxHeight - 1f) / 16f);
+
+                for (int ty = minBodyY; ty <= maxBodyY && !missing; ty++)
+                {
+                    for (int tx = minBodyX; tx <= maxBodyX; tx++)
+                    {
+                        if (_grid.IsLoadedAt(tx, ty)) continue;
+                        requestX = tx;
+                        requestY = ty;
+                        missing = true;
+                        break;
+                    }
+                }
+            }
+            requestWorldData = _playing && _spawned && missing &&
+                               nowMs - _lastTileRequestAtMs >= 1500;
+            if (requestWorldData) _lastTileRequestAtMs = nowMs;
         }
 
-        if (retryGrid)
+        if (requestWorldData)
         {
-            Program.Log($"[grid] sections={sections}");
+            Program.Log($"[grid] request section around ({requestX},{requestY}); loaded-sections={sections}");
             Send(new RequestTileData { Position = new Point(requestX, requestY), Team = 0 });
         }
 
@@ -787,11 +949,13 @@ internal sealed class BotSession
             Send(request);
         }
         Send(packet);
-        MaybeTelemetry();    
     }
 
     private void PollBrain()
     {
+        if (Interlocked.CompareExchange(ref _brainPolling, 1, 0) != 0)
+            return;
+
         try
         {
             PollBrainCore();
@@ -805,20 +969,32 @@ internal sealed class BotSession
                 Program.Log($"[brain-poll] {ex}");
             }
         }
+        finally
+        {
+            Volatile.Write(ref _brainPolling, 0);
+        }
     }
 
     private void PollBrainCore()
     {
-        if (_brain == null || !_spawned) return;
+        if (_brain == null) return;
+        if (!_tileFlagsLoaded) LoadServerTileFlags();
+        if (!_spawned) return;
         PollSay();
         var url = $"{_opt.BrainUrl.TrimEnd('/')}/order?name={Uri.EscapeDataString(_opt.Name)}";
         using var doc = System.Text.Json.JsonDocument.Parse(_brain.GetStringAsync(url).GetAwaiter().GetResult());
-        long seq = doc.RootElement.GetProperty("seq").GetInt64();
-        string kind = doc.RootElement.GetProperty("kind").GetString() ?? "idle";
-        int x = doc.RootElement.TryGetProperty("x", out var targetX) ? targetX.GetInt32() : 0;
-        int y = doc.RootElement.TryGetProperty("y", out var targetY) ? targetY.GetInt32() : 0;
-        string arg = doc.RootElement.TryGetProperty("arg", out var targetArg) ? targetArg.GetString() ?? "" : "";
+        BrainOrderEnvelope order = OrderDispatcher.ParseOrder(doc.RootElement);
+        long seq = order.Seq;
+        string kind = order.Kind;
+        int x = order.X;
+        int y = order.Y;
+        string arg = order.Arg;
+        bool hasTtl = order.HasTtl;
+        int ttlTicks = order.TtlTicks;
         long nowMs = Environment.TickCount64;
+        long expiresAtMs = hasTtl
+            ? nowMs + (long)Math.Ceiling(ttlTicks * (1000.0 / 60.0))
+            : 0;
         bool noOrdersWarning = false;
         lock (_stateLock)
         {
@@ -843,11 +1019,32 @@ internal sealed class BotSession
             if (seq == _lastOrderSeq)
             {
                 if (kind != _activeOrderKind) return;
-                if (x == _activeOrderX && y == _activeOrderY && arg == _activeOrderArg) return;
+
+                // ttlTicks от сервера — оставшееся время, поэтому deadline обновляется
+                // по ответу сервера, а не бесконечно сдвигается локальным polling.
+                if (hasTtl)
+                {
+                    _activeOrderHasTtl = true;
+                    _activeOrderExpiresAtMs = expiresAtMs;
+                }
+
+                if (x == _activeOrderX && y == _activeOrderY && arg == _activeOrderArg)
+                    return;
+
                 _activeOrderX = x;
                 _activeOrderY = y;
                 _activeOrderArg = arg;
-                _exec.UpdateTarget(new Microsoft.Xna.Framework.Point(x, y));
+                if (OrderDispatcher.IsMine(kind) && !ApplyGatherArguments(arg))
+                {
+                    CompleteActiveOrder("failed");
+                    Program.Log($"[order] seq={seq} gather rejected: no valid matching tool");
+                    return;
+                }
+                var updatedTarget = new Microsoft.Xna.Framework.Point(x, y);
+                if (_exec.State == "failed")
+                    SetOrderPath(kind, updatedTarget);
+                else
+                    _exec.UpdateTarget(updatedTarget);
                 return;
             }
             _lastOrderSeq = seq;
@@ -856,43 +1053,80 @@ internal sealed class BotSession
             _activeOrderY = y;
             _activeOrderArg = arg;
             _activeOrderDone = false;
+            _activeOrderHasTtl = hasTtl;
+            _activeOrderExpiresAtMs = expiresAtMs;
+            _activeOrderTerminalState = "done";
             _activeActionStartedMs = 0;
             _activePickPower = 35;
             _activePickAnimation = 15;
-            if (OrderDispatcher.IsMine(kind))
-            {
-                var gatherArgs = _activeOrderArg.Split('|', StringSplitOptions.TrimEntries);
-                if (gatherArgs.Length > 1 && byte.TryParse(gatherArgs[1], out byte pickPower))
-                    _activePickPower = pickPower;
-                if (gatherArgs.Length > 2 && int.TryParse(gatherArgs[2], out int animation))
-                    _activePickAnimation = Math.Clamp(animation, 1, 120);
-            }
+            _worldActions.SelectSlot(0);
+            bool gatherArgsValid = !OrderDispatcher.IsMine(kind) ||
+                                   ApplyGatherArguments(_activeOrderArg);
 
             var target = new Microsoft.Xna.Framework.Point(_activeOrderX, _activeOrderY);
             switch (kind)
             {
                 case "goto":
                 case "explore":
-                    _exec.SetPath(PathFinder.FindPath(_grid, CurrentTile(), target), target);
-                    break;
                 case "mine":
                 case "gather":
+                    if (!gatherArgsValid)
+                    {
+                        CompleteActiveOrder("failed");
+                        Program.Log($"[order] seq={seq} gather rejected: no valid matching tool");
+                    }
+                    else
+                    {
+                        SetOrderPath(kind, target);
+                    }
+                    break;
                 case "attack":
                 case "fight":
+                    if (!TryParseFightOrder(_activeOrderArg, out var fightOrder))
+                    {
+                        CompleteActiveOrder("failed");
+                        Program.Log($"[combat] invalid fight order seq={seq}");
+                        break;
+                    }
+                    _worldActions.SelectSlot(fightOrder.WeaponSlot);
+                    _defense = fightOrder.Defense;
+                    SetOrderPath(kind, target);
+                    break;
                 case "build":
                 case "chest":
                 case "item":
-                    _exec.SetPath(OrderDispatcher.FindActionPath(_grid, CurrentTile(), _body.Center, target), target);
+                    SetOrderPath(kind, target);
+                    break;
+                case "rest":
+                    _exec.Clear();
+                    _body.ClearControls();
+                    if (_activeOrderArg is not ("night" or "retreat" or "afk"))
+                        CompleteActiveOrder("failed");
+                    break;
+                case "craft":
+                    // Hybrid craft выполняется серверным CraftHandler. Не подтверждаем
+                    // неизвестную клиентскую операцию как успешную.
+                    _exec.Clear();
+                    _body.ClearControls();
+                    CompleteActiveOrder("failed");
                     break;
                 case "idle":
                 case "stop":
+                    _exec.Clear();
+                    _body.ClearControls();
+                    CompleteActiveOrder();
+                    break;
+                case "say":
+                    _exec.Clear();
+                    _body.ClearControls();
+                    break;
                 default:
                     _exec.Clear();
                     _body.ClearControls();
-                    _activeOrderDone = true;
+                    CompleteActiveOrder("failed");
                     break;
             }
-            Program.Log($"[order] {seq} {kind} {_activeOrderArg}");
+            Program.Log($"[order] seq={seq} kind={kind} target=({x},{y}) arg='{_activeOrderArg}'");
 
             if (kind == "say")
             {
@@ -901,9 +1135,93 @@ internal sealed class BotSession
                     _pendingChatText = _activeOrderArg;
                     _pendingChatAtMs = Environment.TickCount64 + Random.Shared.Next(700, 2501);
                 }
-                _activeOrderDone = true;
+                CompleteActiveOrder();
             }
         }
+    }
+
+    private static bool TryParseFightOrder(string arg, out FightOrderArgs fight)
+    {
+        fight = default;
+        string[] parts = (arg ?? "").Split(',', StringSplitOptions.TrimEntries);
+        if (parts.Length < 11 ||
+            !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int npcSlot) ||
+            !short.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out short npcType) ||
+            !byte.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out byte weaponSlot) ||
+            weaponSlot > 9 ||
+            !short.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out short weaponDamage) ||
+            weaponDamage <= 0 ||
+            !float.TryParse(parts[4], NumberStyles.Float, CultureInfo.InvariantCulture, out float knockback) ||
+            !int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out int useAnimation) ||
+            !int.TryParse(parts[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out int crit) ||
+            !int.TryParse(parts[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out int defense) ||
+            !int.TryParse(parts[8], NumberStyles.Integer, CultureInfo.InvariantCulture, out int npcDamage) ||
+            !int.TryParse(parts[9], NumberStyles.Integer, CultureInfo.InvariantCulture, out int npcWidth) ||
+            !int.TryParse(parts[10], NumberStyles.Integer, CultureInfo.InvariantCulture, out int npcHeight))
+            return false;
+
+        if (!float.IsFinite(knockback) || knockback < 0f || knockback > 100f ||
+            useAnimation is < 1 or > 300 || crit is < 0 or > 100 ||
+            defense is < 0 or > 500 || npcDamage < 0 ||
+            npcWidth is < 1 or > 1000 || npcHeight is < 1 or > 1000)
+            return false;
+
+        fight = new FightOrderArgs(
+            npcSlot, npcType, weaponSlot, weaponDamage, knockback,
+            useAnimation, crit, defense, npcDamage, npcWidth, npcHeight);
+        return true;
+    }
+
+    private bool ApplyGatherArguments(string arg)
+    {
+        var gatherArgs = (arg ?? "").Split('|', StringSplitOptions.TrimEntries);
+        if (gatherArgs.Length < 4 ||
+            !byte.TryParse(gatherArgs[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out byte pickPower) ||
+            pickPower == 0 ||
+            !int.TryParse(gatherArgs[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int animation) ||
+            animation is < 1 or > 300 ||
+            !byte.TryParse(gatherArgs[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out byte toolSlot) ||
+            toolSlot > 9)
+            return false;
+
+        _activePickPower = pickPower;
+        _activePickAnimation = animation;
+        _worldActions.SelectSlot(toolSlot);
+        return true;
+    }
+
+    private void SetOrderPath(string kind, Microsoft.Xna.Framework.Point target)
+    {
+        if (kind is "goto" or "explore")
+            _exec.SetPath(PathFinder.FindPath(_grid, CurrentTile(), target), target);
+        else
+            _exec.SetPath(OrderDispatcher.FindActionPath(_grid, CurrentTile(), _body.Center, target), target);
+    }
+
+    private void LoadServerTileFlags()
+    {
+        if (_brain == null) return;
+
+        string url = $"{_opt.BrainUrl.TrimEnd('/')}/tilemeta";
+        string json = _brain.GetStringAsync(url).GetAwaiter().GetResult();
+        var metadata = System.Text.Json.JsonSerializer.Deserialize<BrainTileMetadataEnvelope>(json)
+            ?? throw new InvalidDataException("tile metadata response is empty");
+
+        if (metadata.ContractVersion != BrainContract.CurrentVersion)
+            throw new InvalidDataException($"unsupported tile metadata version {metadata.ContractVersion}");
+        if (metadata.Count is < 1 or > ushort.MaxValue + 1 ||
+            metadata.Solid == null || metadata.SolidTop == null ||
+            metadata.Rope == null || metadata.ClosedDoors == null ||
+            metadata.Solid.Length != metadata.Count ||
+            metadata.SolidTop.Length != metadata.Count ||
+            metadata.Rope.Length != metadata.Count ||
+            metadata.ClosedDoors.Length != metadata.Count)
+            throw new InvalidDataException("tile metadata arrays have invalid dimensions");
+
+        TileGrid.ConfigureRuntimeTileTables(
+            metadata.Solid, metadata.SolidTop, metadata.Rope, metadata.ClosedDoors);
+        _tileFlagsLoaded = true;
+        Program.Log($"[world] runtime tile flags loaded count={metadata.Count}");
     }
 
     private void PollSay()
@@ -913,6 +1231,7 @@ internal sealed class BotSession
         using var doc = System.Text.Json.JsonDocument.Parse(_brain.GetStringAsync(url).GetAwaiter().GetResult());
         string text = doc.RootElement.TryGetProperty("text", out var value) ? value.GetString() ?? "" : "";
         if (string.IsNullOrWhiteSpace(text)) return;
+        Program.Log($"[order] say text='{text}'");
         lock (_stateLock)
         {
             _pendingChatText = text;
@@ -925,7 +1244,37 @@ internal sealed class BotSession
 
     private void TickActiveOrder()
     {
-        if (_activeOrderDone || _exec.State is "moving" or "failed" or "idle") return;
+        if (_activeOrderDone) return;
+
+        long nowMs = Environment.TickCount64;
+        if (_activeOrderHasTtl && nowMs >= _activeOrderExpiresAtMs)
+        {
+            CompleteActiveOrder("expired");
+            return;
+        }
+
+        if (_exec.State == "failed")
+        {
+            // TickSecond либо запросит недостающие клетки вдоль маршрута,
+            // либо завершит приказ failure, когда проверенная область полностью загружена.
+            return;
+        }
+
+        if (_activeOrderKind is "goto" or "explore")
+        {
+            if (_exec.State == "arrived") CompleteActiveOrder();
+            return;
+        }
+
+        if (_activeOrderKind == "rest")
+        {
+            // Ночная пауза остаётся активной, пока сервер продлевает TTL до рассвета.
+            _body.ClearControls();
+            return;
+        }
+
+        if (_exec.State is "moving" or "idle") return;
+
         var target = new Microsoft.Xna.Framework.Point(_activeOrderX, _activeOrderY);
         switch (_activeOrderKind)
         {
@@ -957,8 +1306,8 @@ internal sealed class BotSession
             case "item":
                 if (!_activeOrderArg.StartsWith("pickup", StringComparison.OrdinalIgnoreCase))
                 {
-                    _worldActions.DropItem(_body.Position, 1, 1, 0);
-                    _activeOrderDone = true;
+                    // Не подменять неизвестную операцию выбросом фиктивного Dirt.
+                    CompleteActiveOrder("failed");
                     break;
                 }
                 (short slot, Vector2 position, short type, short stack, byte prefix) nearest = (-1, default, 0, 0, 0);
@@ -975,19 +1324,51 @@ internal sealed class BotSession
                 if (nearest.slot >= 0)
                 {
                     _worldActions.Pickup(_body.Center, nearest.position, nearest.slot, nearest.type, nearest.stack, nearest.prefix);
-                    _activeOrderDone = true;
+                    CompleteActiveOrder();
                 }
+                else
+                {
+                    if (_activeActionStartedMs == 0) _activeActionStartedMs = nowMs;
+                    else if (nowMs - _activeActionStartedMs >= 5000)
+                        CompleteActiveOrder("failed");
+                }
+                break;
+            case "craft":
+                CompleteActiveOrder("failed");
                 break;
             case "fight":
             case "attack":
-                if (!int.TryParse(_activeOrderArg.Split(',', StringSplitOptions.TrimEntries)[0], out int npcSlot))
+                if (!TryParseFightOrder(_activeOrderArg, out FightOrderArgs fightOrder))
                 {
-                    CompleteActiveOrder();
+                    CompleteActiveOrder("failed");
                     break;
                 }
+
+                int npcSlot = fightOrder.NpcSlot;
                 long now = Environment.TickCount64;
                 if (_npcSnapshots.TryGetValue(npcSlot, out NpcCombatant npcSnapshot))
                 {
+                    // Slot может быть повторно использован после смерти NPC.
+                    // Не продолжаем атаку, если серверный слот теперь занят другим типом.
+                    if (npcSnapshot.Type != fightOrder.NpcType)
+                    {
+                        CompleteActiveOrder("failed");
+                        break;
+                    }
+
+                    // Для выбранной цели берём damage/size из точного NPC instance на сервере,
+                    // а не из неполного клиентского каталога типов.
+                    if (fightOrder.NpcDamage > 0 && fightOrder.NpcWidth > 0 && fightOrder.NpcHeight > 0)
+                    {
+                        npcSnapshot = npcSnapshot with
+                        {
+                            Damage = fightOrder.NpcDamage,
+                            Width = fightOrder.NpcWidth,
+                            Height = fightOrder.NpcHeight,
+                        };
+                        _npcSnapshots[npcSlot] = npcSnapshot;
+                    }
+
                     Vector2 npcPosition = npcSnapshot.Position;
                     if (_activeActionStartedMs == 0) _activeActionStartedMs = now;
                     if (!_npcSeenAtMs.TryGetValue(npcSlot, out long seenAt) || now - seenAt >= 3000)
@@ -996,7 +1377,11 @@ internal sealed class BotSession
                         break;
                     }
                     if (Vector2.Distance(npcPosition, _body.Center) <= 64f)
-                        _combatActions.Strike(npcSlot, 10, 2f, Random.Shared.Next(100) < 10, npcPosition, _body.Center, 15);
+                    {
+                        _combatActions.Strike(npcSlot, fightOrder.WeaponDamage, fightOrder.Knockback,
+                            Random.Shared.Next(100) < fightOrder.Crit, npcPosition, _body.Center,
+                            fightOrder.UseAnimation, npcSnapshot.Generation);
+                    }
                 }
                 else if (_activeActionStartedMs == 0)
                     _activeActionStartedMs = now;
@@ -1006,9 +1391,10 @@ internal sealed class BotSession
         }
     }
 
-    private void CompleteActiveOrder()
+    private void CompleteActiveOrder(string terminalState = "done")
     {
         _activeOrderDone = true;
+        _activeOrderTerminalState = terminalState;
         _exec.Clear();
         _body.ClearControls();
     }
@@ -1054,6 +1440,12 @@ internal sealed class BotSession
     private void TickIdleMicroAction()
     {
         long now = Environment.TickCount64;
+        if (!_activeOrderDone)
+        {
+            _idleSinceMs = 0;
+            _idleActionUntilMs = 0;
+            return;
+        }
         if (_exec.State != "idle")
         {
             _idleSinceMs = 0;
@@ -1080,35 +1472,69 @@ internal sealed class BotSession
 
     private void MaybeTelemetry()
     {
-        string state; string action; bool done; long seq; int tx, ty;
-        lock (_stateLock)
-        {
-            state = _exec.State;
-            done = _activeOrderDone;
-            action = OrderDispatcher.TelemetryAction(_activeOrderKind, state, done);
-            if (!done && state == "arrived" && action != "idle") state = "acting";
-            seq = _lastOrderSeq;
-            tx = (int)Math.Floor(_body.Center.X / 16f);
-            ty = (int)Math.Floor(_body.Center.Y / 16f);
-        }
-        if (state != _lastLoggedState)
-        {
-            _lastLoggedState = state;
-            Program.Log($"[state] {state}");
-        }
-        if (_brain == null ||
-            (state == _lastTelState && action == _lastTelAction && done == _lastTelDone &&
-             seq == _lastTelSeq && tx == _lastTelX && ty == _lastTelY))
+        if (_brain == null || Interlocked.CompareExchange(ref _telemetrySending, 1, 0) != 0)
             return;
-        _lastTelState = state;
-        _lastTelAction = action;
-        _lastTelDone = done;
-        _lastTelSeq = seq;
-        _lastTelX = tx;
-        _lastTelY = ty;
-        var json = OrderDispatcher.FormatTelemetry(_opt.Name, seq, state, action, done, tx, ty);
-        try { _brain.PostAsync($"{_opt.BrainUrl.TrimEnd('/')}/telemetry", new StringContent(json, System.Text.Encoding.UTF8, "application/json")).GetAwaiter().GetResult(); } catch { }
-        Program.Log($"[tel] state={state} action={action} done={done} tile=({tx},{ty})");
+
+        try
+        {
+            string state;
+            string action;
+            bool done;
+            long seq;
+            int tx, ty;
+            lock (_stateLock)
+            {
+                done = _activeOrderDone;
+                state = done ? _activeOrderTerminalState : _exec.State;
+                action = OrderDispatcher.TelemetryAction(_activeOrderKind, state, done);
+                if (!done && state == "arrived" && action != "idle") state = "acting";
+                seq = _lastOrderSeq;
+                tx = (int)Math.Floor(_body.Center.X / 16f);
+                ty = (int)Math.Floor(_body.Center.Y / 16f);
+            }
+
+            if (state != _lastLoggedState)
+            {
+                _lastLoggedState = state;
+                Program.Log($"[state] {state}");
+            }
+
+            if (state == _lastTelState && action == _lastTelAction && done == _lastTelDone &&
+                seq == _lastTelSeq && tx == _lastTelX && ty == _lastTelY)
+                return;
+
+            var json = OrderDispatcher.FormatTelemetry(_opt.Name, seq, state, action, done, tx, ty);
+            using var response = _brain.PostAsync(
+                $"{_opt.BrainUrl.TrimEnd('/')}/telemetry",
+                new StringContent(json, System.Text.Encoding.UTF8, "application/json"))
+                .GetAwaiter().GetResult();
+
+            if (!response.IsSuccessStatusCode)
+                return;
+
+            // Кэш обновляется только после успешного POST: при HTTP-сбое тот же payload
+            // будет повторён на следующем timer tick.
+            _lastTelState = state;
+            _lastTelAction = action;
+            _lastTelDone = done;
+            _lastTelSeq = seq;
+            _lastTelX = tx;
+            _lastTelY = ty;
+            Program.Log($"[tel] seq={seq} state={state} action={action} done={done} tile=({tx},{ty})");
+        }
+        catch (Exception ex)
+        {
+            long now = Environment.TickCount64;
+            if (now - _lastBrainPollErrorAtMs >= 5000)
+            {
+                _lastBrainPollErrorAtMs = now;
+                Program.Log($"[tel] send failed: {ex.Message}");
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _telemetrySending, 0);
+        }
     }
 
     private PlayerControls BuildControlsPacketLocked(bool includeVelocity)
@@ -1134,7 +1560,7 @@ internal sealed class BotSession
                 LastItemUseAttemptSuccess = _worldActions.IsUsingItem,
                 AutoReuseAllWeapons = false,
             },
-            SelectedItem = 0,
+            SelectedItem = _worldActions.SelectedSlot,
         };
         if (hasVelocity) packet.Velocity = _body.Velocity;
         return packet;
@@ -1187,7 +1613,6 @@ internal sealed class BotSession
                 {
                     _playing = true;
                     _startPlayingAtMs = Environment.TickCount64;
-                    _gridRetryRequested = false;
                     if (_spawned)
                     {
                         _body.PlaceAt(_spawnPosition);
@@ -1258,7 +1683,11 @@ internal sealed class BotSession
                 break;
 
             case SyncEquipment equipment:
-                _worldActions.SyncInventory((byte)Math.Clamp((int)equipment.ItemSlot, 0, 255), equipment.ItemType, equipment.Stack, equipment.Prefix);
+                if (IsOwnSlot(equipment.PlayerSlot))
+                {
+                    _worldActions.SyncInventory((byte)Math.Clamp((int)equipment.ItemSlot, 0, 255),
+                        equipment.ItemType, equipment.Stack, equipment.Prefix);
+                }
                 break;
 
             case SyncNPC npc:
@@ -1271,12 +1700,15 @@ internal sealed class BotSession
                     {
                         bool hasCombatStats = NpcCombatCatalog.TryGetCombatStats(
                             npc.NPCType, out int baseDamage, out int width, out int height);
+                        if (!hasCombatStats && _unknownNpcTypesLogged.Add(npc.NPCType))
+                            Program.Log($"[combat] unknown NPC stats: type={npc.NPCType}; incoming damage simulation disabled until catalog is verified");
                         int damage = hasCombatStats
                             ? Math.Max(1, (int)MathF.Round(baseDamage *
                                 (npc.StrengthMultiplier > 0f ? npc.StrengthMultiplier : 1f)))
                             : 0;
                         _npcSnapshots[npc.NPCSlot] = new NpcCombatant(
-                            npc.NPCType, npc.AnchoredPosition, life, damage, npc.StrengthMultiplier, width, height);
+                            npc.NPCSlot, npc.NPCType, ReadNpcGeneration(npc), npc.AnchoredPosition,
+                            life, damage, npc.StrengthMultiplier, width, height);
                     }
                     _npcSeenAtMs[npc.NPCSlot] = Environment.TickCount64;
                 }
@@ -1286,6 +1718,23 @@ internal sealed class BotSession
                 // TODO: в SyncProjectile нет надёжного признака враждебности для клиентского урона.
                 break;
         }
+    }
+
+    private static byte ReadNpcGeneration(SyncNPC packet)
+    {
+        // TrProtocol versions differ in how the generation member is surfaced.
+        // Read known member names without hard-binding the BotClient to one DLL layout.
+        var type = packet.GetType();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        foreach (string name in new[] { "NPCGeneration", "NpcGeneration", "Generation" })
+        {
+            object? value = type.GetProperty(name, flags)?.GetValue(packet) ??
+                            type.GetField(name, flags)?.GetValue(packet);
+            if (value == null) continue;
+            try { return Convert.ToByte(value, CultureInfo.InvariantCulture); }
+            catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException) { }
+        }
+        return 0;
     }
 
     private void OnLoadPlayer(byte slot)
@@ -1382,7 +1831,15 @@ internal sealed class BotSession
         SectionData data = tileSection.Data;
         _grid.ApplySection(data);
         int total;
-        lock (_stateLock) total = ++_loadedSections;
+        lock (_stateLock)
+        {
+            total = ++_loadedSections;
+            if (!_activeOrderDone && _exec.State == "failed")
+            {
+                SetOrderPath(_activeOrderKind,
+                    new Microsoft.Xna.Framework.Point(_activeOrderX, _activeOrderY));
+            }
+        }
         Program.Log($"[world] секция ({data.StartX},{data.StartY}) {data.Width}x{data.Height}, всего секций: {total}");
     }
 

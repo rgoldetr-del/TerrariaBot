@@ -24,7 +24,7 @@ internal sealed class CombatActions
         _playerSlot = playerSlot;
     }
 
-    public void Strike(int npcSlot, short damage, float knockback, bool critical, Vector2 npcPosition, Vector2 bodyPosition, int useAnimationTicks = 15)
+    public void Strike(int npcSlot, short damage, float knockback, bool critical, Vector2 npcPosition, Vector2 bodyPosition, int useAnimationTicks = 15, byte npcGeneration = 0)
     {
         long now = Environment.TickCount64;
         if (_immuneUntil.TryGetValue(npcSlot, out long until) && now < until) return;
@@ -37,7 +37,7 @@ internal sealed class CombatActions
         _send(new StrikeNPC
         {
             NPCSlot = (byte)Math.Clamp(npcSlot, 0, 255),
-            NPCGeneration = 0,
+            NPCGeneration = npcGeneration,
             Damage = finalDamage,
             Knockback = knockback,
             HitDirection = hitDirection,

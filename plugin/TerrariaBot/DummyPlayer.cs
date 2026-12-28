@@ -1,6 +1,8 @@
 extern alias TrAlias;
 using System.Net;
 using Terraria;
+using Terraria.DataStructures;
+using Terraria.ID;
 using TrAlias.TrProtocol.NetPackets;
 using TShockAPI;
 using static FakePlayer.Plugin;
@@ -26,6 +28,7 @@ using SpawnPlayer = TrAlias.TrProtocol.NetPackets.SpawnPlayer;
 using StartPlaying = TrAlias.TrProtocol.NetPackets.StartPlaying;
 using StatusText = TrAlias.TrProtocol.NetPackets.StatusText;
 using SyncPlayer = TrAlias.TrProtocol.NetPackets.SyncPlayer;
+using SyncEquipment = TrAlias.TrProtocol.NetPackets.SyncEquipment;
 using TextC2S = TrAlias.TrProtocol.NetPackets.Modules.TextC2S;
 using TextS2C = TrAlias.TrProtocol.NetPackets.Modules.TextS2C;
 using TrColor = TrAlias.Microsoft.Xna.Framework.Color;
@@ -215,7 +218,45 @@ internal class DummyPlayer
     {
         if (External)
         {
-            Plugin.Log($"[body] {Name}: {packet.GetType().Name} не отправлен (тело это ещё не умеет)");
+            // В HybridMode реальный сетевой клиент — BotClient, но серверное состояние
+            // инвентаря всё равно принадлежит TShock. Применяем SyncEquipment к Player
+            // и отправляем штатный PlayerSlot пакет подключённому BotClient.
+            if (packet is SyncEquipment equipment)
+            {
+                var player = TSPlayer?.TPlayer;
+                if (player == null) return;
+
+                var slot = new PlayerItemSlotID.SlotReference(player, equipment.ItemSlot);
+                if (equipment.ItemType <= 0 || equipment.Stack <= 0)
+                {
+                    slot.Item.TurnToAir();
+                }
+                else
+                {
+                    var item = new Item();
+                    item.SetDefaults(equipment.ItemType);
+                    item.stack = equipment.Stack;
+                    item.prefix = equipment.Prefix;
+                    slot.Item = item;
+                }
+
+                TSPlayer.SendData(PacketTypes.PlayerSlot, "", PlayerSlot, equipment.ItemSlot);
+                return;
+            }
+
+            if (packet is PlayerHealth)
+            {
+                TSPlayer?.SendData(PacketTypes.PlayerHp, "", PlayerSlot);
+                return;
+            }
+
+            if (packet is PlayerMana)
+            {
+                TSPlayer?.SendData(PacketTypes.PlayerMana, "", PlayerSlot);
+                return;
+            }
+
+            Plugin.Log($"[body] {Name}: {packet.GetType().Name} не поддерживается внешним телом");
             return;
         }
         if (packet is IPlayerSlot ips)
