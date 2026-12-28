@@ -24,7 +24,7 @@
 | `explore` | текущая стадия/контекст | A* к `x,y` | `done` по достижении |
 | `mine` | `trade|pickPower|animation|hotbarSlot` | Подход и копка | цель исчезла или failure/TTL |
 | `gather` | тот же формат, что `mine` | Подход и копка подходящим инструментом | цель исчезла или failure/TTL |
-| `fight`, `attack` | `npcSlot,npcType` | Проверка типа NPC в слоте и атака | цель исчезла, устарела или failure/TTL |
+| `fight`, `attack` | `npcSlot,npcType,weaponSlot,weaponDamage,knockback,useAnimation,crit,defense,npcDamage,npcWidth,npcHeight` | Проверка типа NPC в слоте; weapon/defense и размеры/damage целевого NPC передаются сервером | цель исчезла, устарела или failure/TTL |
 | `build` | числовой tile type | Размещение тайла из инвентаря тела | подтверждённое изменение карты |
 | `chest` | пусто/контекст | Запрос открытия сундука | запрос отправлен; серверная проверка содержимого остаётся runtime-проверкой |
 | `item` | `pickup` | Клиентский подбор видимого дропа | предмет обнаружен и запрос отправлен; в HybridMode планировщик использует атомарный server-side pickup |
