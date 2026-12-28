@@ -201,11 +201,12 @@ internal static class NeedsDriver
 
     private static bool FindNearestOre(Player plr, string stage, out int tx, out int ty, out string trade)
     {
-        int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
+        int cx = (int)(plr.Center.X / 16f);
+        int cy = (int)(plr.Center.Y / 16f);
         tx = cx;
         ty = cy;
         trade = "";
-        float bestDistance = 41f * 41f;
+
         int bestPick = 0;
         if (plr.inventory != null)
         {
@@ -217,33 +218,46 @@ internal static class NeedsDriver
             }
         }
 
-        for (int radius = 2; radius <= 40; radius += 2)
+        // Сканируем квадрат один раз (старый расширяющийся цикл повторно обходил
+        // одни и те же клетки) и выполняем pathfinding только для ближайших кандидатов.
+        var candidates = new List<(int X, int Y, string Trade, int DistanceSquared)>();
+        for (int dy = -40; dy <= 40; dy += 2)
         {
-            for (int dy = -radius; dy <= radius; dy += 2)
+            for (int dx = -40; dx <= 40; dx += 2)
             {
-                for (int dx = -radius; dx <= radius; dx += 2)
+                int x = cx + dx;
+                int y = cy + dy;
+                if (!WorldGen.InWorld(x, y, 2)) continue;
+
+                var tile = Main.tile[x, y];
+                if (tile == null || !tile.active() ||
+                    !TryGetOreTrade(stage, tile.type, out string candidateTrade))
+                    continue;
+
+                if (y > cy + 15)
                 {
-                    int x = cx + dx, y = cy + dy;
-                    if (!WorldGen.InWorld(x, y, 2)) continue;
-                    var tile = Main.tile[x, y];
-                    if (tile == null || !tile.active()) continue;
-                    if (!TryGetOreTrade(stage, tile.type, out string candidateTrade)) continue;
-                    if (y > cy + 15)
-                    {
-                        int requiredPick = stage == "hardmode" ? 200 : stage == "iron_age" ? 40 : 35;
-                        if (bestPick < requiredPick) continue;
-                    }
-                    if (PathFinder.FindPath(plr, x, y) == null) continue;
-                    float distance = dx * dx + dy * dy;
-                    if (distance >= bestDistance) continue;
-                    bestDistance = distance;
-                    tx = x;
-                    ty = y;
-                    trade = candidateTrade;
+                    int requiredPick = stage == "hardmode" ? 200 : stage == "iron_age" ? 40 : 35;
+                    if (bestPick < requiredPick) continue;
                 }
+
+                candidates.Add((x, y, candidateTrade, dx * dx + dy * dy));
             }
         }
-        return trade.Length > 0;
+
+        foreach (var candidate in candidates
+                     .OrderBy(c => c.DistanceSquared)
+                     .Take(16))
+        {
+            if (PathFinder.FindPath(plr, candidate.X, candidate.Y) == null)
+                continue;
+
+            tx = candidate.X;
+            ty = candidate.Y;
+            trade = candidate.Trade;
+            return true;
+        }
+
+        return false;
     }
 
     private static bool TryGetOreTrade(string stage, int tileType, out string trade)
