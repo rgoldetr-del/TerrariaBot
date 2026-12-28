@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Terraria;
 using Terraria.ID;
+using TerrariaBot.Contracts;
 
 namespace FakePlayer;
 
@@ -212,17 +213,15 @@ internal static class BrainHttp
             int remaining = hasTtl
                 ? (int)Math.Clamp(order.ExpiresAtTick - Plugin.Tick, 0, int.MaxValue)
                 : 0;
-            string body = JsonSerializer.Serialize(new
-            {
-                contractVersion = ContractVersion,
-                seq = order.Seq,
-                kind = order.Kind,
-                x = order.X,
-                y = order.Y,
-                arg = order.Arg,
+            string body = JsonSerializer.Serialize(new BrainOrderEnvelope(
+                BrainContract.CurrentVersion,
+                order.Seq,
+                order.Kind,
+                order.X,
+                order.Y,
+                order.Arg,
                 hasTtl,
-                ttlTicks = remaining,
-            });
+                remaining));
             Write(context.Response, 200, body);
             return;
         }
@@ -245,7 +244,7 @@ internal static class BrainHttp
                 if (string.IsNullOrWhiteSpace(botName) ||
                     botName.Length > MaxBotNameLength ||
                     !root.TryGetProperty("contractVersion", out var versionElement) ||
-                    !versionElement.TryGetInt32(out int version) || version != ContractVersion ||
+                    !versionElement.TryGetInt32(out int version) || version != BrainContract.CurrentVersion ||
                     !root.TryGetProperty("seq", out var seqElement) ||
                     !seqElement.TryGetInt64(out long receivedSeq) || receivedSeq <= 0 ||
                     !root.TryGetProperty("done", out var doneElement) ||
@@ -341,15 +340,13 @@ internal static class BrainHttp
             closedDoors[i] = i < closedDoorSource.Length && closedDoorSource[i];
         }
 
-        return JsonSerializer.Serialize(new
-        {
-            contractVersion = ContractVersion,
+        return JsonSerializer.Serialize(new BrainTileMetadataEnvelope(
+            BrainContract.CurrentVersion,
             count,
             solid,
             solidTop,
             rope,
-            closedDoors,
-        });
+            closedDoors));
     }
 
     private static string ReadBody(HttpListenerRequest request)
