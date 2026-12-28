@@ -14,6 +14,8 @@ namespace TerrariaBot.ClientAdapter
         public const byte FrameCommand = 3;
         public const byte FrameEvent = 4;
         public const byte FrameAck = 5;
+        public const byte FrameWorldSnapshot = 6;
+        public const byte FrameWorldDelta = 7;
         public const int MaxFrameLength = 1024 * 1024;
     }
 
@@ -127,6 +129,77 @@ namespace TerrariaBot.ClientAdapter
         [DataMember(Name = "accepted", Order = 2)] public bool Accepted { get; set; }
         [DataMember(Name = "reason", Order = 3)] public string Reason { get; set; }
         [DataMember(Name = "tick", Order = 4)] public long Tick { get; set; }
+    }
+
+    [DataContract]
+    public sealed class WorldObjectDto
+    {
+        [DataMember(Name = "objectId", Order = 1)] public string ObjectId { get; set; }
+        [DataMember(Name = "category", Order = 2)] public string Category { get; set; }
+        [DataMember(Name = "typeId", Order = 3)] public int TypeId { get; set; }
+        [DataMember(Name = "x", Order = 4)] public float X { get; set; }
+        [DataMember(Name = "y", Order = 5)] public float Y { get; set; }
+        [DataMember(Name = "vx", Order = 6)] public float Vx { get; set; }
+        [DataMember(Name = "vy", Order = 7)] public float Vy { get; set; }
+        [DataMember(Name = "life", Order = 8)] public int Life { get; set; }
+        [DataMember(Name = "lifeMax", Order = 9)] public int LifeMax { get; set; }
+        [DataMember(Name = "stack", Order = 10)] public int Stack { get; set; }
+        [DataMember(Name = "owner", Order = 11)] public int Owner { get; set; }
+        [DataMember(Name = "damage", Order = 12)] public int Damage { get; set; }
+        [DataMember(Name = "timeLeft", Order = 13)] public int TimeLeft { get; set; }
+        [DataMember(Name = "target", Order = 14)] public int Target { get; set; }
+        [DataMember(Name = "direction", Order = 15)] public int Direction { get; set; }
+        [DataMember(Name = "friendly", Order = 16)] public bool Friendly { get; set; }
+        [DataMember(Name = "hostile", Order = 17)] public bool Hostile { get; set; }
+        [DataMember(Name = "boss", Order = 18)] public bool Boss { get; set; }
+        [DataMember(Name = "chaseable", Order = 19)] public bool Chaseable { get; set; }
+    }
+
+    [DataContract]
+    public sealed class WorldTileDto
+    {
+        [DataMember(Name = "x", Order = 1)] public int X { get; set; }
+        [DataMember(Name = "y", Order = 2)] public int Y { get; set; }
+        [DataMember(Name = "hasTile", Order = 3)] public bool HasTile { get; set; }
+        [DataMember(Name = "tileType", Order = 4)] public int TileType { get; set; }
+        [DataMember(Name = "wallType", Order = 5)] public int WallType { get; set; }
+        [DataMember(Name = "liquidAmount", Order = 6)] public int LiquidAmount { get; set; }
+        [DataMember(Name = "liquidType", Order = 7)] public int LiquidType { get; set; }
+        [DataMember(Name = "actuated", Order = 8)] public bool Actuated { get; set; }
+        [DataMember(Name = "halfBlock", Order = 9)] public bool HalfBlock { get; set; }
+        [DataMember(Name = "slope", Order = 10)] public int Slope { get; set; }
+    }
+
+    [DataContract]
+    public sealed class WorldSnapshotDto
+    {
+        [DataMember(Name = "protocolVersion", Order = 1)] public int ProtocolVersion { get; set; }
+        [DataMember(Name = "sessionId", Order = 2)] public string SessionId { get; set; }
+        [DataMember(Name = "seq", Order = 3)] public long Seq { get; set; }
+        [DataMember(Name = "tick", Order = 4)] public long Tick { get; set; }
+        [DataMember(Name = "timeUtc", Order = 5)] public string TimeUtc { get; set; }
+        [DataMember(Name = "centerTileX", Order = 6)] public int CenterTileX { get; set; }
+        [DataMember(Name = "centerTileY", Order = 7)] public int CenterTileY { get; set; }
+        [DataMember(Name = "tileRadiusX", Order = 8)] public int TileRadiusX { get; set; }
+        [DataMember(Name = "tileRadiusY", Order = 9)] public int TileRadiusY { get; set; }
+        [DataMember(Name = "tileDataAvailable", Order = 10)] public bool TileDataAvailable { get; set; }
+        [DataMember(Name = "npcs", Order = 11)] public List<WorldObjectDto> Npcs { get; set; }
+        [DataMember(Name = "items", Order = 12)] public List<WorldObjectDto> Items { get; set; }
+        [DataMember(Name = "projectiles", Order = 13)] public List<WorldObjectDto> Projectiles { get; set; }
+        [DataMember(Name = "tiles", Order = 14)] public List<WorldTileDto> Tiles { get; set; }
+    }
+
+    [DataContract]
+    public sealed class WorldDeltaDto
+    {
+        [DataMember(Name = "protocolVersion", Order = 1)] public int ProtocolVersion { get; set; }
+        [DataMember(Name = "sessionId", Order = 2)] public string SessionId { get; set; }
+        [DataMember(Name = "seq", Order = 3)] public long Seq { get; set; }
+        [DataMember(Name = "tick", Order = 4)] public long Tick { get; set; }
+        [DataMember(Name = "timeUtc", Order = 5)] public string TimeUtc { get; set; }
+        [DataMember(Name = "eventType", Order = 6)] public string EventType { get; set; }
+        [DataMember(Name = "object", Order = 7, EmitDefaultValue = false)] public WorldObjectDto Object { get; set; }
+        [DataMember(Name = "tile", Order = 8, EmitDefaultValue = false)] public WorldTileDto Tile { get; set; }
     }
 
     internal static class JsonCodec
