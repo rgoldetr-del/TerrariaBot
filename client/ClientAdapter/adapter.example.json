@@ -1,0 +1,12 @@
+{
+  "sessionId": "",
+  "pipeName": "TerrariaBot.Adapter.Bot",
+  "logPath": "C:\\TerrariaBot\\local\\adapter.log",
+  "autoJoinHost": "127.0.0.1",
+  "autoJoinPort": 7777,
+  "characterName": "BotTest",
+  "createCharacter": false,
+  "commandTtlMs": 750,
+  "telemetryEveryTicks": 5,
+  "autoJoinEnabled": false
+}

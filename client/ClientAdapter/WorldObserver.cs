@@ -1,0 +1,545 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+
+namespace TerrariaBot.ClientAdapter
+{
+    /// <summary>
+    /// Reads the live client world on Terraria's main thread. It sends one nearby-world
+    /// baseline per IPC session and incremental object/tile deltas afterwards.
+    /// Reflection is deliberately tolerant: optional members are omitted rather than
+    /// preventing the adapter from loading against a slightly different client build.
+    /// </summary>
+    internal sealed class WorldObserver
+    {
+        private const int EntityScanEveryTicks = 6;
+        private const int TileScanEveryTicks = 30;
+        private const int TileRadiusX = 32;
+        private const int TileRadiusY = 20;
+        private const float EntityRadiusPixels = 2400f;
+
+        private readonly Type _mainType;
+        private readonly FieldInfo _npcArrayField;
+        private readonly FieldInfo _itemArrayField;
+        private readonly FieldInfo _projectileArrayField;
+        private readonly FieldInfo _tileMapField;
+        private readonly FieldInfo _maxTilesXField;
+        private readonly FieldInfo _maxTilesYField;
+        private readonly PropertyInfo _tileIndexer;
+        private readonly MethodInfo _tileGetter;
+        private readonly Dictionary<string, MemberInfo> _memberCache = new Dictionary<string, MemberInfo>();
+        private readonly HashSet<string> _missingMembers = new HashSet<string>();
+
+        private Dictionary<string, WorldObjectDto> _visibleObjects = new Dictionary<string, WorldObjectDto>();
+        private Dictionary<long, WorldTileDto> _observedTiles = new Dictionary<long, WorldTileDto>();
+        private bool _baselineSent;
+        private bool _tileReadingDisabled;
+        private long _lastDroppedFrameCount;
+        private long _worldSequence;
+        private bool _availabilityLogged;
+
+        public WorldObserver(Assembly gameAssembly)
+        {
+            if (gameAssembly == null) throw new ArgumentNullException("gameAssembly");
+            _mainType = gameAssembly.GetType("Terraria.Main", false);
+            if (_mainType == null) throw new TypeLoadException("Terraria.Main was not found.");
+
+            _npcArrayField = FindStaticField(_mainType, "npc");
+            _itemArrayField = FindStaticField(_mainType, "item");
+            _projectileArrayField = FindStaticField(_mainType, "projectile");
+            _tileMapField = FindStaticField(_mainType, "tile");
+            _maxTilesXField = FindStaticField(_mainType, "maxTilesX");
+            _maxTilesYField = FindStaticField(_mainType, "maxTilesY");
+
+            Type tileMapType = _tileMapField == null ? null : _tileMapField.FieldType;
+            if (tileMapType != null)
+            {
+                foreach (PropertyInfo property in tileMapType.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                {
+                    ParameterInfo[] parameters = property.GetIndexParameters();
+                    if (parameters.Length == 2 &&
+                        parameters[0].ParameterType == typeof(int) &&
+                        parameters[1].ParameterType == typeof(int) &&
+                        property.GetGetMethod(true) != null)
+                    {
+                        _tileIndexer = property;
+                        break;
+                    }
+                }
+
+                if (_tileIndexer == null)
+                {
+                    _tileGetter = tileMapType.GetMethod("get_Item",
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                        null, new[] { typeof(int), typeof(int) }, null);
+                }
+            }
+        }
+
+        public void Reset()
+        {
+            _baselineSent = false;
+            _visibleObjects.Clear();
+            _observedTiles.Clear();
+            _worldSequence = 0;
+        }
+
+        public void Observe(GameSnapshot player, long tick, string sessionId, PipeTransport pipe)
+        {
+            if (player == null || pipe == null || !pipe.IsConnected ||
+                !player.InWorld || !player.PlayerActive || player.PlayerDead)
+            {
+                return;
+            }
+
+            long dropped = pipe.DroppedFrames;
+            if (dropped > _lastDroppedFrameCount)
+            {
+                _lastDroppedFrameCount = dropped;
+                Reset();
+                Log.Write("world_resync_required droppedFrames=" + dropped);
+            }
+
+            if (tick % EntityScanEveryTicks != 0 && _baselineSent)
+            {
+                if (!_tileReadingDisabled && tick % TileScanEveryTicks == 0)
+                {
+                    ScanTiles(player, tick, sessionId, pipe, false);
+                }
+                return;
+            }
+
+            Dictionary<string, WorldObjectDto> currentVisible = new Dictionary<string, WorldObjectDto>();
+            HashSet<string> allActiveIds = new HashSet<string>();
+            ReadEntityArray(_npcArrayField, "npc", player, currentVisible, allActiveIds);
+            ReadEntityArray(_itemArrayField, "item", player, currentVisible, allActiveIds);
+            ReadEntityArray(_projectileArrayField, "projectile", player, currentVisible, allActiveIds);
+
+            if (!_baselineSent)
+            {
+                List<WorldTileDto> tiles = ScanTiles(player, tick, sessionId, pipe, true);
+                var snapshot = new WorldSnapshotDto
+                {
+                    ProtocolVersion = Protocol.Version,
+                    SessionId = sessionId,
+                    Seq = ++_worldSequence,
+                    Tick = tick,
+                    TimeUtc = UtcNow(),
+                    CenterTileX = (int)Math.Floor(player.X / 16.0),
+                    CenterTileY = (int)Math.Floor(player.Y / 16.0),
+                    TileRadiusX = TileRadiusX,
+                    TileRadiusY = TileRadiusY,
+                    TileDataAvailable = !_tileReadingDisabled && _tileMapField != null && (_tileIndexer != null || _tileGetter != null),
+                    Npcs = FilterByCategory(currentVisible, "npc"),
+                    Items = FilterByCategory(currentVisible, "item"),
+                    Projectiles = FilterByCategory(currentVisible, "projectile"),
+                    Tiles = tiles ?? new List<WorldTileDto>()
+                };
+                bool snapshotQueued = pipe.EnqueueJson(Protocol.FrameWorldSnapshot, snapshot);
+                if (!snapshotQueued)
+                {
+                    _baselineSent = false;
+                    return;
+                }
+                _visibleObjects = currentVisible;
+                _baselineSent = true;
+                _lastDroppedFrameCount = pipe.DroppedFrames;
+                Log.Write("world_baseline_sent tick=" + tick +
+                          " npcs=" + snapshot.Npcs.Count +
+                          " items=" + snapshot.Items.Count +
+                          " projectiles=" + snapshot.Projectiles.Count +
+                          " tiles=" + snapshot.Tiles.Count +
+                          " tileAvailable=" + snapshot.TileDataAvailable);
+                return;
+            }
+
+            foreach (KeyValuePair<string, WorldObjectDto> pair in currentVisible)
+            {
+                WorldObjectDto previous;
+                if (!_visibleObjects.TryGetValue(pair.Key, out previous))
+                {
+                    EmitObjectDelta(pipe, tick, sessionId, pair.Value, SpawnEvent(pair.Value.Category));
+                    continue;
+                }
+
+                if (HasMaterialChange(previous, pair.Value))
+                {
+                    EmitObjectDelta(pipe, tick, sessionId, pair.Value, ChangedEvent(pair.Value.Category));
+                }
+            }
+
+            foreach (KeyValuePair<string, WorldObjectDto> pair in _visibleObjects)
+            {
+                if (currentVisible.ContainsKey(pair.Key))
+                {
+                    continue;
+                }
+
+                WorldObjectDto previous = pair.Value;
+                bool stillActive = allActiveIds.Contains(pair.Key);
+                EmitObjectDelta(pipe, tick, sessionId, previous,
+                    stillActive ? LeftRangeEvent(previous.Category) : RemovedEvent(previous.Category));
+            }
+
+            _visibleObjects = currentVisible;
+            if (!_tileReadingDisabled && tick % TileScanEveryTicks == 0)
+            {
+                ScanTiles(player, tick, sessionId, pipe, false);
+            }
+        }
+
+        private void ReadEntityArray(
+            FieldInfo arrayField,
+            string category,
+            GameSnapshot player,
+            Dictionary<string, WorldObjectDto> visible,
+            HashSet<string> allActiveIds)
+        {
+            if (arrayField == null)
+            {
+                return;
+            }
+
+            Array entities = arrayField.GetValue(null) as Array;
+            if (entities == null)
+            {
+                return;
+            }
+
+            float maxDistanceSquared = EntityRadiusPixels * EntityRadiusPixels;
+            for (int i = 0; i < entities.Length; i++)
+            {
+                object entity = entities.GetValue(i);
+                if (entity == null || !ReadBool(entity, false, "active"))
+                {
+                    continue;
+                }
+
+                string objectId = category + ":" + i;
+                allActiveIds.Add(objectId);
+                WorldObjectDto state = ReadEntity(entity, category, i);
+                float dx = state.X - player.X;
+                float dy = state.Y - player.Y;
+                if (dx * dx + dy * dy <= maxDistanceSquared)
+                {
+                    visible[objectId] = state;
+                }
+            }
+        }
+
+        private WorldObjectDto ReadEntity(object entity, string category, int index)
+        {
+            object position = ReadMember(entity, "position");
+            object velocity = ReadMember(entity, "velocity");
+            return new WorldObjectDto
+            {
+                ObjectId = category + ":" + index,
+                Category = category,
+                TypeId = ReadInt(entity, 0, "type"),
+                X = ReadVector(position, "X", "x"),
+                Y = ReadVector(position, "Y", "y"),
+                Vx = ReadVector(velocity, "X", "x"),
+                Vy = ReadVector(velocity, "Y", "y"),
+                Life = ReadInt(entity, 0, "life"),
+                LifeMax = ReadInt(entity, 0, "lifeMax", "lifeMax2"),
+                Stack = ReadInt(entity, 0, "stack"),
+                Owner = ReadInt(entity, -1, "owner"),
+                Damage = ReadInt(entity, 0, "damage"),
+                TimeLeft = ReadInt(entity, 0, "timeLeft"),
+                Target = ReadInt(entity, -1, "target"),
+                Direction = ReadInt(entity, 0, "direction"),
+                Friendly = ReadBool(entity, false, "friendly"),
+                Hostile = ReadBool(entity, false, "hostile"),
+                Boss = ReadBool(entity, false, "boss"),
+                Chaseable = ReadBool(entity, false, "chaseable")
+            };
+        }
+
+        private static bool HasMaterialChange(WorldObjectDto oldValue, WorldObjectDto newValue)
+        {
+            float dx = oldValue.X - newValue.X;
+            float dy = oldValue.Y - newValue.Y;
+            float dvx = oldValue.Vx - newValue.Vx;
+            float dvy = oldValue.Vy - newValue.Vy;
+            return oldValue.TypeId != newValue.TypeId ||
+                   oldValue.Life != newValue.Life ||
+                   oldValue.LifeMax != newValue.LifeMax ||
+                   oldValue.Stack != newValue.Stack ||
+                   oldValue.Owner != newValue.Owner ||
+                   oldValue.Damage != newValue.Damage ||
+                   oldValue.Target != newValue.Target ||
+                   oldValue.Direction != newValue.Direction ||
+                   oldValue.Friendly != newValue.Friendly ||
+                   oldValue.Hostile != newValue.Hostile ||
+                   oldValue.Boss != newValue.Boss ||
+                   oldValue.Chaseable != newValue.Chaseable ||
+                   dx * dx + dy * dy >= 64f ||
+                   dvx * dvx + dvy * dvy >= 0.25f;
+        }
+
+        private List<WorldTileDto> ScanTiles(
+            GameSnapshot player,
+            long tick,
+            string sessionId,
+            PipeTransport pipe,
+            bool baseline)
+        {
+            var result = new List<WorldTileDto>();
+            if (_tileReadingDisabled || _tileMapField == null || (_tileIndexer == null && _tileGetter == null))
+            {
+                return result;
+            }
+
+            try
+            {
+                object tileMap = _tileMapField.GetValue(null);
+                if (tileMap == null)
+                {
+                    return result;
+                }
+
+                int maxX = ReadStaticInt(_maxTilesXField, int.MaxValue);
+                int maxY = ReadStaticInt(_maxTilesYField, int.MaxValue);
+                int centerX = (int)Math.Floor(player.X / 16.0);
+                int centerY = (int)Math.Floor(player.Y / 16.0);
+                int minX = Math.Max(1, centerX - TileRadiusX);
+                int maxScanX = Math.Min(maxX - 1, centerX + TileRadiusX);
+                int minY = Math.Max(1, centerY - TileRadiusY);
+                int maxScanY = Math.Min(maxY - 1, centerY + TileRadiusY);
+                var current = new Dictionary<long, WorldTileDto>();
+
+                for (int x = minX; x <= maxScanX; x++)
+                {
+                    for (int y = minY; y <= maxScanY; y++)
+                    {
+                        object tile = _tileIndexer != null
+                            ? _tileIndexer.GetValue(tileMap, new object[] { x, y })
+                            : _tileGetter.Invoke(tileMap, new object[] { x, y });
+                        if (tile == null)
+                        {
+                            continue;
+                        }
+
+                        var cell = ReadTile(tile, x, y);
+                        long key = TileKey(x, y);
+                        current[key] = cell;
+                        result.Add(cell);
+                    }
+                }
+
+                if (!baseline)
+                {
+                    foreach (KeyValuePair<long, WorldTileDto> pair in current)
+                    {
+                        WorldTileDto oldTile;
+                        if (!_observedTiles.TryGetValue(pair.Key, out oldTile))
+                        {
+                            EmitTileDelta(pipe, tick, sessionId, pair.Value, "TileObserved");
+                        }
+                        else if (!SameTile(oldTile, pair.Value))
+                        {
+                            EmitTileDelta(pipe, tick, sessionId, pair.Value, "TileChanged");
+                        }
+                    }
+                }
+
+                _observedTiles = current;
+                if (!_availabilityLogged)
+                {
+                    _availabilityLogged = true;
+                    Log.Write("world_tile_observer_available indexed=" + result.Count);
+                }
+            }
+            catch (Exception ex)
+            {
+                _tileReadingDisabled = true;
+                Log.Write("world_tile_observer_disabled: " + ex.GetType().Name + ": " + ex.Message);
+                _observedTiles.Clear();
+                result.Clear();
+            }
+
+            return result;
+        }
+
+        private WorldTileDto ReadTile(object tile, int x, int y)
+        {
+            return new WorldTileDto
+            {
+                X = x,
+                Y = y,
+                HasTile = ReadBool(tile, false, "HasTile", "hasTile"),
+                TileType = ReadInt(tile, 0, "TileType", "type"),
+                WallType = ReadInt(tile, 0, "WallType", "wall"),
+                LiquidAmount = ReadInt(tile, 0, "LiquidAmount", "liquid"),
+                LiquidType = ReadInt(tile, 0, "LiquidType", "liquidType"),
+                Actuated = ReadBool(tile, false, "IsActuated", "isActuated"),
+                HalfBlock = ReadBool(tile, false, "IsHalfBlock", "halfBrick"),
+                Slope = ReadInt(tile, 0, "Slope", "slope")
+            };
+        }
+
+        private void EmitObjectDelta(PipeTransport pipe, long tick, string sessionId, WorldObjectDto value, string eventType)
+        {
+            pipe.EnqueueJson(Protocol.FrameWorldDelta, new WorldDeltaDto
+            {
+                ProtocolVersion = Protocol.Version,
+                SessionId = sessionId,
+                Seq = ++_worldSequence,
+                Tick = tick,
+                TimeUtc = UtcNow(),
+                EventType = eventType,
+                Object = value
+            });
+        }
+
+        private void EmitTileDelta(PipeTransport pipe, long tick, string sessionId, WorldTileDto value, string eventType)
+        {
+            pipe.EnqueueJson(Protocol.FrameWorldDelta, new WorldDeltaDto
+            {
+                ProtocolVersion = Protocol.Version,
+                SessionId = sessionId,
+                Seq = ++_worldSequence,
+                Tick = tick,
+                TimeUtc = UtcNow(),
+                EventType = eventType,
+                Tile = value
+            });
+        }
+
+        private static List<WorldObjectDto> FilterByCategory(
+            Dictionary<string, WorldObjectDto> values,
+            string category)
+        {
+            var result = new List<WorldObjectDto>();
+            foreach (WorldObjectDto value in values.Values)
+            {
+                if (string.Equals(value.Category, category, StringComparison.Ordinal))
+                {
+                    result.Add(value);
+                }
+            }
+            return result;
+        }
+
+        private static bool SameTile(WorldTileDto a, WorldTileDto b)
+        {
+            return a.HasTile == b.HasTile &&
+                   a.TileType == b.TileType &&
+                   a.WallType == b.WallType &&
+                   a.LiquidAmount == b.LiquidAmount &&
+                   a.LiquidType == b.LiquidType &&
+                   a.Actuated == b.Actuated &&
+                   a.HalfBlock == b.HalfBlock &&
+                   a.Slope == b.Slope;
+        }
+
+        private static long TileKey(int x, int y)
+        {
+            return ((long)x << 32) | (uint)y;
+        }
+
+        private static string SpawnEvent(string category)
+        {
+            if (category == "npc") return "NpcSpawned";
+            if (category == "item") return "ItemAppeared";
+            return "ProjectileSpawned";
+        }
+
+        private static string ChangedEvent(string category)
+        {
+            if (category == "npc") return "NpcStateChanged";
+            if (category == "item") return "ItemStateChanged";
+            return "ProjectileStateChanged";
+        }
+
+        private static string RemovedEvent(string category)
+        {
+            if (category == "npc") return "NpcRemoved";
+            if (category == "item") return "ItemDespawned";
+            return "ProjectileDestroyed";
+        }
+
+        private static string LeftRangeEvent(string category)
+        {
+            if (category == "npc") return "NpcLeftObservationRange";
+            if (category == "item") return "ItemLeftObservationRange";
+            return "ProjectileLeftObservationRange";
+        }
+
+        private static string UtcNow()
+        {
+            return DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+        }
+
+        private static FieldInfo FindStaticField(Type type, string name)
+        {
+            return type.GetField(name, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        }
+
+        private int ReadInt(object target, int fallback, params string[] names)
+        {
+            object value = ReadMember(target, names);
+            if (value == null) return fallback;
+            try { return Convert.ToInt32(value); } catch { return fallback; }
+        }
+
+        private bool ReadBool(object target, bool fallback, params string[] names)
+        {
+            object value = ReadMember(target, names);
+            if (value == null) return fallback;
+            try { return Convert.ToBoolean(value); } catch { return fallback; }
+        }
+
+        private float ReadVector(object vector, params string[] names)
+        {
+            object value = ReadMember(vector, names);
+            if (value == null) return 0f;
+            try { return Convert.ToSingle(value); } catch { return 0f; }
+        }
+
+        private object ReadMember(object target, params string[] names)
+        {
+            if (target == null) return null;
+            Type type = target.GetType();
+            for (int i = 0; i < names.Length; i++)
+            {
+                string cacheKey = type.FullName + "|" + names[i];
+                MemberInfo member;
+                if (!_memberCache.TryGetValue(cacheKey, out member))
+                {
+                    if (_missingMembers.Contains(cacheKey))
+                    {
+                        continue;
+                    }
+                    member = (MemberInfo)type.GetField(names[i], BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                        ?? type.GetProperty(names[i], BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    if (member == null)
+                    {
+                        _missingMembers.Add(cacheKey);
+                        continue;
+                    }
+                    _memberCache[cacheKey] = member;
+                }
+
+                try
+                {
+                    FieldInfo field = member as FieldInfo;
+                    if (field != null) return field.GetValue(target);
+                    PropertyInfo property = member as PropertyInfo;
+                    if (property != null && property.GetIndexParameters().Length == 0)
+                        return property.GetValue(target, null);
+                }
+                catch
+                {
+                }
+            }
+            return null;
+        }
+
+        private static int ReadStaticInt(FieldInfo field, int fallback)
+        {
+            if (field == null) return fallback;
+            try { return Convert.ToInt32(field.GetValue(null)); } catch { return fallback; }
+        }
+    }
+}

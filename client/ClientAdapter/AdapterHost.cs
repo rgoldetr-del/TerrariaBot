@@ -17,7 +17,13 @@ namespace TerrariaBot.ClientAdapter
         private static AdapterConfig _config;
         private static GameRefs _game;
         private static PipeTransport _pipe;
+        private static WorldObserver _worldObserver;
         private static string _sessionId;
+        private static bool _postUpdatePending;
+        private static string _pendingStatus;
+        private static string _pendingReason;
+        private static string _pendingApplied;
+        private static int _pendingHotbar;
 
         private static long _tick;
         private static long _eventSeq;
@@ -65,6 +71,15 @@ namespace TerrariaBot.ClientAdapter
 
             _game = new GameRefs(gameAssembly);
             Log.Write("game_assembly location=" + gameAssembly.Location + " version=" + _game.GameVersion);
+            try
+            {
+                _worldObserver = new WorldObserver(gameAssembly);
+                Log.Write("world_observer_initialized");
+            }
+            catch (Exception ex)
+            {
+                Log.Write("world_observer_init_failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
 
             // Subscribe synchronously before WindowsLaunch.Main starts the engine.
             SubscribeEvent(_game.OnTickInternal, "OnInternalTick");
@@ -142,6 +157,7 @@ namespace TerrariaBot.ClientAdapter
 
         private static void OnThirdPartyTick()
         {
+            UpdateIpcConnectionState(_pipe != null && _pipe.IsConnected);
             try
             {
                 BootstrapAutoJoin();
@@ -150,6 +166,63 @@ namespace TerrariaBot.ClientAdapter
             {
                 _bootstrapDone = true;
                 Log.Write("autojoin_exception: " + ex);
+            }
+
+            // Main raises this event once before input and once after world simulation.
+            // OnInternalTick marks the pending frame; this callback flushes only the
+            // post-simulation observation, avoiding the early callback.
+            if (_postUpdatePending)
+            {
+                _postUpdatePending = false;
+                try
+                {
+                    FlushPostUpdateObservation();
+                }
+                catch (Exception ex)
+                {
+                    Log.Write("post_update_observation_exception tick=" + _tick + " " +
+                              ex.GetType().Name + ": " + ex.Message);
+                }
+            }
+        }
+
+        private static void UpdateIpcConnectionState(bool connected)
+        {
+            if (connected == _lastConnected)
+            {
+                return;
+            }
+
+            _lastConnected = connected;
+            int connections = _pipe == null ? 0 : _pipe.ConnectionCount;
+            Log.Write("ipc_state connected=" + connected + " connections=" + connections + " tick=" + _tick);
+            if (_worldObserver != null)
+            {
+                _worldObserver.Reset();
+            }
+
+            if (connected)
+            {
+                var hello = new HelloDto
+                {
+                    ProtocolVersion = Protocol.Version,
+                    SessionId = _sessionId,
+                    AdapterVersion = AdapterVersion,
+                    GameVersion = _game.GameVersion,
+                    ProcessId = Process.GetCurrentProcess().Id,
+                    Is64BitProcess = Environment.Is64BitProcess
+                };
+                _pipe.EnqueueJson(Protocol.FrameHello, hello);
+                EmitEvent("IpcConnected", "connections=" + connections);
+            }
+            else
+            {
+                _activeKeys = null;
+                _activeAimX = -1;
+                _activeAimY = -1;
+                _hotbarPulse = 0;
+                _commandExpiresUtc = DateTime.MinValue;
+                EmitEvent("IpcDisconnected", "tick=" + _tick);
             }
         }
 
@@ -244,29 +317,8 @@ namespace TerrariaBot.ClientAdapter
             }
 
             bool connected = _pipe != null && _pipe.IsConnected;
-            if (connected != _lastConnected)
-            {
-                _lastConnected = connected;
-                Log.Write("ipc_state connected=" + connected + " connections=" + _pipe.ConnectionCount + " tick=" + _tick);
-                if (connected)
-                {
-                    var hello = new HelloDto
-                    {
-                        ProtocolVersion = Protocol.Version,
-                        SessionId = _sessionId,
-                        AdapterVersion = AdapterVersion,
-                        GameVersion = _game.GameVersion,
-                        ProcessId = Process.GetCurrentProcess().Id,
-                        Is64BitProcess = Environment.Is64BitProcess
-                    };
-                    _pipe.EnqueueJson(Protocol.FrameHello, hello);
-                    EmitEvent("IpcConnected", "connections=" + _pipe.ConnectionCount);
-                }
-                else
-                {
-                    EmitEvent("IpcDisconnected", "tick=" + _tick);
-                }
-            }
+            UpdateIpcConnectionState(connected);
+            connected = _lastConnected;
 
             DrainCommands();
 
@@ -351,17 +403,49 @@ namespace TerrariaBot.ClientAdapter
                 EmitEvent("InputStateChanged", detail);
             }
 
-            if (snap != null && _tick % 600 == 0)
+            _pendingStatus = status;
+            _pendingReason = reason;
+            _pendingApplied = applied;
+            _pendingHotbar = hotbar;
+            _postUpdatePending = true;
+        }
+
+        private static void FlushPostUpdateObservation()
+        {
+            bool connected = _pipe != null && _pipe.IsConnected;
+            if (!connected)
             {
-                Log.Write("heartbeat tick=" + _tick + " status=" + status + " reason=" + reason +
-                          " x=" + snap.X.ToString("0.0") + " y=" + snap.Y.ToString("0.0") +
-                          " life=" + snap.Life + " controlRight=" + snap.ControlRight +
-                          " applied=" + applied + " dropped=" + _pipe.DroppedFrames);
+                if (_worldObserver != null) _worldObserver.Reset();
+                return;
             }
 
-            if (connected && snap != null && _tick % _config.TelemetryEveryTicks == 0)
+            // This callback runs after DoUpdateInWorld, so these values include the
+            // movement/physics result of the command applied in the preceding internal tick.
+            GameSnapshot postUpdate = _game.ReadSnapshot();
+            if (postUpdate != null && postUpdate.InWorld && postUpdate.PlayerActive)
             {
-                SendTelemetry(snap, status, reason, applied, hotbar);
+                if (_worldObserver != null)
+                {
+                    _worldObserver.Observe(postUpdate, _tick, _sessionId, _pipe);
+                }
+            }
+            else if (_worldObserver != null)
+            {
+                _worldObserver.Reset();
+            }
+
+            if (postUpdate != null && _tick % _config.TelemetryEveryTicks == 0)
+            {
+                SendTelemetry(postUpdate, _pendingStatus, _pendingReason, _pendingApplied, _pendingHotbar);
+            }
+
+            if (postUpdate != null && _tick % 600 == 0)
+            {
+                Log.Write("heartbeat tick=" + _tick + " status=" + _pendingStatus +
+                          " reason=" + _pendingReason +
+                          " x=" + postUpdate.X.ToString("0.0") + " y=" + postUpdate.Y.ToString("0.0") +
+                          " life=" + postUpdate.Life + " controlRight=" + postUpdate.ControlRight +
+                          " applied=" + _pendingApplied + " dropped=" + _pipe.DroppedFrames);
             }
         }
 

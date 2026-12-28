@@ -18,6 +18,8 @@ internal static class Program
     private const byte FrameCommand = 3;
     private const byte FrameEvent = 4;
     private const byte FrameAck = 5;
+    private const byte FrameWorldSnapshot = 6;
+    private const byte FrameWorldDelta = 7;
 
     private static readonly object OutLock = new();
     private static StreamWriter? _logWriter;
@@ -28,6 +30,9 @@ internal static class Program
     private static readonly List<int> SelectedSlots = new();
     private static readonly List<string> AppliedKeys = new();
     private static readonly List<long> AckIds = new();
+    private static int WorldSnapshotCount;
+    private static int WorldDeltaCount;
+    private static int WorldTileCount;
     private static string? _sessionId;
 
     private static async Task<int> Main(string[] args)
@@ -184,6 +189,8 @@ internal static class Program
             FrameTelemetry => "telemetry",
             FrameEvent => "event",
             FrameAck => "ack",
+            FrameWorldSnapshot => "world_snapshot",
+            FrameWorldDelta => "world_delta",
             _ => "unknown_" + kind
         };
         Log(kindName, json);
@@ -220,6 +227,14 @@ internal static class Program
                     break;
                 case FrameAck:
                     if (doc.RootElement.TryGetProperty("id", out var id)) AckIds.Add(id.GetInt64());
+                    break;
+                case FrameWorldSnapshot:
+                    WorldSnapshotCount++;
+                    if (doc.RootElement.TryGetProperty("tiles", out var tiles) && tiles.ValueKind == JsonValueKind.Array)
+                        WorldTileCount += tiles.GetArrayLength();
+                    break;
+                case FrameWorldDelta:
+                    WorldDeltaCount++;
                     break;
             }
         }
@@ -274,7 +289,37 @@ internal static class Program
             if (decoded == null || decoded.AimTileX != 123 || decoded.AimTileY != 456)
                 throw new InvalidOperationException("Explicit aim coordinates did not round-trip.");
 
-            Console.WriteLine("Adapter protocol selftest passed.");
+            var world = new WorldSnapshotDto
+            {
+                ProtocolVersion = Protocol.Version,
+                SessionId = "self-test-session",
+                Seq = 1,
+                Tick = 60,
+                TimeUtc = DateTime.UtcNow.ToString("O"),
+                CenterTileX = 100,
+                CenterTileY = 200,
+                TileRadiusX = 32,
+                TileRadiusY = 20,
+                TileDataAvailable = true,
+                Npcs = new List<WorldObjectDto>
+                {
+                    new WorldObjectDto { ObjectId = "npc:4", Category = "npc", TypeId = 3, X = 1600, Y = 3200, Life = 45 }
+                },
+                Items = new List<WorldObjectDto>(),
+                Projectiles = new List<WorldObjectDto>(),
+                Tiles = new List<WorldTileDto>
+                {
+                    new WorldTileDto { X = 100, Y = 200, HasTile = true, TileType = 1 }
+                }
+            };
+            byte[] worldBytes = JsonCodec.Serialize(world);
+            var worldDecoded = JsonCodec.Deserialize<WorldSnapshotDto>(worldBytes);
+            if (worldDecoded == null || worldDecoded.Npcs.Count != 1 ||
+                worldDecoded.Npcs[0].TypeId != 3 || worldDecoded.Tiles.Count != 1 ||
+                worldDecoded.Tiles[0].TileType != 1)
+                throw new InvalidOperationException("World snapshot DTO did not round-trip.");
+
+            Console.WriteLine("Adapter protocol selftest passed (commands, nullable aim, world snapshot).");
             return 0;
         }
         catch (Exception ex)
@@ -366,6 +411,7 @@ internal static class Program
                 string.Join(",", SelectedSlots), string.Join("\",\"", AppliedKeys));
             Log("SUMMARY", summary);
             Console.WriteLine(summary);
+            Console.WriteLine($"worldSnapshots={WorldSnapshotCount} worldDeltas={WorldDeltaCount} baselineTiles={WorldTileCount}");
         }
         catch (Exception ex)
         {
