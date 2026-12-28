@@ -1,4 +1,5 @@
 using Microsoft.Xna.Framework;
+using TrProtocol.NetPackets;
 
 namespace TerrariaBot.Client;
 
@@ -12,6 +13,25 @@ internal readonly record struct NpcCombatant(
 
 internal sealed class BodyCombat
 {
+    /// <summary>
+    /// Reads NPC life from SyncNPC. Bit1[7] means full HP and omits the HP fields,
+    /// so the previous life (or a positive alive sentinel) must be preserved.
+    /// This only parses NPC state; it never calculates or sends player damage.
+    /// </summary>
+    internal static bool TryReadNpcLife(SyncNPC npc, int previousLife, out int life)
+    {
+        if (npc.Bit1[7])
+        {
+            life = Math.Max(1, previousLife);
+            return true;
+        }
+
+        life = npc.HP > 0 ? npc.HP :
+            npc.ShortHP > 0 ? npc.ShortHP :
+            Math.Max(0, (int)npc.PrettyShortHP);
+        return life > 0;
+    }
+
     // Health and death are server-authoritative. A client may predict knockback visually,
     // but it must never manufacture PlayerHurtV2, PlayerHealth or PlayerDeathV2 packets.
     public int StatLife { get; private set; } = 100;
