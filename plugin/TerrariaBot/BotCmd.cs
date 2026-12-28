@@ -213,6 +213,33 @@ internal static class BotCmd
         }
     }
 
+    /// <summary>Удалить зависшие BotClient process и отсоединить их гибридных игроков.</summary>
+    internal static void UpdateBodies()
+    {
+        foreach (var (name, process) in BodyProcesses.ToArray())
+        {
+            bool exited;
+            try { exited = process.HasExited; }
+            catch { exited = true; }
+            if (!exited) continue;
+
+            try { process.Dispose(); } catch { }
+            BodyProcesses.Remove(name);
+            HybridBodies.Remove(name);
+
+            int index = Array.FindIndex(Fakes, fake =>
+                fake != null && fake.External &&
+                string.Equals(fake.TSPlayer?.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (index >= 0 && Fakes[index] is DummyPlayer dummy)
+            {
+                try { dummy.Close(); } catch { }
+                Fakes[index] = null;
+            }
+
+            Plugin.LogError($"[body] BotClient process for '{name}' exited; hybrid player detached");
+        }
+    }
+
     internal static bool IsBodyRunning(string name)
     {
         if (!BodyProcesses.TryGetValue(name, out var process)) return false;
