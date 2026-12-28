@@ -50,7 +50,15 @@ internal static class HybridBodies
                 continue;
             }
 
-            if (Plugin.Tick - pending.StartedAtTick < LoginTimeoutTicks)
+            long pendingTicks = Plugin.Tick - pending.StartedAtTick;
+            if (pendingTicks > 2 * 60 && !BotCmd.IsBodyRunning(name))
+            {
+                Waiting.Remove(name);
+                Plugin.LogError($"[body] {name}: BotClient завершился до входа на сервер");
+                continue;
+            }
+
+            if (pendingTicks < LoginTimeoutTicks)
                 continue;
 
             Waiting.Remove(name);
