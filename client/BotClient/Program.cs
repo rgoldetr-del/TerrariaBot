@@ -537,6 +537,7 @@ internal sealed class BotSession
     private readonly Dictionary<short, (Vector2 Position, short ItemType, short Stack, byte Prefix)> _droppedItems = new();
     private readonly Dictionary<int, NpcCombatant> _npcSnapshots = new();
     private readonly Dictionary<int, long> _npcSeenAtMs = new();
+    private readonly HashSet<short> _unknownNpcTypesLogged = new();
 
     private Thread? _tickThread;
     private Timer? _heartbeatTimer;
@@ -999,8 +1000,18 @@ internal sealed class BotSession
                 case "explore":
                 case "mine":
                 case "gather":
+                    SetOrderPath(kind, target);
+                    break;
                 case "attack":
                 case "fight":
+                    if (!_worldActions.SelectBestWeaponSlot())
+                    {
+                        CompleteActiveOrder("failed");
+                        Program.Log($"[combat] no usable weapon for order seq={seq}");
+                        break;
+                    }
+                    SetOrderPath(kind, target);
+                    break;
                 case "build":
                 case "chest":
                 case "item":
@@ -1270,8 +1281,19 @@ internal sealed class BotSession
                         break;
                     }
                     if (Vector2.Distance(npcPosition, _body.Center) <= 64f)
-                        _combatActions.Strike(npcSlot, 10, 2f, Random.Shared.Next(100) < 10,
-                            npcPosition, _body.Center, 15, npcSnapshot.Generation);
+                    {
+                        var weapon = _worldActions.GetSelectedWeaponStats();
+                        if (weapon.Damage <= 0)
+                        {
+                            CompleteActiveOrder("failed");
+                            Program.Log($"[combat] selected slot={_worldActions.SelectedSlot} has no usable weapon damage");
+                            break;
+                        }
+
+                        _combatActions.Strike(npcSlot, weapon.Damage, weapon.Knockback,
+                            Random.Shared.Next(100) < weapon.Crit, npcPosition, _body.Center,
+                            weapon.UseAnimation, npcSnapshot.Generation);
+                    }
                 }
                 else if (_activeActionStartedMs == 0)
                     _activeActionStartedMs = now;
@@ -1573,7 +1595,13 @@ internal sealed class BotSession
                 break;
 
             case SyncEquipment equipment:
-                _worldActions.SyncInventory((byte)Math.Clamp((int)equipment.ItemSlot, 0, 255), equipment.ItemType, equipment.Stack, equipment.Prefix);
+                if (IsOwnSlot(equipment.PlayerSlot))
+                {
+                    _worldActions.SyncInventory((byte)Math.Clamp((int)equipment.ItemSlot, 0, 255),
+                        equipment.ItemType, equipment.Stack, equipment.Prefix);
+                    lock (_stateLock)
+                        _defense = _worldActions.GetPlayerDefense();
+                }
                 break;
 
             case SyncNPC npc:
@@ -1586,6 +1614,8 @@ internal sealed class BotSession
                     {
                         bool hasCombatStats = NpcCombatCatalog.TryGetCombatStats(
                             npc.NPCType, out int baseDamage, out int width, out int height);
+                        if (!hasCombatStats && _unknownNpcTypesLogged.Add(npc.NPCType))
+                            Program.Log($"[combat] unknown NPC stats: type={npc.NPCType}; incoming damage simulation disabled until catalog is verified");
                         int damage = hasCombatStats
                             ? Math.Max(1, (int)MathF.Round(baseDamage *
                                 (npc.StrengthMultiplier > 0f ? npc.StrengthMultiplier : 1f)))
