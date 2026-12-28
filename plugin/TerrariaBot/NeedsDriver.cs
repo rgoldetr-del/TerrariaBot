@@ -73,10 +73,12 @@ internal static class NeedsDriver
                 return;
             }
 
-            if (HasEnemyNear(plr, EnemyNearTiles))
+            var retreatEnemy = FindNearestEnemy(plr);
+            if (retreatEnemy != null &&
+                TryGetRetreatTarget(plr, retreatEnemy, out int retreatX, out int retreatY))
             {
-                if (BrainHttp.SetOrder(name, "rest", 0, 0, "retreat", RetreatHoldTicks))
-                    LogHybrid(name, "rest retreat: no healing potion and enemy nearby");
+                if (BrainHttp.SetOrder(name, "goto", retreatX, retreatY, "retreat", RetreatHoldTicks))
+                    LogHybrid(name, $"retreat from npc={retreatEnemy.whoAmI} -> ({retreatX},{retreatY})");
                 return;
             }
         }
@@ -194,6 +196,32 @@ internal static class NeedsDriver
         }
         if (power <= 0) power = 35;
         return $"{trade}|{power}|{animation}|{selectedSlot}";
+    }
+
+    private static bool TryGetRetreatTarget(Player plr, NPC enemy, out int targetX, out int targetY)
+    {
+        int cx = (int)(plr.Center.X / 16f);
+        int cy = (int)(plr.Center.Y / 16f);
+        int enemyX = (int)(enemy.Center.X / 16f);
+        int direction = cx >= enemyX ? 1 : -1;
+        if (cx == enemyX)
+            direction = plr.direction >= 0 ? -1 : 1;
+
+        // Ищем ближайшую точку на полу в направлении от врага. Не выдаём
+        // приказ на координаты за границей мира или без серверного пути.
+        foreach (int distance in new[] { 8, 12, 16, 20 })
+        {
+            int x = cx + direction * distance;
+            if (!WorldGen.InWorld(x, cy, 3)) continue;
+            if (PathFinder.FindPath(plr, x, cy) == null) continue;
+            targetX = x;
+            targetY = cy;
+            return true;
+        }
+
+        targetX = cx;
+        targetY = cy;
+        return false;
     }
 
     private static NPC? FindNearestEnemy(Player plr)
