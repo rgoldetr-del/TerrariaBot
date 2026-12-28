@@ -100,6 +100,12 @@ internal static class Program
             var grid = new TileGrid();
             grid.SetWorldSize(40, 30);
 
+            // В offline-тесте эта область должна моделировать полностью полученную
+            // секцию мира: пустые клетки тоже записываем явно, а не выводим из chunk defaults.
+            for (int x = 0; x < 40; x++)
+                for (int y = 0; y < 30; y++)
+                    grid.SetTile(x, y, default);
+
             for (int x = 0; x < 40; x++)
             {
                 grid.SetTile(x, 10, new TileData
