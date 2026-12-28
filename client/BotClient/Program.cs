@@ -704,10 +704,9 @@ internal sealed class BotSession
 
             int centerX = (int)Math.Floor((_body.Center.X) / 16f);
             int centerY = (int)Math.Floor((_body.Center.Y) / 16f);
-            int footY = (int)Math.Floor((_body.Position.Y + PlayerBody.BoxHeight + 1f) / 16f);
-            int headY = (int)Math.Floor((_body.Position.Y + 1f) / 16f);
 
-            // Сначала просим секцию с активной целью, затем недостающие клетки хитбокса.
+            // Сначала просим секцию с активной целью, затем первую незагруженную
+            // клетку полного AABB тела (20x42), включая соседние столбцы.
             requestX = centerX;
             requestY = centerY;
             bool missing = false;
@@ -717,15 +716,24 @@ internal sealed class BotSession
                 requestY = _activeOrderY;
                 missing = true;
             }
-            else if (!_grid.IsLoadedAt(centerX, footY))
+            else
             {
-                requestY = footY;
-                missing = true;
-            }
-            else if (!_grid.IsLoadedAt(centerX, headY))
-            {
-                requestY = headY;
-                missing = true;
+                int minBodyX = (int)Math.Floor(_body.Position.X / 16f);
+                int maxBodyX = (int)Math.Floor((_body.Position.X + PlayerBody.BoxWidth - 1f) / 16f);
+                int minBodyY = (int)Math.Floor(_body.Position.Y / 16f);
+                int maxBodyY = (int)Math.Floor((_body.Position.Y + PlayerBody.BoxHeight - 1f) / 16f);
+
+                for (int ty = minBodyY; ty <= maxBodyY && !missing; ty++)
+                {
+                    for (int tx = minBodyX; tx <= maxBodyX; tx++)
+                    {
+                        if (_grid.IsLoadedAt(tx, ty)) continue;
+                        requestX = tx;
+                        requestY = ty;
+                        missing = true;
+                        break;
+                    }
+                }
             }
             requestWorldData = _playing && _spawned && missing &&
                                nowMs - _lastTileRequestAtMs >= 1500;
