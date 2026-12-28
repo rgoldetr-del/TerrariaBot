@@ -32,11 +32,34 @@
 
 ## Сборка
 
+Плагин нужно собирать против DLL **той же самой сборки TShock**, на которой он будет
+запущен. Каталог `vendor/` не входит в Git, поэтому укажи путь к локальной сборке сервера.
+Скрипт рекурсивно ищет `TShockAPI.dll` и `TerrariaServer.dll`, убеждается, что найден
+ровно один файл каждого типа, и передаёт MSBuild точные пути:
+
 ```powershell
-dotnet build plugin\TerrariaBot\TerrariaBot.csproj -c Release
+.\scripts\build-plugin.ps1 -TShockRoot "D:\путь\к\TShock\bin\Release\net9.0"
 ```
 
-Ожидается 0 ошибок и 0 warning после финальной фазы P8.
+Если DLL расположены в разных каталогах или в корне найдено несколько сборок, передай
+точные пути:
+
+```powershell
+.\scripts\build-plugin.ps1 `
+  -TShockApiDll "D:\TShock\ServerPlugins\TShockAPI.dll" `
+  -TerrariaServerDll "D:\TShock\bin\TerrariaServer.dll"
+```
+
+Альтернатива — прямой вызов MSBuild:
+
+```powershell
+dotnet build plugin\TerrariaBot\TerrariaBot.csproj -c Release `
+  -p:TShockApiDll="D:\TShock\ServerPlugins\TShockAPI.dll" `
+  -p:TerrariaServerDll="D:\TShock\bin\TerrariaServer.dll"
+```
+
+Если DLL отсутствует, сборка выдаст конкретное сообщение `TShockAPI.dll was not found`
+или `TerrariaServer.dll was not found`, а не каскад ошибок `CS0246`.
 
 ## Деплой
 
