@@ -87,9 +87,9 @@ internal static class NeedsDriver
         if (enemy != null)
         {
             int ex = (int)(enemy.Center.X / 16f), ey = (int)(enemy.Center.Y / 16f);
-            string fightArg = $"{enemy.whoAmI},{enemy.type}";
+            string fightArg = BuildFightOrderArg(plr, enemy);
             if (BrainHttp.SetOrder(name, "fight", ex, ey, fightArg, 600))
-                LogHybrid(name, $"fight npc={enemy.whoAmI} type={enemy.type} ({ex},{ey})");
+                LogHybrid(name, $"fight npc={enemy.whoAmI} type={enemy.type} ({ex},{ey}) weapon={fightArg.Split(',')[2]} dmg={fightArg.Split(',')[3]}");
             return;
         }
 
@@ -196,6 +196,51 @@ internal static class NeedsDriver
         }
         if (power <= 0) power = 35;
         return $"{trade}|{power}|{animation}|{selectedSlot}";
+    }
+
+    private static string BuildFightOrderArg(Player plr, NPC enemy)
+    {
+        Item? weapon = null;
+        int weaponSlot = 0;
+        int bestDamage = 0;
+
+        if (plr.inventory != null)
+        {
+            for (int slot = 0; slot < plr.inventory.Length && slot < 10; slot++)
+            {
+                var item = plr.inventory[slot];
+                if (item == null || item.IsAir || item.stack <= 0 ||
+                    item.damage <= bestDamage || item.pick > 0 || item.axe > 0 || item.hammer > 0 ||
+                    item.sentry || !(item.melee || item.ranged || item.magic || item.summon))
+                    continue;
+
+                bestDamage = item.damage;
+                weapon = item;
+                weaponSlot = slot;
+            }
+        }
+
+        int damage = weapon?.damage ?? 0;
+        float knockback = weapon?.knockBack ?? 0f;
+        int useAnimation = Math.Clamp(weapon?.useAnimation ?? 15, 1, 300);
+        int crit = Math.Clamp(weapon?.crit ?? 0, 0, 100);
+        int defense = Math.Clamp(plr.statDefense, 0, 500);
+        int npcDamage = Math.Max(0, enemy.damage);
+        int npcWidth = Math.Clamp(enemy.width, 1, 1000);
+        int npcHeight = Math.Clamp(enemy.height, 1, 1000);
+
+        return string.Join(",",
+            enemy.whoAmI.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            enemy.type.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            weaponSlot.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            damage.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            knockback.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            useAnimation.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            crit.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            defense.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            npcDamage.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            npcWidth.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            npcHeight.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private static bool TryGetRetreatTarget(Player plr, NPC enemy, out int targetX, out int targetY)
