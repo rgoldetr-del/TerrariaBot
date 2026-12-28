@@ -441,6 +441,9 @@ internal sealed class BotSession
     private readonly CombatActions _combatActions;
     private HttpClient? _brain;
     private Timer? _brainTimer;
+    private Timer? _telemetryTimer;
+    private int _brainPolling;
+    private int _telemetrySending;
     private long _lastOrderSeq = -1;
     private string _lastTelState = "";
     private string _lastTelAction = "";
@@ -455,6 +458,9 @@ internal sealed class BotSession
     private byte _activePickPower = 35;
     private int _activePickAnimation = 15;
     private bool _activeOrderDone = true;
+    private bool _activeOrderHasTtl;
+    private long _activeOrderExpiresAtMs;
+    private string _activeOrderTerminalState = "done";
     private long _activeActionStartedMs;
     private long _idleSinceMs;
     private long _nextIdleActionMs;
@@ -581,16 +587,24 @@ internal sealed class BotSession
         _heartbeatTimer = new Timer(_ => SafeTick(TickSecond), null, 1000, 1000);
         _brain = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
         _brainTimer = new Timer(_ => SafeTick(PollBrain), null, 200, 200);
+        // Телеметрия уходит отдельным worker timer: HTTP не должен блокировать физику 60 Гц.
+        _telemetryTimer = new Timer(_ => SafeTick(MaybeTelemetry), null, 250, 250);
     }
 
     private void StopTimers()
     {
-        try { _tickThread?.Join(500); } catch { }
-        _tickThread = null;
+        _stopRequested = true;
+        try { _brainTimer?.Dispose(); } catch { }
+        _brainTimer = null;
+        try { _telemetryTimer?.Dispose(); } catch { }
+        _telemetryTimer = null;
         try { _heartbeatTimer?.Dispose(); } catch { }
         _heartbeatTimer = null;
-        try { _brainTimer?.Dispose(); } catch { } _brainTimer = null;
-        try { _brain?.Dispose(); } catch { } _brain = null;
+        try { _conn.Dispose(); } catch { }
+        try { _tickThread?.Join(2000); } catch { }
+        _tickThread = null;
+        try { _brain?.Dispose(); } catch { }
+        _brain = null;
     }
 
     /// <summary>Цикл физики и отправки PlayerControls на 60 Гц (шаг 1/60 с).</summary>
@@ -787,11 +801,13 @@ internal sealed class BotSession
             Send(request);
         }
         Send(packet);
-        MaybeTelemetry();    
     }
 
     private void PollBrain()
     {
+        if (Interlocked.CompareExchange(ref _brainPolling, 1, 0) != 0)
+            return;
+
         try
         {
             PollBrainCore();
@@ -804,6 +820,10 @@ internal sealed class BotSession
                 _lastBrainPollErrorAtMs = now;
                 Program.Log($"[brain-poll] {ex}");
             }
+        }
+        finally
+        {
+            Volatile.Write(ref _brainPolling, 0);
         }
     }
 
@@ -818,7 +838,14 @@ internal sealed class BotSession
         int x = doc.RootElement.TryGetProperty("x", out var targetX) ? targetX.GetInt32() : 0;
         int y = doc.RootElement.TryGetProperty("y", out var targetY) ? targetY.GetInt32() : 0;
         string arg = doc.RootElement.TryGetProperty("arg", out var targetArg) ? targetArg.GetString() ?? "" : "";
+        bool hasTtl = doc.RootElement.TryGetProperty("hasTtl", out var hasTtlJson) &&
+                      hasTtlJson.ValueKind == System.Text.Json.JsonValueKind.True;
+        int ttlTicks = doc.RootElement.TryGetProperty("ttlTicks", out var ttlJson)
+            ? Math.Max(0, ttlJson.GetInt32()) : 0;
         long nowMs = Environment.TickCount64;
+        long expiresAtMs = hasTtl
+            ? nowMs + (long)Math.Ceiling(ttlTicks * (1000.0 / 60.0))
+            : 0;
         bool noOrdersWarning = false;
         lock (_stateLock)
         {
@@ -843,11 +870,26 @@ internal sealed class BotSession
             if (seq == _lastOrderSeq)
             {
                 if (kind != _activeOrderKind) return;
-                if (x == _activeOrderX && y == _activeOrderY && arg == _activeOrderArg) return;
+
+                // ttlTicks от сервера — оставшееся время, поэтому deadline обновляется
+                // по ответу сервера, а не бесконечно сдвигается локальным polling.
+                if (hasTtl)
+                {
+                    _activeOrderHasTtl = true;
+                    _activeOrderExpiresAtMs = expiresAtMs;
+                }
+
+                if (x == _activeOrderX && y == _activeOrderY && arg == _activeOrderArg)
+                    return;
+
                 _activeOrderX = x;
                 _activeOrderY = y;
                 _activeOrderArg = arg;
-                _exec.UpdateTarget(new Microsoft.Xna.Framework.Point(x, y));
+                var updatedTarget = new Microsoft.Xna.Framework.Point(x, y);
+                if (_exec.State == "failed")
+                    SetOrderPath(kind, updatedTarget);
+                else
+                    _exec.UpdateTarget(updatedTarget);
                 return;
             }
             _lastOrderSeq = seq;
@@ -856,6 +898,9 @@ internal sealed class BotSession
             _activeOrderY = y;
             _activeOrderArg = arg;
             _activeOrderDone = false;
+            _activeOrderHasTtl = hasTtl;
+            _activeOrderExpiresAtMs = expiresAtMs;
+            _activeOrderTerminalState = "done";
             _activeActionStartedMs = 0;
             _activePickPower = 35;
             _activePickAnimation = 15;
@@ -866,6 +911,8 @@ internal sealed class BotSession
                     _activePickPower = pickPower;
                 if (gatherArgs.Length > 2 && int.TryParse(gatherArgs[2], out int animation))
                     _activePickAnimation = Math.Clamp(animation, 1, 120);
+                if (gatherArgs.Length > 3 && byte.TryParse(gatherArgs[3], out byte toolSlot))
+                    _worldActions.SelectSlot(toolSlot);
             }
 
             var target = new Microsoft.Xna.Framework.Point(_activeOrderX, _activeOrderY);
@@ -873,8 +920,6 @@ internal sealed class BotSession
             {
                 case "goto":
                 case "explore":
-                    _exec.SetPath(PathFinder.FindPath(_grid, CurrentTile(), target), target);
-                    break;
                 case "mine":
                 case "gather":
                 case "attack":
@@ -882,17 +927,38 @@ internal sealed class BotSession
                 case "build":
                 case "chest":
                 case "item":
-                    _exec.SetPath(OrderDispatcher.FindActionPath(_grid, CurrentTile(), _body.Center, target), target);
+                    SetOrderPath(kind, target);
+                    break;
+                case "rest":
+                    _exec.Clear();
+                    _body.ClearControls();
+                    if (!string.Equals(_activeOrderArg, "night", StringComparison.OrdinalIgnoreCase))
+                        CompleteActiveOrder("failed");
+                    break;
+                case "craft":
+                    // Hybrid craft выполняется серверным CraftHandler. Не подтверждаем
+                    // неизвестную клиентскую операцию как успешную.
+                    _exec.Clear();
+                    _body.ClearControls();
+                    CompleteActiveOrder("failed");
                     break;
                 case "idle":
                 case "stop":
+                    _exec.Clear();
+                    _body.ClearControls();
+                    CompleteActiveOrder();
+                    break;
+                case "say":
+                    _exec.Clear();
+                    _body.ClearControls();
+                    break;
                 default:
                     _exec.Clear();
                     _body.ClearControls();
-                    _activeOrderDone = true;
+                    CompleteActiveOrder("failed");
                     break;
             }
-            Program.Log($"[order] {seq} {kind} {_activeOrderArg}");
+            Program.Log($"[order] seq={seq} kind={kind} arg={_activeOrderArg}");
 
             if (kind == "say")
             {
@@ -901,9 +967,17 @@ internal sealed class BotSession
                     _pendingChatText = _activeOrderArg;
                     _pendingChatAtMs = Environment.TickCount64 + Random.Shared.Next(700, 2501);
                 }
-                _activeOrderDone = true;
+                CompleteActiveOrder();
             }
         }
+    }
+
+    private void SetOrderPath(string kind, Microsoft.Xna.Framework.Point target)
+    {
+        if (kind is "goto" or "explore")
+            _exec.SetPath(PathFinder.FindPath(_grid, CurrentTile(), target), target);
+        else
+            _exec.SetPath(OrderDispatcher.FindActionPath(_grid, CurrentTile(), _body.Center, target), target);
     }
 
     private void PollSay()
@@ -925,7 +999,36 @@ internal sealed class BotSession
 
     private void TickActiveOrder()
     {
-        if (_activeOrderDone || _exec.State is "moving" or "failed" or "idle") return;
+        if (_activeOrderDone) return;
+
+        long nowMs = Environment.TickCount64;
+        if (_activeOrderHasTtl && nowMs >= _activeOrderExpiresAtMs)
+        {
+            CompleteActiveOrder("expired");
+            return;
+        }
+
+        if (_exec.State == "failed")
+        {
+            CompleteActiveOrder("failed");
+            return;
+        }
+
+        if (_activeOrderKind is "goto" or "explore")
+        {
+            if (_exec.State == "arrived") CompleteActiveOrder();
+            return;
+        }
+
+        if (_activeOrderKind == "rest")
+        {
+            // Ночная пауза остаётся активной, пока сервер продлевает TTL до рассвета.
+            _body.ClearControls();
+            return;
+        }
+
+        if (_exec.State is "moving" or "idle") return;
+
         var target = new Microsoft.Xna.Framework.Point(_activeOrderX, _activeOrderY);
         switch (_activeOrderKind)
         {
@@ -957,8 +1060,8 @@ internal sealed class BotSession
             case "item":
                 if (!_activeOrderArg.StartsWith("pickup", StringComparison.OrdinalIgnoreCase))
                 {
-                    _worldActions.DropItem(_body.Position, 1, 1, 0);
-                    _activeOrderDone = true;
+                    // Не подменять неизвестную операцию выбросом фиктивного Dirt.
+                    CompleteActiveOrder("failed");
                     break;
                 }
                 (short slot, Vector2 position, short type, short stack, byte prefix) nearest = (-1, default, 0, 0, 0);
@@ -975,8 +1078,17 @@ internal sealed class BotSession
                 if (nearest.slot >= 0)
                 {
                     _worldActions.Pickup(_body.Center, nearest.position, nearest.slot, nearest.type, nearest.stack, nearest.prefix);
-                    _activeOrderDone = true;
+                    CompleteActiveOrder();
                 }
+                else
+                {
+                    if (_activeActionStartedMs == 0) _activeActionStartedMs = nowMs;
+                    else if (nowMs - _activeActionStartedMs >= 5000)
+                        CompleteActiveOrder("failed");
+                }
+                break;
+            case "craft":
+                CompleteActiveOrder("failed");
                 break;
             case "fight":
             case "attack":
@@ -1006,9 +1118,10 @@ internal sealed class BotSession
         }
     }
 
-    private void CompleteActiveOrder()
+    private void CompleteActiveOrder(string terminalState = "done")
     {
         _activeOrderDone = true;
+        _activeOrderTerminalState = terminalState;
         _exec.Clear();
         _body.ClearControls();
     }
@@ -1080,35 +1193,69 @@ internal sealed class BotSession
 
     private void MaybeTelemetry()
     {
-        string state; string action; bool done; long seq; int tx, ty;
-        lock (_stateLock)
-        {
-            state = _exec.State;
-            done = _activeOrderDone;
-            action = OrderDispatcher.TelemetryAction(_activeOrderKind, state, done);
-            if (!done && state == "arrived" && action != "idle") state = "acting";
-            seq = _lastOrderSeq;
-            tx = (int)Math.Floor(_body.Center.X / 16f);
-            ty = (int)Math.Floor(_body.Center.Y / 16f);
-        }
-        if (state != _lastLoggedState)
-        {
-            _lastLoggedState = state;
-            Program.Log($"[state] {state}");
-        }
-        if (_brain == null ||
-            (state == _lastTelState && action == _lastTelAction && done == _lastTelDone &&
-             seq == _lastTelSeq && tx == _lastTelX && ty == _lastTelY))
+        if (_brain == null || Interlocked.CompareExchange(ref _telemetrySending, 1, 0) != 0)
             return;
-        _lastTelState = state;
-        _lastTelAction = action;
-        _lastTelDone = done;
-        _lastTelSeq = seq;
-        _lastTelX = tx;
-        _lastTelY = ty;
-        var json = OrderDispatcher.FormatTelemetry(_opt.Name, seq, state, action, done, tx, ty);
-        try { _brain.PostAsync($"{_opt.BrainUrl.TrimEnd('/')}/telemetry", new StringContent(json, System.Text.Encoding.UTF8, "application/json")).GetAwaiter().GetResult(); } catch { }
-        Program.Log($"[tel] state={state} action={action} done={done} tile=({tx},{ty})");
+
+        try
+        {
+            string state;
+            string action;
+            bool done;
+            long seq;
+            int tx, ty;
+            lock (_stateLock)
+            {
+                done = _activeOrderDone;
+                state = done ? _activeOrderTerminalState : _exec.State;
+                action = OrderDispatcher.TelemetryAction(_activeOrderKind, state, done);
+                if (!done && state == "arrived" && action != "idle") state = "acting";
+                seq = _lastOrderSeq;
+                tx = (int)Math.Floor(_body.Center.X / 16f);
+                ty = (int)Math.Floor(_body.Center.Y / 16f);
+            }
+
+            if (state != _lastLoggedState)
+            {
+                _lastLoggedState = state;
+                Program.Log($"[state] {state}");
+            }
+
+            if (state == _lastTelState && action == _lastTelAction && done == _lastTelDone &&
+                seq == _lastTelSeq && tx == _lastTelX && ty == _lastTelY)
+                return;
+
+            var json = OrderDispatcher.FormatTelemetry(_opt.Name, seq, state, action, done, tx, ty);
+            using var response = _brain.PostAsync(
+                $"{_opt.BrainUrl.TrimEnd('/')}/telemetry",
+                new StringContent(json, System.Text.Encoding.UTF8, "application/json"))
+                .GetAwaiter().GetResult();
+
+            if (!response.IsSuccessStatusCode)
+                return;
+
+            // Кэш обновляется только после успешного POST: при HTTP-сбое тот же payload
+            // будет повторён на следующем timer tick.
+            _lastTelState = state;
+            _lastTelAction = action;
+            _lastTelDone = done;
+            _lastTelSeq = seq;
+            _lastTelX = tx;
+            _lastTelY = ty;
+            Program.Log($"[tel] seq={seq} state={state} action={action} done={done} tile=({tx},{ty})");
+        }
+        catch (Exception ex)
+        {
+            long now = Environment.TickCount64;
+            if (now - _lastBrainPollErrorAtMs >= 5000)
+            {
+                _lastBrainPollErrorAtMs = now;
+                Program.Log($"[tel] send failed: {ex.Message}");
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _telemetrySending, 0);
+        }
     }
 
     private PlayerControls BuildControlsPacketLocked(bool includeVelocity)
@@ -1134,7 +1281,7 @@ internal sealed class BotSession
                 LastItemUseAttemptSuccess = _worldActions.IsUsingItem,
                 AutoReuseAllWeapons = false,
             },
-            SelectedItem = 0,
+            SelectedItem = _worldActions.SelectedSlot,
         };
         if (hasVelocity) packet.Velocity = _body.Velocity;
         return packet;
