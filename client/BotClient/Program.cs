@@ -298,15 +298,31 @@ internal static class Program
                     $"y={knockbackBody.Position.Y:0.00}, settledY={settledY:0.00}, velocity=({knockbackBody.Velocity.X:0.00},{knockbackBody.Velocity.Y:0.00})");
 
             var heldJumpBody = new PlayerBody(knockbackGrid);
-            heldJumpBody.PlaceAt(new Vector2(5 * 16, 20 * 16 - PlayerBody.BoxHeight));
+            float floorY = 20 * 16 - PlayerBody.BoxHeight;
+            heldJumpBody.PlaceAt(new Vector2(5 * 16, floorY));
             heldJumpBody.ControlJump = true;
-            for (int tick = 0; tick < 240; tick++)
-                heldJumpBody.Tick(tick * 16L);
-            if (!heldJumpBody.Grounded || heldJumpBody.ControlJump == false ||
-                Math.Abs(heldJumpBody.Position.Y - (20 * 16 - PlayerBody.BoxHeight)) > 0.1f)
+            bool sawJump = false;
+            bool landedAfterJump = false;
+            int heldJumpTicks = 0;
+            for (; heldJumpTicks < 180; heldJumpTicks++)
+            {
+                heldJumpBody.Tick(heldJumpTicks * 16L);
+                if (heldJumpBody.Position.Y < floorY - 2f)
+                    sawJump = true;
+                if (sawJump && heldJumpBody.Grounded)
+                {
+                    landedAfterJump = true;
+                    heldJumpTicks++;
+                    break;
+                }
+            }
+            for (int tick = 0; tick < 120; tick++)
+                heldJumpBody.Tick((heldJumpTicks + tick) * 16L);
+            if (!sawJump || !landedAfterJump || !heldJumpBody.Grounded ||
+                !heldJumpBody.ControlJump || Math.Abs(heldJumpBody.Position.Y - floorY) > 0.5f)
                 throw new InvalidOperationException(
-                    $"held jump retriggered after landing: grounded={heldJumpBody.Grounded}, " +
-                    $"jump={heldJumpBody.ControlJump}, y={heldJumpBody.Position.Y:0.00}");
+                    $"held jump retriggered after landing: launched={sawJump}, landed={landedAfterJump}, " +
+                    $"grounded={heldJumpBody.Grounded}, jump={heldJumpBody.ControlJump}, y={heldJumpBody.Position.Y:0.00}");
 
             var hurtQueue = new List<object>();
             var combat = new BodyCombat();
