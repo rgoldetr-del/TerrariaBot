@@ -952,19 +952,14 @@ internal sealed class BotSession
         PollSay();
         var url = $"{_opt.BrainUrl.TrimEnd('/')}/order?name={Uri.EscapeDataString(_opt.Name)}";
         using var doc = System.Text.Json.JsonDocument.Parse(_brain.GetStringAsync(url).GetAwaiter().GetResult());
-        int contractVersion = doc.RootElement.TryGetProperty("contractVersion", out var versionJson)
-            ? versionJson.GetInt32() : 0;
-        if (contractVersion != OrderDispatcher.ContractVersion)
-            throw new InvalidDataException($"unsupported brain contract version {contractVersion}; expected {OrderDispatcher.ContractVersion}");
-        long seq = doc.RootElement.GetProperty("seq").GetInt64();
-        string kind = doc.RootElement.GetProperty("kind").GetString() ?? "idle";
-        int x = doc.RootElement.TryGetProperty("x", out var targetX) ? targetX.GetInt32() : 0;
-        int y = doc.RootElement.TryGetProperty("y", out var targetY) ? targetY.GetInt32() : 0;
-        string arg = doc.RootElement.TryGetProperty("arg", out var targetArg) ? targetArg.GetString() ?? "" : "";
-        bool hasTtl = doc.RootElement.TryGetProperty("hasTtl", out var hasTtlJson) &&
-                      hasTtlJson.ValueKind == System.Text.Json.JsonValueKind.True;
-        int ttlTicks = doc.RootElement.TryGetProperty("ttlTicks", out var ttlJson)
-            ? Math.Max(0, ttlJson.GetInt32()) : 0;
+        BrainOrderEnvelope order = OrderDispatcher.ParseOrder(doc.RootElement);
+        long seq = order.Seq;
+        string kind = order.Kind;
+        int x = order.X;
+        int y = order.Y;
+        string arg = order.Arg;
+        bool hasTtl = order.HasTtl;
+        int ttlTicks = order.TtlTicks;
         long nowMs = Environment.TickCount64;
         long expiresAtMs = hasTtl
             ? nowMs + (long)Math.Ceiling(ttlTicks * (1000.0 / 60.0))
