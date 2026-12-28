@@ -4,6 +4,8 @@ namespace TerrariaBot.Client;
 
 internal static class OrderDispatcher
 {
+    internal const int ContractVersion = 1;
+
     internal static bool IsMine(string kind) => kind is "mine" or "gather";
     internal static bool IsFight(string kind) => kind is "attack" or "fight";
 
@@ -20,6 +22,7 @@ internal static class OrderDispatcher
     internal static string FormatTelemetry(string name, long seq, string state, string action, bool done, int x, int y)
         => System.Text.Json.JsonSerializer.Serialize(new
         {
+            contractVersion = ContractVersion,
             name,
             seq,
             state,
