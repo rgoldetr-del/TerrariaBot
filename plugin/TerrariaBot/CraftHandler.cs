@@ -19,6 +19,75 @@ namespace FakePlayer;
 /// Примечание.
 internal static class CraftHandler
 {
+    /// <summary>
+    /// Hybrid-путь размещает верстак серверной WorldGen-операцией, а не имитацией клиентского craft.
+    /// Это важно: предмет WorkBench (item ID) не совпадает с TileID.WorkBenches.
+    /// </summary>
+    internal static string PlaceWorkBench(DummyPlayer dp)
+    {
+        var plr = dp.TSPlayer?.TPlayer;
+        if (plr?.inventory == null) return "no-player";
+
+        int itemId = 0;
+        int style = 0;
+        for (int i = 0; i < 58 && i < plr.inventory.Length; i++)
+        {
+            var item = plr.inventory[i];
+            if (item == null || item.IsAir || item.stack <= 0 ||
+                item.createTile != TileID.WorkBenches)
+                continue;
+            itemId = item.type;
+            style = item.placeStyle;
+            break;
+        }
+
+        if (itemId <= 0) return "no-workbench-item";
+
+        int centerX = (int)(plr.Center.X / 16f);
+        int feetY = (int)((plr.position.Y + plr.height + 2f) / 16f);
+        int groundY = -1;
+
+        // Ищем ближайшую опорную поверхность непосредственно под игроком.
+        for (int y = feetY; y >= feetY - 4; y--)
+        {
+            if (!WorldGen.InWorld(centerX, y, 1)) continue;
+            var tile = Main.tile[centerX, y];
+            if (tile != null && tile.active() && Main.tileSolid[tile.type] &&
+                !Main.tileSolidTop[tile.type])
+            {
+                groundY = y;
+                break;
+            }
+        }
+
+        if (groundY < 0) return "no-ground";
+
+        int[] offsets = plr.direction >= 0
+            ? new[] { 0, 1, -1, 2, -2, 3, -3 }
+            : new[] { 0, -1, 1, -2, 2, -3, 3 };
+
+        string lastError = "place-failed";
+        foreach (int dx in offsets)
+        {
+            int x = centerX + dx;
+            int y = groundY - 1;
+            if (!WorldGen.InWorld(x, y, 2)) continue;
+            if (!Builder.PlaceBlock(dp, plr, x, y, itemId, TileID.WorkBenches, style, out string error))
+            {
+                lastError = error;
+                continue;
+            }
+
+            BotMemory.AddDiary(dp.TSPlayer?.Name ?? "bot", "craft",
+                $"placed workbench at ({x},{y})");
+            Plugin.Log($"[craft] {dp.TSPlayer?.Name} placed workbench at ({x},{y})");
+            return "workbench-placed";
+        }
+
+        Plugin.Log($"[craft] {dp.TSPlayer?.Name} workbench placement failed: {lastError}");
+        return $"workbench-{lastError}";
+    }
+
     internal static string Run(DummyPlayer dp, string arg)
     {
         var plr = dp.TSPlayer?.TPlayer;
