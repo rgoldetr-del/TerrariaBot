@@ -114,6 +114,56 @@ internal sealed class TileGrid
             return _loadedTiles.Contains(CellKey(x, y));
     }
 
+    /// <summary>
+    /// Finds the first unknown cell in a small corridor around the direct segment.
+    /// Used after A* fails so the client can request missing sections before declaring no-path.
+    /// </summary>
+    public bool TryFindUnloadedNearSegment(
+        int startX, int startY, int targetX, int targetY,
+        out int missingX, out int missingY)
+    {
+        lock (_sync)
+        {
+            int dx = Math.Abs(targetX - startX);
+            int sx = startX < targetX ? 1 : -1;
+            int dy = -Math.Abs(targetY - startY);
+            int sy = startY < targetY ? 1 : -1;
+            int error = dx + dy;
+            int x = startX;
+            int y = startY;
+
+            int maxSteps = Math.Min(4096, Math.Max(dx, -dy) + 1);
+            for (int step = 0; step < maxSteps; step++)
+            {
+                // 5x5 corridor tolerates small detours around obstacles without
+                // requesting the entire 240x240 A* search rectangle.
+                for (int oy = -2; oy <= 2; oy++)
+                {
+                    for (int ox = -2; ox <= 2; ox++)
+                    {
+                        int tx = x + ox;
+                        int ty = y + oy;
+                        if (tx < 1 || ty < 1 || tx >= _maxTilesX - 1 || ty >= _maxTilesY - 1)
+                            continue;
+                        if (_loadedTiles.Contains(CellKey(tx, ty))) continue;
+                        missingX = tx;
+                        missingY = ty;
+                        return true;
+                    }
+                }
+
+                if (x == targetX && y == targetY) break;
+                int twiceError = 2 * error;
+                if (twiceError >= dy) { error += dy; x += sx; }
+                if (twiceError <= dx) { error += dx; y += sy; }
+            }
+        }
+
+        missingX = 0;
+        missingY = 0;
+        return false;
+    }
+
     public bool TryGetTile(int x, int y, out TileData tile)
     {
         int cx = x >> ChunkShift;
