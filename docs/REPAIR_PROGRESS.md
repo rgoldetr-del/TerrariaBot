@@ -12,7 +12,7 @@
 
 | Пункт | Статус | Результат |
 |---|---|---|
-| P0.1 — контракт приказов | **частично** | Добавлен `docs/ORDER_CONTRACT.md`, версия JSON-контракта передаётся как `contractVersion=1` в order/tilemeta/telemetry; неизвестные kind завершаются failure. Общий C# DTO между разными сборками ещё не вынесен в shared source. |
+| P0.1 — контракт приказов | **частично** | Добавлен `docs/ORDER_CONTRACT.md`; сервер хранит `BrainOrder`, BotClient разбирает JSON в типизированный `BrainOrderEnvelope`; `contractVersion=1` передаётся и проверяется в order/tilemeta/telemetry. Модели типизированы по обе стороны, но физически не вынесены в общий C# shared source. |
 | P0.2 — TTL и повторная выдача | **выполнено** | Мозг хранит deadline; клиент читает оставшийся TTL, локально истекает и отправляет terminal telemetry; новая логическая цель получает новый seq. |
 | P0.3 — надёжная телеметрия | **выполнено** | Отдельный timer, сериализация отправок, retry после HTTP-ошибки; cache меняется только после успешного POST. Сервер принимает только текущий seq. |
 | P0.4 — параметры подключения | **выполнено** | BotClient запускается с фактическим `Netplay.ListenPort`, пароль аккаунта и пароль сервера передаются отдельно. |
@@ -34,7 +34,7 @@
 |---|---|---|
 | P1.1 — учёт загруженных тайлов | **выполнено** | Загруженность ведётся по отдельной клетке, а не по 64×64 chunk; секция валидируется до записи. |
 | P1.2 — streaming секций | **выполнено в коде** | BotClient запрашивает недостающие клетки AABB и цель; при failed A* находит следующую неизвестную клетку в коридоре маршрута, запрашивает секцию и перепланирует путь после TileSection. Если коридор полностью загружен и пути нет — сообщает failure. |
-| P1.3 — PathFinder parity | **частично** | Клиентский A* ограничен размерами мира; collision semantics используют runtime-таблицы сервера. Полная проверка всех edge cases физики/pathfinding на целевом сервере ещё не проведена. |
+| P1.3 — PathFinder parity | **частично** | Клиентский A* ограничен размерами мира; collision semantics используют runtime-таблицы сервера; правило Standable для закрытой двери приведено к серверному PathFinder. Полная проверка всех edge cases физики/pathfinding на целевом сервере ещё не проведена. |
 | P1.4 — таблицы тайлов | **выполнено в коде** | Новый `/tilemeta` отдаёт `tileSolid`, `tileSolidTop`, `tileRope`, `ClosedDoors` из запущенного Terraria API; клиент атомарно применяет snapshot. |
 | P1.5 — остановка сессии | **выполнено** | На shutdown закрывается connection, останавливаются timers и ожидается завершение tick thread. |
 | P1.6 — опрос мозга | **выполнено** | Повторный PollBrain не запускается параллельно; HTTP-телеметрия вынесена из 60 Hz physics loop. |
@@ -55,7 +55,7 @@
 | P2.4 — HTTP-мост | **выполнено в коде** | Loopback-only, размер тела/имена/чат ограничены, JSON/seq/version проверяются, per-bot state удаляется при остановке; contractVersion=1 передаётся и проверяется на order/tilemeta/telemetry. |
 | P2.5 — логирование и секреты | **частично** | Ошибки имеют контекст и логируются; пароль сервера не логируется. Credentials остаются доступны через явную admin-команду `/bot creds`; полный аудит всех исторических log paths не завершён. |
 | P2.6 — smoke-контракт | **частично** | Исправлены order/say/kit маркеры; Python scripts проходят py_compile. Реальный runtime smoke на сервере владельца ещё не проводился в этой ветке. |
-| P2.7 — тестовое покрытие | **частично** | Offline selftest расширен проверками loaded tiles, unknown IDs, runtime tile tables, pathfinding, mining, telemetry и combat. Отдельный xUnit test project ещё не добавлен. |
+| P2.7 — тестовое покрытие | **частично** | Offline selftest расширен проверками loaded tiles, unknown IDs, runtime tile tables, unknown path corridor streaming, typed order parsing/version rejection, pathfinding, mining, telemetry и combat. Отдельный xUnit test project ещё не добавлен. |
 
 ## Автоматические проверки
 
@@ -65,7 +65,7 @@
 2. `dotnet run --project client/BotClient/BotClient.csproj -c Release --no-build -- --selftest`
 3. `python -m py_compile scripts/bot-smoke.py scripts/llm-smoke.py scripts/wiki-smoke.py scripts/build-wiki.py`
 
-Последний полностью зелёный CI на момент этого отчёта: [run #63, commit f5aa6b4](https://github.com/rgoldetr-del/TerrariaBot/actions/runs/52352273347). Он подтвердил BotClient build, offline selftest (включая тест streaming corridor) и Python py_compile. Плагин собирается в CI только если точные целевые DLL присутствуют в `vendor/TShock-1.4.6/TShockLauncher/bin/Release/net9.0`. В checkout этой ветки target TShock binaries отсутствуют, поэтому шаг сборки плагина пропускается с notice. Успешный CI **не означает**, что плагин был собран.
+Последний полностью зелёный CI на момент этого отчёта: [run #69, commit ff94e30](https://github.com/rgoldetr-del/TerrariaBot/actions/runs/52352641004). Он подтвердил BotClient build, offline selftest (включая typed order/version validation, runtime tile-table override, streaming corridor и combat checks) и Python py_compile. Плагин собирается в CI только если точные целевые DLL присутствуют в `vendor/TShock-1.4.6/TShockLauncher/bin/Release/net9.0`. В checkout этой ветки target TShock binaries отсутствуют, поэтому шаг сборки плагина пропускается с notice. Успешный CI **не означает**, что плагин был собран.
 
 ## Что обязательно проверить владельцу сервера
 
