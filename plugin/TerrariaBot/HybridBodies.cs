@@ -21,6 +21,11 @@ internal static class HybridBodies
 
             dp.Bind(player.Index);
             Plugin.Fakes[player.Index] = dp;
+
+            // Выдать стартовый набор после привязки к настоящему TSPlayer:
+            // в HybridMode сетевые SyncEquipment применяются сервером через DummyPlayer.SendPacket.
+            StartingKit.Apply(dp);
+
             Waiting.Remove(name);
             Plugin.Log($"[body] {name}: мозг подключён к телу, слот {player.Index}");
         }
