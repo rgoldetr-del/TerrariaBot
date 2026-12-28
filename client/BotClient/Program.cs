@@ -113,6 +113,8 @@ internal static class Program
                 missingX != 7 || missingY != 4 ||
                 streamingGrid.IsLoadedAt(missingX, missingY))
                 throw new InvalidOperationException($"failed path corridor did not locate the expected unknown tile: ({missingX},{missingY})");
+            if (streamingGrid.TryFindUnloadedNearSegment(int.MinValue, 4, int.MaxValue, 4, out _, out _))
+                throw new InvalidOperationException("out-of-world route coordinates were accepted for tile streaming");
 
             if (!TileGrid.IsSolid(new TileData { HasTile = true, Type = ushort.MaxValue }))
                 throw new InvalidOperationException("unknown active tile ID must be treated as a solid barrier");
