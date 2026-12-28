@@ -992,7 +992,7 @@ internal sealed class BotSession
                     CompleteActiveOrder("failed");
                     break;
             }
-            Program.Log($"[order] seq={seq} kind={kind} arg={_activeOrderArg}");
+            Program.Log($"[order] seq={seq} kind={kind} target=({x},{y}) arg='{_activeOrderArg}'");
 
             if (kind == "say")
             {
@@ -1021,6 +1021,7 @@ internal sealed class BotSession
         using var doc = System.Text.Json.JsonDocument.Parse(_brain.GetStringAsync(url).GetAwaiter().GetResult());
         string text = doc.RootElement.TryGetProperty("text", out var value) ? value.GetString() ?? "" : "";
         if (string.IsNullOrWhiteSpace(text)) return;
+        Program.Log($"[order] say text='{text}'");
         lock (_stateLock)
         {
             _pendingChatText = text;
