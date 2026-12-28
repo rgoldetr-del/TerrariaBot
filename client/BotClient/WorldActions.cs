@@ -18,6 +18,7 @@ internal sealed class WorldActions
     private long _lastPlaceTick;
     private long _mineUntilTick;
     public bool IsUsingItem { get; private set; }
+    public byte SelectedSlot { get; private set; }
     private readonly Dictionary<byte, (short ItemType, short Stack, byte Prefix)> _inventory = new();
 
     public WorldActions(Func<object, bool> send, Func<byte> playerSlot)
@@ -78,6 +79,11 @@ internal sealed class WorldActions
         var current = _inventory[slot.Value];
         short stack = (short)Math.Max(0, current.Stack - 1);
         _inventory[slot.Value] = (current.ItemType, stack, current.Prefix);
+    }
+
+    public void SelectSlot(byte slot)
+    {
+        SelectedSlot = (byte)Math.Clamp((int)slot, 0, 9);
     }
 
     public void SyncInventory(byte slot, short itemType, short stack, byte prefix)
