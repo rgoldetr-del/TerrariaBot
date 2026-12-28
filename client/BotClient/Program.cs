@@ -259,6 +259,21 @@ internal static class Program
             if (!rejectedVersion)
                 throw new InvalidOperationException("unsupported brain contract version was not rejected");
 
+            var fullLifeNpc = new SyncNPC { NPCSlot = 4, NPCType = 1 };
+            fullLifeNpc.Bit1[7] = true;
+            if (!BodyCombat.TryReadNpcLife(fullLifeNpc, 0, out int fullLife) || fullLife <= 0 ||
+                !BodyCombat.TryReadNpcLife(fullLifeNpc, 55, out int preservedLife) || preservedLife != 55)
+                throw new InvalidOperationException("SyncNPC with Bit1[7] must be treated as alive at full HP");
+
+            var deadNpc = new SyncNPC { NPCSlot = 4, NPCType = 1 };
+            if (BodyCombat.TryReadNpcLife(deadNpc, 55, out _))
+                throw new InvalidOperationException("SyncNPC with zero HP and no full-HP flag must be treated as dead");
+
+            var knockbackBody = new PlayerBody(grid);
+            knockbackBody.ApplyKnockback(5f, -3f);
+            if (knockbackBody.Velocity.X < 4.9f || knockbackBody.Velocity.Y > -2.9f || knockbackBody.Grounded)
+                throw new InvalidOperationException("hit knockback must apply a horizontal and upward velocity impulse");
+
             var hurtQueue = new List<object>();
             var combat = new BodyCombat();
             combat.UpdateHealth(25, 25);
@@ -307,7 +322,7 @@ internal static class Program
             if (!walker.SelftestWalk())
                 throw new InvalidOperationException("тело не дошло само по ровной земле");
 
-            Console.WriteLine("BotClient selftest: проход — bury=yes flat=yes lava-barrier=no order-mine=yes hurt=immune friendly=ignored death=respawn");
+            Console.WriteLine("BotClient selftest: проход — bury=yes flat=yes lava-barrier=no order-mine=yes npc-full-hp=yes knockback=yes hurt=immune friendly=ignored death=respawn");
             return 0;
         }
         catch (Exception ex)
@@ -927,7 +942,9 @@ internal sealed class BotSession
                 {
                     _hurtUntilMs = Environment.TickCount64 + Random.Shared.Next(500, 1001);
                     _hurtDirection = hitDirection == 0 ? -1 : 1;
-                    Program.Log($"[hurt] dmg={damage} hp={_bodyCombat.StatLife}");
+                    float knockback = Math.Clamp(3.5f + damage * 0.06f, 3.5f, 7f);
+                    _body.ApplyKnockback(_hurtDirection * knockback, -3.0f);
+                    Program.Log($"[hurt] dmg={damage} hp={_bodyCombat.StatLife} knockback=({_body.Velocity.X:0.0},{_body.Velocity.Y:0.0})");
                     if (_bodyCombat.Dead)
                     {
                         _physicsActive = false;
@@ -1693,9 +1710,12 @@ internal sealed class BotSession
             case SyncNPC npc:
                 lock (_stateLock)
                 {
-                    int life = npc.HP > 0 ? npc.HP : npc.ShortHP > 0 ? npc.ShortHP : npc.PrettyShortHP;
-                    if (life <= 0)
+                    _npcSnapshots.TryGetValue(npc.NPCSlot, out NpcCombatant previousNpc);
+                    if (!BodyCombat.TryReadNpcLife(npc, previousNpc.Life, out int life))
+                    {
                         _npcSnapshots.Remove(npc.NPCSlot);
+                        _npcSeenAtMs.Remove(npc.NPCSlot);
+                    }
                     else
                     {
                         bool hasCombatStats = NpcCombatCatalog.TryGetCombatStats(
