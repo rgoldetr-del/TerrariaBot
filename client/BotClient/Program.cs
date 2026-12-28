@@ -295,6 +295,17 @@ internal static class Program
                     $"hit knockback did not settle: grounded={knockbackBody.Grounded}, jump={knockbackBody.ControlJump}, " +
                     $"y={knockbackBody.Position.Y:0.00}, landedY={landedY:0.00}, velocity=({knockbackBody.Velocity.X:0.00},{knockbackBody.Velocity.Y:0.00})");
 
+            var heldJumpBody = new PlayerBody(knockbackGrid);
+            heldJumpBody.PlaceAt(new Vector2(5 * 16, 20 * 16 - PlayerBody.BoxHeight));
+            heldJumpBody.ControlJump = true;
+            for (int tick = 0; tick < 240; tick++)
+                heldJumpBody.Tick(tick * 16L);
+            if (!heldJumpBody.Grounded || heldJumpBody.ControlJump == false ||
+                Math.Abs(heldJumpBody.Position.Y - (20 * 16 - PlayerBody.BoxHeight)) > 0.1f)
+                throw new InvalidOperationException(
+                    $"held jump retriggered after landing: grounded={heldJumpBody.Grounded}, " +
+                    $"jump={heldJumpBody.ControlJump}, y={heldJumpBody.Position.Y:0.00}");
+
             var hurtQueue = new List<object>();
             var combat = new BodyCombat();
             combat.UpdateHealth(25, 25);
