@@ -336,16 +336,37 @@ internal sealed class TileGrid
     public void ApplySquare(in SquareData data)
     {
         var tiles = data.Tiles;
-        if (tiles == null || data.Width == 0 || data.Height == 0) return;
-        int w = Math.Min((int)data.Width, tiles.GetLength(0));
-        int h = Math.Min((int)data.Height, tiles.GetLength(1));
-        for (int x = 0; x < w; x++)
+        int width = data.Width;
+        int height = data.Height;
+        int startX = data.TilePosX;
+        int startY = data.TilePosY;
+        if (tiles == null || width <= 0 || height <= 0) return;
+
+        if (tiles.GetLength(0) != width || tiles.GetLength(1) != height)
         {
-            for (int y = 0; y < h; y++)
+            Program.LogError($"[world] rejected incomplete TileSquare: declared={width}x{height}, payload={tiles.GetLength(0)}x{tiles.GetLength(1)}");
+            return;
+        }
+
+        lock (_sync)
+        {
+            if (_maxTilesX <= 0 || _maxTilesY <= 0 ||
+                startX < 0 || startY < 0 ||
+                startX + width > _maxTilesX ||
+                startY + height > _maxTilesY)
+            {
+                Program.LogError($"[world] rejected TileSquare outside world: ({startX},{startY}) {width}x{height}");
+                return;
+            }
+        }
+
+        for (int x = 0; x < width; x++)
+        {
+            for (int y = 0; y < height; y++)
             {
                 SimpleTileData src = tiles[x, y];
                 TileData tile = FromSimpleTile(src, data.ChangeType);
-                SetTile(data.TilePosX + x, data.TilePosY + y, tile);
+                SetTile(startX + x, startY + y, tile);
             }
         }
     }
