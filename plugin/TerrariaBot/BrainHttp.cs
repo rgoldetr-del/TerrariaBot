@@ -61,6 +61,9 @@ internal static class BrainHttp
         }
         catch { }
         _thread = null;
+        lock (OrderGate) Orders.Clear();
+        Telemetry.Clear();
+        PendingSay.Clear();
     }
 
     internal static bool SetOrder(string name, string kind, int x, int y)
@@ -144,6 +147,15 @@ internal static class BrainHttp
 
     internal static string? Tel(string name)
         => Telemetry.TryGetValue(name, out var value) ? value : null;
+
+    internal static void RemoveBot(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return;
+        lock (OrderGate)
+            Orders.TryRemove(name, out _);
+        Telemetry.TryRemove(name, out _);
+        PendingSay.TryRemove(name, out _);
+    }
 
     internal static void Say(string name, string text)
     {
