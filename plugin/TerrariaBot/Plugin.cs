@@ -194,7 +194,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
                 if (f.PlayerSlot == args.Who)
                 {
-                    BotCmd.StopBodyFor(f.TSPlayer?.Name ?? "");
+                    BotCmd.StopBodyFor(f.Name);
                     f.Close();
                     Fakes[i] = null;
                     continue;
