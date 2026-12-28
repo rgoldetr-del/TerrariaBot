@@ -186,7 +186,7 @@ internal static class Program
             var hurtQueue = new List<object>();
             var combat = new BodyCombat();
             combat.UpdateHealth(25, 25);
-            var syntheticNpc = new NpcCombatant(1, new Vector2(5, 5), 50, 10, 1f, 32, 24);
+            var syntheticNpc = new NpcCombatant(0, 1, new Vector2(5, 5), 50, 10, 1f, 32, 24);
             if (!combat.TryHurt([syntheticNpc], 0, 0, PlayerBody.BoxWidth, PlayerBody.BoxHeight, 2, 7, hurtQueue.Add, 1000,
                     out int firstDamage, out _, out _) ||
                 firstDamage != 9 ||
