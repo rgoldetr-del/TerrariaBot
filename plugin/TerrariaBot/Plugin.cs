@@ -54,6 +54,11 @@ public class Plugin(Main game) : TerrariaPlugin(game)
                 x.CommandDelegate == MyCmd.MainCmd || x.CommandDelegate == BtCmd.MainCmd || x.CommandDelegate == BotCmd.MainCmd);
             BotBridge.Shutdown();
             BotCmd.StopAllBodies();
+            foreach (string pendingName in HybridBodies.Names.ToArray())
+            {
+                HybridBodies.Remove(pendingName);
+                BotCmd.StopBodyFor(pendingName);
+            }
 
             // Примечание.
             for (int i = 0; i < Fakes.Length; i++)
