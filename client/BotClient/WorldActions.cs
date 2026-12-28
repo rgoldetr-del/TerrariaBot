@@ -22,7 +22,6 @@ internal sealed class WorldActions
     private readonly object _inventoryLock = new();
     private readonly Dictionary<byte, (short ItemType, short Stack, byte Prefix)> _inventory = new();
 
-    internal readonly record struct WeaponStats(short Damage, float Knockback, int UseAnimation, int Crit);
 
     public WorldActions(Func<object, bool> send, Func<byte> playerSlot)
     {
@@ -95,92 +94,6 @@ internal sealed class WorldActions
     public void SelectSlot(byte slot)
     {
         SelectedSlot = (byte)Math.Clamp((int)slot, 0, 9);
-    }
-
-    public bool SelectBestWeaponSlot()
-    {
-        int bestSlot = -1;
-        int bestDamage = 0;
-        lock (_inventoryLock)
-        {
-            for (byte slot = 0; slot < 10; slot++)
-            {
-                if (!_inventory.TryGetValue(slot, out var data) || data.Stack <= 0 || data.ItemType <= 0)
-                    continue;
-
-                try
-                {
-                    var item = new Item();
-                    item.SetDefaults(data.ItemType);
-                    if (item.damage <= bestDamage || item.pick > 0 || item.axe > 0 || item.hammer > 0 ||
-                        item.sentry || !(item.melee || item.ranged || item.magic || item.summon))
-                        continue;
-                    bestDamage = item.damage;
-                    bestSlot = slot;
-                }
-                catch (Exception ex)
-                {
-                    Program.Log($"[combat] weapon metadata unavailable for item={data.ItemType}: {ex.Message}");
-                }
-            }
-        }
-
-        if (bestSlot < 0) return false;
-        SelectSlot((byte)bestSlot);
-        return true;
-    }
-
-    public WeaponStats GetSelectedWeaponStats()
-    {
-        (short ItemType, short Stack, byte Prefix) data;
-        lock (_inventoryLock)
-        {
-            if (!_inventory.TryGetValue(SelectedSlot, out data) || data.ItemType <= 0 || data.Stack <= 0)
-                return new WeaponStats(0, 0f, 15, 0);
-        }
-
-        try
-        {
-            var item = new Item();
-            item.SetDefaults(data.ItemType);
-            return new WeaponStats(
-                (short)Math.Clamp(item.damage, 0, short.MaxValue),
-                Math.Max(0f, item.knockBack),
-                Math.Clamp(item.useAnimation, 1, 300),
-                Math.Clamp(item.crit, 0, 100));
-        }
-        catch (Exception ex)
-        {
-            Program.Log($"[combat] selected weapon metadata unavailable for item={data.ItemType}: {ex.Message}");
-            return new WeaponStats(0, 0f, 15, 0);
-        }
-    }
-
-    public int GetPlayerDefense()
-    {
-        int defense = 0;
-        lock (_inventoryLock)
-        {
-            // Armor0 начинается с первого экипировочного слота; учитываем броню
-            // и пять функциональных accessory slots, не vanity/dye слоты.
-            for (int slot = PlayerItemSlotID.Armor0; slot < PlayerItemSlotID.Armor0 + 8; slot++)
-            {
-                if (!_inventory.TryGetValue((byte)slot, out var data) ||
-                    data.ItemType <= 0 || data.Stack <= 0)
-                    continue;
-                try
-                {
-                    var item = new Item();
-                    item.SetDefaults(data.ItemType);
-                    defense += Math.Max(0, item.defense);
-                }
-                catch (Exception ex)
-                {
-                    Program.Log($"[combat] armor metadata unavailable for item={data.ItemType}: {ex.Message}");
-                }
-            }
-        }
-        return Math.Clamp(defense, 0, 500);
     }
 
     public void SyncInventory(byte slot, short itemType, short stack, byte prefix)
