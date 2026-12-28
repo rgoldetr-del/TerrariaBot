@@ -97,6 +97,9 @@ internal static class Program
                 sparseGrid.IsLoadedAt(2, 1))
                 throw new InvalidOperationException("unknown tile in a partially loaded chunk was treated as loaded");
 
+            if (!TileGrid.IsSolid(new TileData { HasTile = true, Type = ushort.MaxValue }))
+                throw new InvalidOperationException("unknown active tile ID must be treated as a solid barrier");
+
             var grid = new TileGrid();
             grid.SetWorldSize(40, 30);
 
