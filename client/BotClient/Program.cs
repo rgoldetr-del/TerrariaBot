@@ -911,6 +911,10 @@ internal sealed class BotSession
         PollSay();
         var url = $"{_opt.BrainUrl.TrimEnd('/')}/order?name={Uri.EscapeDataString(_opt.Name)}";
         using var doc = System.Text.Json.JsonDocument.Parse(_brain.GetStringAsync(url).GetAwaiter().GetResult());
+        int contractVersion = doc.RootElement.TryGetProperty("contractVersion", out var versionJson)
+            ? versionJson.GetInt32() : 0;
+        if (contractVersion != OrderDispatcher.ContractVersion)
+            throw new InvalidDataException($"unsupported brain contract version {contractVersion}; expected {OrderDispatcher.ContractVersion}");
         long seq = doc.RootElement.GetProperty("seq").GetInt64();
         string kind = doc.RootElement.GetProperty("kind").GetString() ?? "idle";
         int x = doc.RootElement.TryGetProperty("x", out var targetX) ? targetX.GetInt32() : 0;
@@ -1072,6 +1076,10 @@ internal sealed class BotSession
         using var doc = System.Text.Json.JsonDocument.Parse(
             _brain.GetStringAsync(url).GetAwaiter().GetResult());
         var root = doc.RootElement;
+        int contractVersion = root.TryGetProperty("contractVersion", out var versionJson)
+            ? versionJson.GetInt32() : 0;
+        if (contractVersion != OrderDispatcher.ContractVersion)
+            throw new InvalidDataException($"unsupported tile metadata version {contractVersion}");
         int count = root.GetProperty("count").GetInt32();
         if (count is < 1 or > ushort.MaxValue + 1)
             throw new InvalidDataException($"invalid tile metadata count: {count}");
