@@ -42,12 +42,30 @@ internal static class NeedsDriver
         string name = dp.TSPlayer.Name;
         var state = BotMemory.Get(name);
 
+        // Ночной режим держит именно этого бота на месте до рассвета или ухода с поверхности.
+        if (dp.NeedsAutoHold)
+        {
+            if (Main.dayTime || !IsSurface(plr))
+            {
+                dp.HoldPosition = false;
+                dp.NeedsAutoHold = false;
+                dp.NeedsHoldUntil = 0;
+            }
+            else
+            {
+                return;
+            }
+        }
+
         if (plr.statLifeMax2 > 0 && plr.statLife < plr.statLifeMax2 * LowHpFraction)
         {
             if (HasHealPotion(plr))
             {
-                if (BrainHttp.SetOrder(name, "rest", 0, 0, "heal", 600))
-                    LogHybrid(name, "rest heal");
+                // Зелье употребляется сервером: изменение HP и списание инвентаря подтверждены
+                // авторитетным состоянием Terraria, а не фиктивным клиентским "rest".
+                string result = BotBridge.ApplyHybridRest(dp, "heal");
+                if (result.StartsWith("rest-heal", StringComparison.Ordinal))
+                    LogHybrid(name, $"rest heal result={result}");
                 return;
             }
         }
@@ -74,17 +92,21 @@ internal static class NeedsDriver
 
         if (!Main.dayTime && IsSurface(plr))
         {
-            if (BrainHttp.SetOrder(name, "rest", 0, 0, "night", 600))
-                LogHybrid(name, "rest night");
+            dp.HoldPosition = true;
+            dp.NeedsAutoHold = true;
+            dp.NeedsHoldUntil = 0; // Завершение определяется фактическим временем мира, не таймером.
+            LogHybrid(name, "rest night: holding until daytime");
             return;
         }
 
-        int stationX = (int)(plr.Center.X / 16f), stationY = (int)(plr.Center.Y / 16f);
         if (!FindNearbyTile(plr, TileID.WorkBenches, StationUseRadius) &&
             HasItem(plr, ItemID.WorkBench))
         {
-            if (BrainHttp.SetOrder(name, "craft", stationX, stationY, "workbench", 900))
-                LogHybrid(name, "craft workbench");
+            string result = CraftHandler.PlaceWorkBench(dp);
+            if (result == "workbench-placed")
+                LogHybrid(name, "craft workbench: placed");
+            else
+                LogHybrid(name, $"craft workbench: {result}");
             return;
         }
 
@@ -141,18 +163,25 @@ internal static class NeedsDriver
 
     private static string GatherOrderArg(Player plr, string trade)
     {
-        int power = 35;
+        bool useAxe = string.Equals(trade, "wood", StringComparison.OrdinalIgnoreCase);
+        int power = 0;
         int animation = 15;
+        int selectedSlot = useAxe ? 2 : 1; // Начальный набор: кирка в 1, топор в 2.
         if (plr.inventory != null)
         {
-            foreach (var item in plr.inventory)
+            for (int slot = 0; slot < plr.inventory.Length && slot < 58; slot++)
             {
-                if (item == null || item.IsAir || item.pick <= 0 || item.pick < power) continue;
-                power = item.pick;
+                var item = plr.inventory[slot];
+                if (item == null || item.IsAir || item.stack <= 0) continue;
+                int candidatePower = useAxe ? item.axe : item.pick;
+                if (candidatePower <= power) continue;
+                power = candidatePower;
                 animation = Math.Max(1, item.useAnimation);
+                selectedSlot = slot;
             }
         }
-        return $"{trade}|{power}|{animation}";
+        if (power <= 0) power = 35;
+        return $"{trade}|{power}|{animation}|{selectedSlot}";
     }
 
     private static NPC? FindNearestEnemy(Player plr)
