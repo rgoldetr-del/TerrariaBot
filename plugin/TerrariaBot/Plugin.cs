@@ -280,6 +280,8 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     private void OnGameUpdate(EventArgs args)
     {
         Tick++;
+        if (Tick % 3 == 0)
+            BrainHttp.RefreshNpcMetadata();
         BotBridge.Update();
         BotCmd.UpdateBodies();
         HybridBodies.Update();
