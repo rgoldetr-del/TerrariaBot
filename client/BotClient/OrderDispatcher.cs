@@ -89,6 +89,32 @@ internal static class OrderDispatcher
         return best;
     }
 
+    internal static List<Point>? FindFightPath(TileGrid grid, Point start, Point target)
+    {
+        // Melee attacks need the body next to the NPC. FindActionPath intentionally stops
+        // at an interaction radius (~88 px), which is too far for a short sword.
+        var candidates = new[]
+        {
+            new Point(target.X - 1, target.Y),
+            new Point(target.X + 1, target.Y),
+            new Point(target.X, target.Y - 1),
+            new Point(target.X, target.Y + 1),
+            new Point(target.X - 1, target.Y - 1),
+            new Point(target.X + 1, target.Y - 1),
+            new Point(target.X - 1, target.Y + 1),
+            new Point(target.X + 1, target.Y + 1),
+        };
+
+        List<Point>? best = null;
+        foreach (var candidate in candidates)
+        {
+            var path = PathFinder.FindPath(grid, start, candidate);
+            if (path != null && (best == null || path.Count < best.Count))
+                best = path;
+        }
+        return best;
+    }
+
     internal static bool TickMine(TileGrid grid, PathExecutor executor, WorldActions actions, Point target,
         byte pickPower, int animationTicks, ref long startedAtMs, long nowMs)
     {
