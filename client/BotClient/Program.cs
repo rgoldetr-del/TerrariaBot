@@ -1726,9 +1726,12 @@ internal sealed class BotSession
                             ? Math.Max(1, (int)MathF.Round(baseDamage *
                                 (npc.StrengthMultiplier > 0f ? npc.StrengthMultiplier : 1f)))
                             : 0;
+                        bool newlyTracked = previousNpc.Life <= 0 || previousNpc.Type != npc.NPCType;
                         _npcSnapshots[npc.NPCSlot] = new NpcCombatant(
                             npc.NPCSlot, npc.NPCType, ReadNpcGeneration(npc), npc.AnchoredPosition,
                             life, damage, npc.StrengthMultiplier, width, height);
+                        if (newlyTracked)
+                            Program.Log($"[combat] npc tracked slot={npc.NPCSlot} type={npc.NPCType} fullHp={npc.Bit1[7]} touchDamage={damage} size={width}x{height}");
                     }
                     _npcSeenAtMs[npc.NPCSlot] = Environment.TickCount64;
                 }
