@@ -1468,7 +1468,7 @@ internal sealed class BotSession
                                 (npc.StrengthMultiplier > 0f ? npc.StrengthMultiplier : 1f)))
                             : 0;
                         _npcSnapshots[npc.NPCSlot] = new NpcCombatant(
-                            npc.NPCType, npc.AnchoredPosition, life, damage, npc.StrengthMultiplier, width, height);
+                            npc.NPCSlot, npc.NPCType, npc.AnchoredPosition, life, damage, npc.StrengthMultiplier, width, height);
                     }
                     _npcSeenAtMs[npc.NPCSlot] = Environment.TickCount64;
                 }
