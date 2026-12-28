@@ -85,8 +85,9 @@ internal static class NeedsDriver
         if (enemy != null)
         {
             int ex = (int)(enemy.Center.X / 16f), ey = (int)(enemy.Center.Y / 16f);
-            if (BrainHttp.SetOrder(name, "fight", ex, ey, enemy.whoAmI.ToString(System.Globalization.CultureInfo.InvariantCulture), 600))
-                LogHybrid(name, $"fight npc={enemy.whoAmI} ({ex},{ey})");
+            string fightArg = $"{enemy.whoAmI},{enemy.type}";
+            if (BrainHttp.SetOrder(name, "fight", ex, ey, fightArg, 600))
+                LogHybrid(name, $"fight npc={enemy.whoAmI} type={enemy.type} ({ex},{ey})");
             return;
         }
 
