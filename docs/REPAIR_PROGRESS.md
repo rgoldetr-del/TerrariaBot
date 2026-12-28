@@ -65,7 +65,7 @@
 2. `dotnet run --project client/BotClient/BotClient.csproj -c Release --no-build -- --selftest`
 3. `python -m py_compile scripts/bot-smoke.py scripts/llm-smoke.py scripts/wiki-smoke.py scripts/build-wiki.py`
 
-Последний полностью зелёный CI на момент этого отчёта: [run #87, commit 9c5a6fe](https://github.com/rgoldetr-del/TerrariaBot/actions/runs/52353913268). Он подтвердил BotClient build, offline selftest и Python py_compile. В логе run #87 есть notice: plugin build skipped, потому что target TShock 1.4.6.2 DLL отсутствуют в checkout. Он подтвердил BotClient build, offline selftest (включая typed order/version validation, runtime tile-table override, streaming corridor и combat checks) и Python py_compile. Плагин собирается в CI только если точные целевые DLL присутствуют в `vendor/TShock-1.4.6/TShockLauncher/bin/Release/net9.0`. В checkout этой ветки target TShock binaries отсутствуют, поэтому шаг сборки плагина пропускается с notice. Успешный CI **не означает**, что плагин был собран.
+Последний полностью зелёный CI на момент этого отчёта: [run #87, commit 9c5a6fe](https://github.com/rgoldetr-del/TerrariaBot/actions/runs/52353913268). Он подтвердил BotClient build, offline selftest (включая typed order/version validation, runtime tile-table override, streaming corridor и combat checks) и Python py_compile. В логе run #87 есть notice: plugin build skipped, потому что target TShock 1.4.6.2 DLL отсутствуют в checkout. Плагин собирается в CI только если точные целевые DLL присутствуют в `vendor/TShock-1.4.6/TShockLauncher/bin/Release/net9.0`. Успешный CI **не означает**, что плагин был собран.
 
 ## Что обязательно проверить владельцу сервера
 
