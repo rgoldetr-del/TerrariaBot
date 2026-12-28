@@ -132,29 +132,18 @@ internal static class NeedsDriver
             return;
         }
 
-        if (FindNearestOre(plr, state.CurrentStage, out int oreX, out int oreY, out string oreTrade))
-        {
-            if (BrainHttp.SetOrder(name, "gather", oreX, oreY, GatherOrderArg(plr, oreTrade), 900))
-                LogHybrid(name, $"ore {oreTrade} ({oreX},{oreY})");
+        if (FindNearestOre(plr, state.CurrentStage, out int oreX, out int oreY, out string oreTrade) &&
+            TryQueueGather(name, plr, oreX, oreY, oreTrade, $"ore {oreTrade} ({oreX},{oreY})"))
             return;
-        }
 
-        if (FindNearestWoodOrStone(plr, out int tx, out int ty, out string trade))
-        {
-            if (BrainHttp.SetOrder(name, "gather", tx, ty, GatherOrderArg(plr, trade), 900))
-                LogHybrid(name, $"gather {trade} ({tx},{ty})");
+        if (FindNearestWoodOrStone(plr, out int tx, out int ty, out string trade) &&
+            TryQueueGather(name, plr, tx, ty, trade, $"gather {trade} ({tx},{ty})"))
             return;
-        }
 
-        if (CopperUnits(plr) < 15)
-        {
-            if (FindNearestTile(plr, TileID.Copper, out tx, out ty))
-            {
-                if (BrainHttp.SetOrder(name, "gather", tx, ty, GatherOrderArg(plr, "copper"), 900))
-                    LogHybrid(name, $"gather copper ({tx},{ty})");
-                return;
-            }
-        }
+        if (CopperUnits(plr) < 15 &&
+            FindNearestTile(plr, TileID.Copper, out tx, out ty) &&
+            TryQueueGather(name, plr, tx, ty, "copper", $"gather copper ({tx},{ty})"))
+            return;
 
         int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
         int wx = cx + (Main.rand.Next(24) - 12), wy = cy + (Main.rand.Next(12) - 6);
@@ -183,6 +172,20 @@ internal static class NeedsDriver
         return true;
     }
 
+    private static bool TryQueueGather(string name, Player plr, int x, int y, string trade, string logMessage)
+    {
+        string arg = GatherOrderArg(plr, trade);
+        if (string.IsNullOrWhiteSpace(arg))
+        {
+            LogHybrid(name, $"skip {trade}: no matching hotbar tool");
+            return false;
+        }
+
+        if (BrainHttp.SetOrder(name, "gather", x, y, arg, 900))
+            LogHybrid(name, logMessage);
+        return true;
+    }
+
     private static string GatherOrderArg(Player plr, string trade)
     {
         bool useAxe = string.Equals(trade, "wood", StringComparison.OrdinalIgnoreCase);
@@ -203,7 +206,7 @@ internal static class NeedsDriver
                 selectedSlot = slot;
             }
         }
-        return $"{trade}|{power}|{animation}|{selectedSlot}";
+        return power > 0 ? $"{trade}|{power}|{animation}|{selectedSlot}" : "";
     }
 
     private static string BuildFightOrderArg(Player plr, NPC enemy)
