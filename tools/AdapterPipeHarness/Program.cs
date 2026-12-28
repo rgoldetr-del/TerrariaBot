@@ -307,6 +307,14 @@ internal static class Program
                 },
                 Items = new List<WorldObjectDto>(),
                 Projectiles = new List<WorldObjectDto>(),
+                Inventory = new List<PlayerItemDto>
+                {
+                    new PlayerItemDto { Slot = 0, Type = 3507, Stack = 12, Prefix = 0, Favorited = true }
+                },
+                Armor = new List<PlayerItemDto>(),
+                Dyes = new List<PlayerItemDto>(),
+                MiscEquipment = new List<PlayerItemDto>(),
+                MiscDyes = new List<PlayerItemDto>(),
                 Tiles = new List<WorldTileDto>
                 {
                     new WorldTileDto { X = 100, Y = 200, HasTile = true, TileType = 1 }
@@ -316,7 +324,8 @@ internal static class Program
             var worldDecoded = JsonCodec.Deserialize<WorldSnapshotDto>(worldBytes);
             if (worldDecoded == null || worldDecoded.Npcs.Count != 1 ||
                 worldDecoded.Npcs[0].TypeId != 3 || worldDecoded.Tiles.Count != 1 ||
-                worldDecoded.Tiles[0].TileType != 1)
+                worldDecoded.Tiles[0].TileType != 1 || worldDecoded.Inventory.Count != 1 ||
+                worldDecoded.Inventory[0].Type != 3507 || worldDecoded.Inventory[0].Stack != 12)
                 throw new InvalidOperationException("World snapshot DTO did not round-trip.");
 
             Console.WriteLine("Adapter protocol selftest passed (commands, nullable aim, world snapshot).");

@@ -134,6 +134,16 @@ namespace TerrariaBot.ClientAdapter
     }
 
     [DataContract]
+    public sealed class PlayerItemDto
+    {
+        [DataMember(Name = "slot", Order = 1)] public int Slot { get; set; }
+        [DataMember(Name = "type", Order = 2)] public int Type { get; set; }
+        [DataMember(Name = "stack", Order = 3)] public int Stack { get; set; }
+        [DataMember(Name = "prefix", Order = 4)] public int Prefix { get; set; }
+        [DataMember(Name = "favorited", Order = 5)] public bool Favorited { get; set; }
+    }
+
+    [DataContract]
     public sealed class WorldObjectDto
     {
         [DataMember(Name = "objectId", Order = 1)] public string ObjectId { get; set; }
@@ -189,6 +199,18 @@ namespace TerrariaBot.ClientAdapter
         [DataMember(Name = "items", Order = 12)] public List<WorldObjectDto> Items { get; set; }
         [DataMember(Name = "projectiles", Order = 13)] public List<WorldObjectDto> Projectiles { get; set; }
         [DataMember(Name = "tiles", Order = 14)] public List<WorldTileDto> Tiles { get; set; }
+        [DataMember(Name = "playerX", Order = 15)] public float PlayerX { get; set; }
+        [DataMember(Name = "playerY", Order = 16)] public float PlayerY { get; set; }
+        [DataMember(Name = "life", Order = 17)] public int Life { get; set; }
+        [DataMember(Name = "maxLife", Order = 18)] public int MaxLife { get; set; }
+        [DataMember(Name = "mana", Order = 19)] public int Mana { get; set; }
+        [DataMember(Name = "maxMana", Order = 20)] public int MaxMana { get; set; }
+        [DataMember(Name = "selectedSlot", Order = 21)] public int SelectedSlot { get; set; }
+        [DataMember(Name = "inventory", Order = 22)] public List<PlayerItemDto> Inventory { get; set; }
+        [DataMember(Name = "armor", Order = 23)] public List<PlayerItemDto> Armor { get; set; }
+        [DataMember(Name = "dyes", Order = 24)] public List<PlayerItemDto> Dyes { get; set; }
+        [DataMember(Name = "miscEquipment", Order = 25)] public List<PlayerItemDto> MiscEquipment { get; set; }
+        [DataMember(Name = "miscDyes", Order = 26)] public List<PlayerItemDto> MiscDyes { get; set; }
     }
 
     [DataContract]
@@ -202,6 +224,11 @@ namespace TerrariaBot.ClientAdapter
         [DataMember(Name = "eventType", Order = 6)] public string EventType { get; set; }
         [DataMember(Name = "object", Order = 7, EmitDefaultValue = false)] public WorldObjectDto Object { get; set; }
         [DataMember(Name = "tile", Order = 8, EmitDefaultValue = false)] public WorldTileDto Tile { get; set; }
+        [DataMember(Name = "inventory", Order = 9, EmitDefaultValue = false)] public List<PlayerItemDto> Inventory { get; set; }
+        [DataMember(Name = "armor", Order = 10, EmitDefaultValue = false)] public List<PlayerItemDto> Armor { get; set; }
+        [DataMember(Name = "dyes", Order = 11, EmitDefaultValue = false)] public List<PlayerItemDto> Dyes { get; set; }
+        [DataMember(Name = "miscEquipment", Order = 12, EmitDefaultValue = false)] public List<PlayerItemDto> MiscEquipment { get; set; }
+        [DataMember(Name = "miscDyes", Order = 13, EmitDefaultValue = false)] public List<PlayerItemDto> MiscDyes { get; set; }
     }
 
     internal static class JsonCodec

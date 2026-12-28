@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Reflection;
 
 namespace TerrariaBot.ClientAdapter
@@ -42,6 +43,11 @@ namespace TerrariaBot.ClientAdapter
         public bool ControlJump;
         public bool ControlUseItem;
         public bool ControlUseTile;
+        public List<PlayerItemDto> Inventory = new List<PlayerItemDto>();
+        public List<PlayerItemDto> Armor = new List<PlayerItemDto>();
+        public List<PlayerItemDto> Dyes = new List<PlayerItemDto>();
+        public List<PlayerItemDto> MiscEquipment = new List<PlayerItemDto>();
+        public List<PlayerItemDto> MiscDyes = new List<PlayerItemDto>();
     }
 
     /// <summary>
@@ -107,6 +113,10 @@ namespace TerrariaBot.ClientAdapter
         private readonly FieldInfo _playerMouseInterface;
         private readonly FieldInfo _playerGravDir;
         private readonly FieldInfo _playerInventoryArray;
+        private readonly FieldInfo _playerArmorArray;
+        private readonly FieldInfo _playerDyeArray;
+        private readonly FieldInfo _playerMiscEquipsArray;
+        private readonly FieldInfo _playerMiscDyesArray;
         private readonly FieldInfo _playerControlLeft;
         private readonly FieldInfo _playerControlRight;
         private readonly FieldInfo _playerControlJump;
@@ -116,6 +126,9 @@ namespace TerrariaBot.ClientAdapter
         private readonly PropertyInfo _playerSelectedItem;
         private readonly Type _itemType;
         private readonly FieldInfo _itemTypeField;
+        private readonly FieldInfo _itemStackField;
+        private readonly FieldInfo _itemPrefixField;
+        private readonly FieldInfo _itemFavoritedField;
         private readonly FieldInfo _vecX;
         private readonly FieldInfo _vecY;
 
@@ -190,6 +203,10 @@ namespace TerrariaBot.ClientAdapter
             _playerMouseInterface = RequireField(_playerType, "mouseInterface", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerGravDir = RequireField(_playerType, "gravDir", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerInventoryArray = RequireField(_playerType, "inventory", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerArmorArray = OptionalField(_playerType, "armor", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerDyeArray = OptionalField(_playerType, "dye", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerMiscEquipsArray = OptionalField(_playerType, "miscEquips", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerMiscDyesArray = OptionalField(_playerType, "miscDyes", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerControlLeft = RequireField(_playerType, "controlLeft", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerControlRight = RequireField(_playerType, "controlRight", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerControlJump = RequireField(_playerType, "controlJump", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -199,6 +216,9 @@ namespace TerrariaBot.ClientAdapter
             _playerSelectedItem = RequireProperty(_playerType, "selectedItem", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _itemType = RequireType(gameAssembly, "Terraria.Item");
             _itemTypeField = RequireField(_itemType, "type", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _itemStackField = OptionalField(_itemType, "stack", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _itemPrefixField = OptionalField(_itemType, "prefix", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _itemFavoritedField = OptionalField(_itemType, "favorited", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 
             Type vectorType = _playerPosition.FieldType;
             _vecX = RequireField(vectorType, "X", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -250,7 +270,7 @@ namespace TerrariaBot.ClientAdapter
             get { return (int)_mainMenuMode.GetValue(null); }
         }
 
-        public GameSnapshot ReadSnapshot()
+        public GameSnapshot ReadSnapshot(bool includePlayerItems = true)
         {
             var snap = new GameSnapshot();
             snap.GameMenu = (bool)_mainGameMenu.GetValue(null);
@@ -312,12 +332,79 @@ namespace TerrariaBot.ClientAdapter
                 }
             }
 
+            if (includePlayerItems)
+            {
+                snap.Inventory = ReadItemArray(_playerInventoryArray.GetValue(player));
+                snap.Armor = ReadOptionalItemArray(_playerArmorArray, player);
+                snap.Dyes = ReadOptionalItemArray(_playerDyeArray, player);
+                snap.MiscEquipment = ReadOptionalItemArray(_playerMiscEquipsArray, player);
+                snap.MiscDyes = ReadOptionalItemArray(_playerMiscDyesArray, player);
+            }
+
             snap.ControlLeft = (bool)_playerControlLeft.GetValue(player);
             snap.ControlRight = (bool)_playerControlRight.GetValue(player);
             snap.ControlJump = (bool)_playerControlJump.GetValue(player);
             snap.ControlUseItem = (bool)_playerControlUseItem.GetValue(player);
             snap.ControlUseTile = (bool)_playerControlUseTile.GetValue(player);
             return snap;
+        }
+
+        private List<PlayerItemDto> ReadOptionalItemArray(FieldInfo field, object player)
+        {
+            return field == null ? new List<PlayerItemDto>() : ReadItemArray(field.GetValue(player));
+        }
+
+        private List<PlayerItemDto> ReadItemArray(object value)
+        {
+            var result = new List<PlayerItemDto>();
+            Array items = value as Array;
+            if (items == null)
+            {
+                return result;
+            }
+
+            for (int i = 0; i < items.Length; i++)
+            {
+                object item = items.GetValue(i);
+                if (item == null)
+                {
+                    continue;
+                }
+
+                int type = ReadItemInt(_itemTypeField, item, 0);
+                int stack = ReadItemInt(_itemStackField, item, 0);
+                if (type <= 0 || stack <= 0)
+                {
+                    continue;
+                }
+
+                result.Add(new PlayerItemDto
+                {
+                    Slot = i,
+                    Type = type,
+                    Stack = stack,
+                    Prefix = ReadItemInt(_itemPrefixField, item, 0),
+                    Favorited = ReadItemBool(_itemFavoritedField, item, false)
+                });
+            }
+            return result;
+        }
+
+        private static int ReadItemInt(FieldInfo field, object item, int fallback)
+        {
+            if (field == null) return fallback;
+            try { return Convert.ToInt32(field.GetValue(item)); } catch { return fallback; }
+        }
+
+        private static bool ReadItemBool(FieldInfo field, object item, bool fallback)
+        {
+            if (field == null) return fallback;
+            try { return Convert.ToBoolean(field.GetValue(item)); } catch { return fallback; }
+        }
+
+        private static FieldInfo OptionalField(Type type, string name, BindingFlags flags)
+        {
+            return type.GetField(name, flags);
         }
 
         public bool CharacterExists(string characterName)

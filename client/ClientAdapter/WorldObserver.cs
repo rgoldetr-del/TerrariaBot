@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Text;
 
 namespace TerrariaBot.ClientAdapter
 {
@@ -36,6 +37,7 @@ namespace TerrariaBot.ClientAdapter
         private bool _tileReadingDisabled;
         private long _lastDroppedFrameCount;
         private long _worldSequence;
+        private string _playerItemsFingerprint;
         private bool _availabilityLogged;
 
         public WorldObserver(Assembly gameAssembly)
@@ -82,6 +84,7 @@ namespace TerrariaBot.ClientAdapter
             _visibleObjects.Clear();
             _observedTiles.Clear();
             _worldSequence = 0;
+            _playerItemsFingerprint = null;
         }
 
         public void Observe(GameSnapshot player, long tick, string sessionId, PipeTransport pipe)
@@ -98,6 +101,11 @@ namespace TerrariaBot.ClientAdapter
                 _lastDroppedFrameCount = dropped;
                 Reset();
                 Log.Write("world_resync_required droppedFrames=" + dropped);
+            }
+
+            if (_baselineSent)
+            {
+                EmitPlayerItemsIfChanged(player, tick, sessionId, pipe);
             }
 
             if (tick % EntityScanEveryTicks != 0 && _baselineSent)
@@ -130,6 +138,18 @@ namespace TerrariaBot.ClientAdapter
                     TileRadiusX = TileRadiusX,
                     TileRadiusY = TileRadiusY,
                     TileDataAvailable = !_tileReadingDisabled && _tileMapField != null && (_tileIndexer != null || _tileGetter != null),
+                    PlayerX = player.X,
+                    PlayerY = player.Y,
+                    Life = player.Life,
+                    MaxLife = player.MaxLife,
+                    Mana = player.Mana,
+                    MaxMana = player.MaxMana,
+                    SelectedSlot = player.SelectedSlot,
+                    Inventory = player.Inventory,
+                    Armor = player.Armor,
+                    Dyes = player.Dyes,
+                    MiscEquipment = player.MiscEquipment,
+                    MiscDyes = player.MiscDyes,
                     Npcs = FilterByCategory(currentVisible, "npc"),
                     Items = FilterByCategory(currentVisible, "item"),
                     Projectiles = FilterByCategory(currentVisible, "projectile"),
@@ -142,6 +162,7 @@ namespace TerrariaBot.ClientAdapter
                     return;
                 }
                 _visibleObjects = currentVisible;
+                _playerItemsFingerprint = BuildPlayerItemsFingerprint(player);
                 _baselineSent = true;
                 _lastDroppedFrameCount = pipe.DroppedFrames;
                 Log.Write("world_baseline_sent tick=" + tick +
@@ -162,7 +183,12 @@ namespace TerrariaBot.ClientAdapter
                     continue;
                 }
 
-                if (HasMaterialChange(previous, pair.Value))
+                if (previous.TypeId != pair.Value.TypeId)
+                {
+                    EmitObjectDelta(pipe, tick, sessionId, previous, RemovedEvent(previous.Category));
+                    EmitObjectDelta(pipe, tick, sessionId, pair.Value, SpawnEvent(pair.Value.Category));
+                }
+                else if (HasMaterialChange(previous, pair.Value))
                 {
                     EmitObjectDelta(pipe, tick, sessionId, pair.Value, ChangedEvent(pair.Value.Category));
                 }
@@ -186,6 +212,60 @@ namespace TerrariaBot.ClientAdapter
             {
                 ScanTiles(player, tick, sessionId, pipe, false);
             }
+        }
+
+        private void EmitPlayerItemsIfChanged(GameSnapshot player, long tick, string sessionId, PipeTransport pipe)
+        {
+            string fingerprint = BuildPlayerItemsFingerprint(player);
+            if (string.Equals(fingerprint, _playerItemsFingerprint, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _playerItemsFingerprint = fingerprint;
+            pipe.EnqueueJson(Protocol.FrameWorldDelta, new WorldDeltaDto
+            {
+                ProtocolVersion = Protocol.Version,
+                SessionId = sessionId,
+                Seq = ++_worldSequence,
+                Tick = tick,
+                TimeUtc = UtcNow(),
+                EventType = "PlayerInventoryChanged",
+                Inventory = player.Inventory,
+                Armor = player.Armor,
+                Dyes = player.Dyes,
+                MiscEquipment = player.MiscEquipment,
+                MiscDyes = player.MiscDyes
+            });
+        }
+
+        private static string BuildPlayerItemsFingerprint(GameSnapshot player)
+        {
+            var builder = new StringBuilder();
+            AppendItems(builder, "inventory", player.Inventory);
+            AppendItems(builder, "armor", player.Armor);
+            AppendItems(builder, "dyes", player.Dyes);
+            AppendItems(builder, "miscEquipment", player.MiscEquipment);
+            AppendItems(builder, "miscDyes", player.MiscDyes);
+            return builder.ToString();
+        }
+
+        private static void AppendItems(StringBuilder builder, string category, List<PlayerItemDto> items)
+        {
+            builder.Append(category).Append(':');
+            if (items != null)
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    PlayerItemDto item = items[i];
+                    builder.Append(item.Slot).Append(',')
+                           .Append(item.Type).Append(',')
+                           .Append(item.Stack).Append(',')
+                           .Append(item.Prefix).Append(',')
+                           .Append(item.Favorited ? '1' : '0').Append(';');
+                }
+            }
+            builder.Append('|');
         }
 
         private void ReadEntityArray(

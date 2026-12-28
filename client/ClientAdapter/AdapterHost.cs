@@ -322,7 +322,7 @@ namespace TerrariaBot.ClientAdapter
 
             DrainCommands();
 
-            GameSnapshot snap = _game.ReadSnapshot();
+            GameSnapshot snap = _game.ReadSnapshot(false);
             string status;
             string reason;
             InputKeysDto effective = null;
