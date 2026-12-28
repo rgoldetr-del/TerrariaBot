@@ -1,4 +1,4 @@
-# Node
+﻿# Node
 node_modules/
 
 # .NET / C# build artifacts
@@ -27,3 +27,6 @@ server/
 *.exe
 *.mo
 !plugin/TerrariaBot/lib/*.dll
+
+# Local working copies, test worlds, logs and harnesses (never commit)
+local/
