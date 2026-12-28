@@ -244,6 +244,18 @@ internal class DummyPlayer
                 return;
             }
 
+            if (packet is PlayerHealth)
+            {
+                TSPlayer?.SendData(PacketTypes.PlayerHp, "", PlayerSlot);
+                return;
+            }
+
+            if (packet is PlayerMana)
+            {
+                TSPlayer?.SendData(PacketTypes.PlayerMana, "", PlayerSlot);
+                return;
+            }
+
             Plugin.Log($"[body] {Name}: {packet.GetType().Name} не поддерживается внешним телом");
             return;
         }
