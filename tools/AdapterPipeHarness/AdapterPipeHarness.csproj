@@ -9,4 +9,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Compile Include="../../client/ClientAdapter/Protocol.cs" Link="Shared/AdapterProtocol.cs" />
+  </ItemGroup>
+
 </Project>

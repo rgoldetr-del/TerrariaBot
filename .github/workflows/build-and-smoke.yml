@@ -15,6 +15,29 @@ permissions:
   contents: read
 
 jobs:
+  client-adapter:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Build ClientAdapter (.NET Framework 4.8, x86)
+        run: dotnet build client/ClientAdapter/ClientAdapter.csproj --configuration Release
+
+      - name: Build ClientLauncher (.NET Framework 4.8, x86)
+        run: dotnet build client/ClientLauncher/ClientLauncher.csproj --configuration Release
+
+      - name: Build AdapterPipeHarness (.NET 9)
+        run: dotnet build tools/AdapterPipeHarness/AdapterPipeHarness.csproj --configuration Release
+
+      - name: Run adapter protocol selftest
+        run: dotnet run --project tools/AdapterPipeHarness/AdapterPipeHarness.csproj --configuration Release --no-build -- --selftest
+
   client-and-python:
     runs-on: ubuntu-latest
     steps:

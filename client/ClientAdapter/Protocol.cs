@@ -47,13 +47,15 @@ namespace TerrariaBot.ClientAdapter
     [DataContract]
     public sealed class CommandDto
     {
-        [DataMember(Name = "id", Order = 1)] public long Id { get; set; }
-        [DataMember(Name = "type", Order = 2)] public string Type { get; set; }
-        [DataMember(Name = "ttlMs", Order = 3)] public int TtlMs { get; set; }
-        [DataMember(Name = "keys", Order = 4)] public InputKeysDto Keys { get; set; }
-        [DataMember(Name = "hotbar", Order = 5)] public int Hotbar { get; set; }
-        [DataMember(Name = "aimTileX", Order = 6)] public int AimTileX { get; set; }
-        [DataMember(Name = "aimTileY", Order = 7)] public int AimTileY { get; set; }
+        [DataMember(Name = "protocolVersion", Order = 1)] public int ProtocolVersion { get; set; }
+        [DataMember(Name = "sessionId", Order = 2)] public string SessionId { get; set; }
+        [DataMember(Name = "id", Order = 3)] public long Id { get; set; }
+        [DataMember(Name = "type", Order = 4)] public string Type { get; set; }
+        [DataMember(Name = "ttlMs", Order = 5)] public int TtlMs { get; set; }
+        [DataMember(Name = "keys", Order = 6)] public InputKeysDto Keys { get; set; }
+        [DataMember(Name = "hotbar", Order = 7)] public int Hotbar { get; set; }
+        [DataMember(Name = "aimTileX", Order = 8)] public int? AimTileX { get; set; }
+        [DataMember(Name = "aimTileY", Order = 9)] public int? AimTileY { get; set; }
     }
 
     [DataContract]

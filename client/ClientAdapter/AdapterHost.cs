@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Threading;
@@ -40,7 +39,6 @@ namespace TerrariaBot.ClientAdapter
 
         private static string _lastStatus;
         private static string _lastReason;
-        private static GameSnapshot _lastSnapshot;
 
         /// <summary>Called by ClientLauncher after the Terraria assembly is loaded and before WindowsLaunch.Main.</summary>
         public static void Start(Assembly gameAssembly, string configPath)
@@ -67,14 +65,15 @@ namespace TerrariaBot.ClientAdapter
             _game = new GameRefs(gameAssembly);
             Log.Write("game_assembly location=" + gameAssembly.Location + " version=" + _game.GameVersion);
 
+            // Subscribe synchronously before WindowsLaunch.Main starts the engine.
+            SubscribeEvent(_game.OnTickInternal, "OnInternalTick");
+            SubscribeEvent(_game.OnTickThirdParty, "OnThirdPartyTick");
+            SubscribeEvent(_game.OnEngineLoad, "OnEngineLoad");
+            Log.Write("events_subscribed internal=OnTickForInternalCodeOnly thirdParty=OnTickForThirdPartySoftwareOnly engineLoad=OnEngineLoad");
+
             _pipe = new PipeTransport(_config.PipeName);
             _pipe.Start();
             Log.Write("pipe_listening pipe=" + _config.PipeName);
-
-            var attachThread = new Thread(AttachWhenSavePathReady);
-            attachThread.IsBackground = true;
-            attachThread.Name = "AdapterAttach";
-            attachThread.Start();
         }
 
         private static AdapterConfig LoadConfig(string path)
@@ -116,46 +115,7 @@ namespace TerrariaBot.ClientAdapter
             }
         }
 
-        private static void AttachWhenSavePathReady()
-        {
-            var sw = Stopwatch.StartNew();
-            string savePath = null;
-            while (sw.ElapsedMilliseconds < 180000)
-            {
-                try
-                {
-                    savePath = _game.ProgramSavePath.GetValue(null) as string;
-                }
-                catch (Exception ex)
-                {
-                    Log.Write("savepath_poll_error: " + ex.GetType().Name + ": " + ex.Message);
-                }
-                if (!string.IsNullOrEmpty(savePath))
-                {
-                    break;
-                }
-                Thread.Sleep(5);
-            }
-            if (string.IsNullOrEmpty(savePath))
-            {
-                Log.Write("attach_failed reason=SavePath_not_set");
-                return;
-            }
-            Log.Write("savepath_ready delayMs=" + sw.ElapsedMilliseconds + " savePath=" + savePath);
-            try
-            {
-                SubscribeEvent(_game.OnTickInternal, "OnInternalTick");
-                SubscribeEvent(_game.OnTickThirdParty, "OnThirdPartyTick");
-                SubscribeEvent(_game.OnEngineLoad, "OnEngineLoad");
-                Log.Write("events_subscribed internal=OnTickForInternalCodeOnly thirdParty=OnTickForThirdPartySoftwareOnly engineLoad=OnEngineLoad");
-            }
-            catch (Exception ex)
-            {
-                Log.Write("attach_exception: " + ex);
-            }
-        }
 
-        private static void SubscribeEvent(EventInfo eventInfo, string methodName)
         {
             MethodInfo method = typeof(AdapterHost).GetMethod(methodName, BindingFlags.Static | BindingFlags.NonPublic);
             if (method == null)
@@ -310,8 +270,6 @@ namespace TerrariaBot.ClientAdapter
             DrainCommands();
 
             GameSnapshot snap = _game.ReadSnapshot();
-            _lastSnapshot = snap;
-
             string status;
             string reason;
             InputKeysDto effective = null;
@@ -322,7 +280,10 @@ namespace TerrariaBot.ClientAdapter
                 status = "ipc_disconnected";
                 reason = "ipc_disconnected";
                 _activeKeys = null;
+                _activeAimX = -1;
+                _activeAimY = -1;
                 _hotbarPulse = 0;
+                _commandExpiresUtc = DateTime.MinValue;
             }
             else
             {
@@ -331,40 +292,48 @@ namespace TerrariaBot.ClientAdapter
                 {
                     status = "blocked";
                     reason = block;
-                    effective = null;
-                }
-                else if (_activeKeys == null)
-                {
-                    status = "idle";
-                    reason = string.Empty;
-                    effective = null;
-                }
-                else if (DateTime.UtcNow >= _commandExpiresUtc)
-                {
-                    status = "command_expired";
-                    reason = "command_expired";
+                    // Require a fresh command after UI, chat or another blocked state.
                     _activeKeys = null;
-                    effective = null;
+                    _activeAimX = -1;
+                    _activeAimY = -1;
+                    _hotbarPulse = 0;
+                    _commandExpiresUtc = DateTime.MinValue;
                 }
                 else
                 {
-                    string partial = GetUseBlockReason(snap);
-                    effective = _activeKeys;
-                    status = "active";
-                    reason = string.Empty;
-                    if (partial != null)
+                    if (_activeKeys == null)
                     {
-                        if (_activeKeys.UseItem || _activeKeys.UseTile)
+                        status = "idle";
+                        reason = string.Empty;
+                    }
+                    else if (DateTime.UtcNow >= _commandExpiresUtc)
+                    {
+                        status = "command_expired";
+                        reason = "command_expired";
+                        _activeKeys = null;
+                        _activeAimX = -1;
+                        _activeAimY = -1;
+                    }
+                    else
+                    {
+                        string partial = GetUseBlockReason(snap);
+                        effective = _activeKeys;
+                        status = "active";
+                        reason = string.Empty;
+                        if (partial != null && (_activeKeys.UseItem || _activeKeys.UseTile))
                         {
                             effective = CopyWithoutUse(_activeKeys);
                             status = "active_use_blocked";
                             reason = partial;
                         }
                     }
+
+                    // A one-tick hotbar pulse does not depend on a movement command.
                     if (_hotbarPulse >= 1 && _hotbarPulse <= 10)
                     {
                         hotbar = _hotbarPulse;
                         _hotbarPulse = 0;
+                        if (status == "idle") status = "active_hotbar";
                     }
                 }
             }
@@ -408,6 +377,17 @@ namespace TerrariaBot.ClientAdapter
                 {
                     continue;
                 }
+                if (command.ProtocolVersion != Protocol.Version)
+                {
+                    SendAck(command.Id, false, "protocol_version_mismatch");
+                    continue;
+                }
+                if (!string.Equals(command.SessionId, _sessionId, StringComparison.Ordinal))
+                {
+                    SendAck(command.Id, false, "session_mismatch");
+                    continue;
+                }
+
                 string type = (command.Type ?? string.Empty).Trim().ToLowerInvariant();
                 if (type == "setinput" || type == "input")
                 {
@@ -416,8 +396,17 @@ namespace TerrariaBot.ClientAdapter
                     _activeCommandId = command.Id;
                     _commandReceivedUtc = DateTime.UtcNow;
                     _commandExpiresUtc = _commandReceivedUtc.AddMilliseconds(ttl);
-                    _activeAimX = command.AimTileX;
-                    _activeAimY = command.AimTileY;
+                    if (command.AimTileX.HasValue && command.AimTileY.HasValue &&
+                        command.AimTileX.Value >= 0 && command.AimTileY.Value >= 0)
+                    {
+                        _activeAimX = command.AimTileX.Value;
+                        _activeAimY = command.AimTileY.Value;
+                    }
+                    else
+                    {
+                        _activeAimX = -1;
+                        _activeAimY = -1;
+                    }
                     if (command.Hotbar >= 1 && command.Hotbar <= 10)
                     {
                         _hotbarPulse = command.Hotbar;

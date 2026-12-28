@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
+using TerrariaBot.ClientAdapter;
 
 namespace TerrariaBot.Tools.AdapterPipeHarness;
 
@@ -31,6 +32,11 @@ internal static class Program
 
     private static async Task<int> Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--selftest")
+        {
+            return RunProtocolSelfTest();
+        }
+
         string? pipeName = null;
         string? logPath = null;
         string mode = "observe";
@@ -74,6 +80,14 @@ internal static class Program
         Log("INFO", "connected pipe=" + pipeName);
 
         var readerTask = Task.Run(() => ReadLoopAsync(pipe, cts.Token));
+        if (!await WaitForHelloAsync(TimeSpan.FromSeconds(5)))
+        {
+            Log("ERROR", "hello_timeout: adapter did not send a session handshake");
+            cts.Cancel();
+            try { pipe.Dispose(); } catch { }
+            try { await readerTask.WaitAsync(TimeSpan.FromSeconds(1)); } catch { }
+            return 4;
+        }
         var sw = Stopwatch.StartNew();
 
         if (mode == "walk")
@@ -179,7 +193,7 @@ internal static class Program
             switch (kind)
             {
                 case FrameHello:
-                    _sessionId = doc.RootElement.TryGetProperty("sessionId", out var sid) ? sid.GetString() : null;
+                    Volatile.Write(ref _sessionId, doc.RootElement.TryGetProperty("sessionId", out var sid) ? sid.GetString() : null);
                     break;
                 case FrameTelemetry:
                     Telemetry.Add(JsonDocument.Parse(json));
@@ -215,6 +229,61 @@ internal static class Program
         }
     }
 
+    private static async Task<bool> WaitForHelloAsync(TimeSpan timeout)
+    {
+        var sw = Stopwatch.StartNew();
+        while (sw.Elapsed < timeout)
+        {
+            if (!string.IsNullOrEmpty(Volatile.Read(ref _sessionId))) return true;
+            await Task.Delay(10);
+        }
+        return false;
+    }
+
+    private static int RunProtocolSelfTest()
+    {
+        try
+        {
+            var original = new CommandDto
+            {
+                ProtocolVersion = Protocol.Version,
+                SessionId = "self-test-session",
+                Id = 17,
+                Type = "setInput",
+                TtlMs = 250,
+                Keys = new InputKeysDto { Right = true },
+                AimTileX = null,
+                AimTileY = null
+            };
+
+            byte[] bytes = FrameCodec.Build(Protocol.FrameCommand, JsonCodec.Serialize(original));
+            Frame frame = FrameCodec.Read(new MemoryStream(bytes));
+            if (frame == null || frame.Kind != Protocol.FrameCommand)
+                throw new InvalidOperationException("Frame kind did not round-trip.");
+
+            CommandDto decoded = JsonCodec.Deserialize<CommandDto>(frame.Payload);
+            if (decoded == null || decoded.ProtocolVersion != Protocol.Version ||
+                decoded.SessionId != original.SessionId || decoded.Id != original.Id ||
+                decoded.AimTileX.HasValue || decoded.AimTileY.HasValue ||
+                decoded.Keys == null || !decoded.Keys.Right)
+                throw new InvalidOperationException("Command DTO / nullable aim did not round-trip.");
+
+            original.AimTileX = 123;
+            original.AimTileY = 456;
+            decoded = JsonCodec.Deserialize<CommandDto>(JsonCodec.Serialize(original));
+            if (decoded == null || decoded.AimTileX != 123 || decoded.AimTileY != 456)
+                throw new InvalidOperationException("Explicit aim coordinates did not round-trip.");
+
+            Console.WriteLine("Adapter protocol selftest passed.");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("Adapter protocol selftest failed: " + ex);
+            return 1;
+        }
+    }
+
     private static async Task<bool> ReadExactAsync(Stream stream, byte[] buffer, CancellationToken token)
     {
         int offset = 0;
@@ -231,22 +300,24 @@ internal static class Program
         bool useItem = false, bool useTile = false, int hotbar = 0, int aimTileX = -1, int aimTileY = -1)
     {
         long id = Interlocked.Increment(ref _commandId);
-        string json = string.Format(CultureInfo.InvariantCulture,
-            "{{\"id\":{0},\"type\":\"{1}\",\"ttlMs\":{2},\"keys\":{{\"left\":{3},\"right\":{4},\"up\":false,\"down\":false,\"jump\":{5},\"useItem\":{6},\"useTile\":{7}}},\"hotbar\":{8},\"aimTileX\":{9},\"aimTileY\":{10}}}",
-            id, type, ttlMs,
-            left ? "true" : "false", right ? "true" : "false", jump ? "true" : "false",
-            useItem ? "true" : "false", useTile ? "true" : "false", hotbar, aimTileX, aimTileY);
-        byte[] payload = Encoding.UTF8.GetBytes(json);
-        byte[] frame = new byte[4 + 1 + payload.Length];
-        int bodyLen = 1 + payload.Length;
-        frame[0] = (byte)(bodyLen & 0xFF);
-        frame[1] = (byte)((bodyLen >> 8) & 0xFF);
-        frame[2] = (byte)((bodyLen >> 16) & 0xFF);
-        frame[3] = (byte)((bodyLen >> 24) & 0xFF);
-        frame[4] = FrameCommand;
-        Buffer.BlockCopy(payload, 0, frame, 5, payload.Length);
+        string sessionId = Volatile.Read(ref _sessionId)
+            ?? throw new InvalidOperationException("Cannot send a command before receiving Hello.");
+        var command = new
+        {
+            protocolVersion = Protocol.Version,
+            sessionId,
+            id,
+            type,
+            ttlMs,
+            keys = new { left, right, up = false, down = false, jump, useItem, useTile },
+            hotbar,
+            aimTileX = aimTileX >= 0 ? (int?)aimTileX : null,
+            aimTileY = aimTileY >= 0 ? (int?)aimTileY : null
+        };
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(command);
+        byte[] frame = FrameCodec.Build(Protocol.FrameCommand, payload);
         await pipe.WriteAsync(frame, 0, frame.Length);
-        Log("INFO", "sent id=" + id + " " + json);
+        Log("INFO", "sent id=" + id + " " + Encoding.UTF8.GetString(payload));
     }
 
     private static void Log(string kind, string text)

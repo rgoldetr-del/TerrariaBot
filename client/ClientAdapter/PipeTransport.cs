@@ -24,6 +24,8 @@ namespace TerrariaBot.ClientAdapter
         private NamedPipeServerStream _stream;
         private Thread _acceptThread;
         private int _connectionCount;
+        private int _queuedCommandCount;
+        private int _queuedOutboundCount;
         private long _droppedFrames;
 
         public PipeTransport(string pipeName)
@@ -46,7 +48,31 @@ namespace TerrariaBot.ClientAdapter
 
         public bool TryDequeueCommand(out CommandDto command)
         {
-            return _commands.TryDequeue(out command);
+            if (!_commands.TryDequeue(out command))
+            {
+                command = null;
+                return false;
+            }
+            Interlocked.Decrement(ref _queuedCommandCount);
+            return true;
+        }
+
+        private bool TryEnqueueCommand(CommandDto command)
+        {
+            int count = Interlocked.Increment(ref _queuedCommandCount);
+            if (count > 64)
+            {
+                Interlocked.Decrement(ref _queuedCommandCount);
+                return false;
+            }
+            _commands.Enqueue(command);
+            return true;
+        }
+
+        private void ClearCommands()
+        {
+            CommandDto ignored;
+            while (TryDequeueCommand(out ignored)) { }
         }
 
         /// <summary>Queues a frame if a brain is connected. Never blocks and never touches game state.</summary>
@@ -57,8 +83,10 @@ namespace TerrariaBot.ClientAdapter
                 // No brain attached: nothing is being dropped from a live stream.
                 return false;
             }
-            if (_outbound.Count >= 512)
+            int queued = Interlocked.Increment(ref _queuedOutboundCount);
+            if (queued > 512)
             {
+                Interlocked.Decrement(ref _queuedOutboundCount);
                 Interlocked.Increment(ref _droppedFrames);
                 return false;
             }
@@ -85,6 +113,8 @@ namespace TerrariaBot.ClientAdapter
                         1,
                         PipeTransmissionMode.Byte,
                         PipeOptions.Asynchronous);
+                    // Publish before the wait so Dispose() can unblock a pending accept.
+                    lock (_streamLock) { _stream = server; }
                     server.WaitForConnection();
                     if (!_running)
                     {
@@ -92,15 +122,15 @@ namespace TerrariaBot.ClientAdapter
                         break;
                     }
 
-                    // Drop any frames left from a previous connection before accepting new data.
-                    byte[] discarded;
-                    while (_outbound.TryDequeue(out discarded)) { }
-                    _outboundSignal.Reset();
+                    // Reconnects start fresh: do not replay commands from an old brain session.
+                    ClearCommands();
 
-                    lock (_streamLock)
+                    byte[] discarded;
+                    while (_outbound.TryDequeue(out discarded))
                     {
-                        _stream = server;
+                        Interlocked.Decrement(ref _queuedOutboundCount);
                     }
+                    _outboundSignal.Reset();
                     Interlocked.Increment(ref _connectionCount);
 
                     // Mark connected before starting the I/O threads: both loops check this flag.
@@ -161,9 +191,16 @@ namespace TerrariaBot.ClientAdapter
                         try
                         {
                             CommandDto command = JsonCodec.Deserialize<CommandDto>(frame.Payload);
-                            if (command != null)
+                            if (command != null && !TryEnqueueCommand(command))
                             {
-                                _commands.Enqueue(command);
+                                Log.Write("pipe_command_rejected: queue_full id=" + command.Id);
+                                EnqueueJson(Protocol.FrameAck, new AckDto
+                                {
+                                    Id = command.Id,
+                                    Accepted = false,
+                                    Reason = "command_queue_full",
+                                    Tick = 0
+                                });
                             }
                         }
                         catch (Exception ex)
@@ -189,6 +226,7 @@ namespace TerrariaBot.ClientAdapter
                     byte[] frame;
                     while (_connected && _outbound.TryDequeue(out frame))
                     {
+                        Interlocked.Decrement(ref _queuedOutboundCount);
                         stream.WriteAsync(frame, 0, frame.Length).GetAwaiter().GetResult();
                         stream.FlushAsync().GetAwaiter().GetResult();
                     }
@@ -215,6 +253,10 @@ namespace TerrariaBot.ClientAdapter
                 }
             }
             _outboundSignal.Set();
+            if (_acceptThread != null && _acceptThread != Thread.CurrentThread)
+            {
+                _acceptThread.Join(1000);
+            }
         }
     }
 }

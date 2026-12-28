@@ -55,10 +55,6 @@ namespace TerrariaBot.ClientAdapter
         private readonly Type _playerType;
         private readonly Type _playerInputType;
         private readonly Type _netplayType;
-        private readonly Type _programType;
-
-        // Program
-        public readonly FieldInfo ProgramSavePath;
 
         // Main events / bootstrap
         public readonly EventInfo OnTickInternalEvent;
@@ -86,6 +82,7 @@ namespace TerrariaBot.ClientAdapter
         private readonly FieldInfo _mainMouseLeft;
         private readonly FieldInfo _mainMouseRight;
         private readonly FieldInfo _mainScreenPosition;
+        private readonly FieldInfo _mainScreenHeight;
         private readonly MethodInfo _mainAutoJoinMethod;
         private readonly MethodInfo _mainLoadPlayers;
         private readonly MethodInfo _mainSelectPlayer;
@@ -108,6 +105,7 @@ namespace TerrariaBot.ClientAdapter
         private readonly FieldInfo _playerControlledByFilm;
         private readonly FieldInfo _playerOperatingAnother;
         private readonly FieldInfo _playerMouseInterface;
+        private readonly FieldInfo _playerGravDir;
         private readonly FieldInfo _playerInventoryArray;
         private readonly FieldInfo _playerControlLeft;
         private readonly FieldInfo _playerControlRight;
@@ -137,14 +135,12 @@ namespace TerrariaBot.ClientAdapter
         public GameRefs(Assembly gameAssembly)
         {
             _gameAssembly = gameAssembly;
-            _programType = RequireType(gameAssembly, "Terraria.Program");
             _mainType = RequireType(gameAssembly, "Terraria.Main");
             _playerType = RequireType(gameAssembly, "Terraria.Player");
             _playerInputType = RequireType(gameAssembly, "Terraria.GameInput.PlayerInput");
             _netplayType = RequireType(gameAssembly, "Terraria.Netplay");
             _playerFileDataType = RequireType(gameAssembly, "Terraria.IO.PlayerFileData");
 
-            ProgramSavePath = RequireField(_programType, "SavePath", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             OnTickInternalEvent = RequireEvent(_mainType, "OnTickForInternalCodeOnly");
             OnTickThirdPartyEvent = RequireEvent(_mainType, "OnTickForThirdPartySoftwareOnly");
             OnEngineLoadEvent = RequireEvent(_mainType, "OnEngineLoad");
@@ -171,6 +167,7 @@ namespace TerrariaBot.ClientAdapter
             _mainMouseLeft = RequireField(_mainType, "mouseLeft", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _mainMouseRight = RequireField(_mainType, "mouseRight", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _mainScreenPosition = RequireField(_mainType, "screenPosition", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            _mainScreenHeight = RequireField(_mainType, "screenHeight", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _mainAutoJoinMethod = RequireMethod(_mainType, "AutoJoin", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _mainLoadPlayers = RequireMethod(_mainType, "LoadPlayers", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _mainSelectPlayer = RequireMethod(_mainType, "SelectPlayer", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
@@ -191,6 +188,7 @@ namespace TerrariaBot.ClientAdapter
             _playerControlledByFilm = RequireField(_playerType, "isControlledByFilm", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerOperatingAnother = RequireField(_playerType, "isOperatingAnotherEntity", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerMouseInterface = RequireField(_playerType, "mouseInterface", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerGravDir = RequireField(_playerType, "gravDir", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerInventoryArray = RequireField(_playerType, "inventory", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerControlLeft = RequireField(_playerType, "controlLeft", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerControlRight = RequireField(_playerType, "controlRight", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -424,8 +422,21 @@ namespace TerrariaBot.ClientAdapter
             object screenPos = _mainScreenPosition.GetValue(null);
             float sx = (float)_vecX.GetValue(screenPos);
             float sy = (float)_vecY.GetValue(screenPos);
+            int screenHeight = (int)_mainScreenHeight.GetValue(null);
+
+            int myPlayer = (int)_mainMyPlayer.GetValue(null);
+            Array players = _mainPlayerArray.GetValue(null) as Array;
+            if (players == null || myPlayer < 0 || myPlayer >= players.Length) return;
+            object player = players.GetValue(myPlayer);
+            if (player == null) return;
+
+            float gravDir = (float)_playerGravDir.GetValue(player);
             int mouseX = (int)Math.Round(tileX * 16.0 + 8.0 - sx);
-            int mouseY = (int)Math.Round(tileY * 16.0 + 8.0 - sy);
+            double targetScreenY = tileY * 16.0 + 8.0;
+            int mouseY = gravDir == -1f
+                ? (int)Math.Round(sy + screenHeight - targetScreenY)
+                : (int)Math.Round(targetScreenY - sy);
+
             _mainMouseX.SetValue(null, mouseX);
             _mainMouseY.SetValue(null, mouseY);
             _playerInputMouseX.SetValue(null, mouseX);
