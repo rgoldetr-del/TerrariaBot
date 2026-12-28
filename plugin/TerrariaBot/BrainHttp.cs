@@ -119,13 +119,11 @@ internal static class BrainHttp
 
         try
         {
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            return root.TryGetProperty("seq", out var seq) &&
-                   seq.TryGetInt64(out long receivedSeq) &&
-                   receivedSeq == order.Seq &&
-                   root.TryGetProperty("done", out var done) &&
-                   done.ValueKind == JsonValueKind.True;
+            var telemetry = JsonSerializer.Deserialize<BrainTelemetryEnvelope>(json);
+            return telemetry != null &&
+                   telemetry.ContractVersion == BrainContract.CurrentVersion &&
+                   telemetry.Seq == order.Seq &&
+                   telemetry.Done;
         }
         catch (JsonException)
         {
@@ -237,29 +235,27 @@ internal static class BrainHttp
             string json = ReadBody(context.Request);
             try
             {
-                using var doc = JsonDocument.Parse(json);
-                var root = doc.RootElement;
-                string botName = root.TryGetProperty("name", out var n)
-                    ? n.GetString() ?? name : name;
-                if (string.IsNullOrWhiteSpace(botName) ||
-                    botName.Length > MaxBotNameLength ||
-                    !root.TryGetProperty("contractVersion", out var versionElement) ||
-                    !versionElement.TryGetInt32(out int version) || version != BrainContract.CurrentVersion ||
-                    !root.TryGetProperty("seq", out var seqElement) ||
-                    !seqElement.TryGetInt64(out long receivedSeq) || receivedSeq <= 0 ||
-                    !root.TryGetProperty("done", out var doneElement) ||
-                    doneElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
-                    !root.TryGetProperty("state", out var stateElement) ||
-                    stateElement.ValueKind != JsonValueKind.String)
+                var telemetry = JsonSerializer.Deserialize<BrainTelemetryEnvelope>(json);
+                if (telemetry == null ||
+                    telemetry.ContractVersion != BrainContract.CurrentVersion ||
+                    string.IsNullOrWhiteSpace(telemetry.Name) ||
+                    telemetry.Name.Length > MaxBotNameLength ||
+                    telemetry.Seq <= 0 ||
+                    string.IsNullOrWhiteSpace(telemetry.State) ||
+                    telemetry.State.Length > 32 ||
+                    string.IsNullOrWhiteSpace(telemetry.Action) ||
+                    telemetry.Action.Length > 32 ||
+                    telemetry.PosTile is not { Length: 2 })
                 {
                     Write(context.Response, 400, "{\"err\":\"invalid-telemetry\"}");
                     return;
                 }
 
                 bool accepted = false;
-                if (Orders.TryGetValue(botName, out var current) && current.Seq == receivedSeq)
+                if (Orders.TryGetValue(telemetry.Name, out var current) &&
+                    current.Seq == telemetry.Seq)
                 {
-                    Telemetry[botName] = json;
+                    Telemetry[telemetry.Name] = json;
                     accepted = true;
                 }
                 Write(context.Response, 200, JsonSerializer.Serialize(new { ok = true, accepted }));
