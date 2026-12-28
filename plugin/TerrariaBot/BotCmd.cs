@@ -68,7 +68,7 @@ internal static class BotCmd
                     }
 
                     var fake = Fakes[idx]!;
-                    string name = fake.TSPlayer?.Name ?? "?";
+                    string name = fake.Name;
                     StopBodyFor(name);
                     try { fake.Close(); } catch { }
                     Fakes[idx] = null;
@@ -101,7 +101,7 @@ internal static class BotCmd
                 {
                     var f = Fakes[i];
                     if (f == null) continue;
-                    string name = f.TSPlayer?.Name ?? "?";
+                    string name = f.Name;
                     bool bodyRunning = IsBodyRunning(name);
                     items.Add($"#{i}:{name}({(f.Active && f.IsPlaying ? "playing" : "offline")};body={(bodyRunning ? "running" : "stopped")})");
                 }
@@ -232,7 +232,7 @@ internal static class BotCmd
 
             int index = Array.FindIndex(Fakes, fake =>
                 fake != null && fake.External &&
-                string.Equals(fake.TSPlayer?.Name, name, StringComparison.OrdinalIgnoreCase));
+                string.Equals(fake.Name, name, StringComparison.OrdinalIgnoreCase));
             if (index >= 0 && Fakes[index] is DummyPlayer dummy)
             {
                 try { dummy.Close(); } catch { }
