@@ -133,21 +133,34 @@ internal static class BotCmd
                 Plugin.Log($"[bot] тело не найдено для '{name}', BotClient.dll отсутствует");
                 return;
             }
+            // Подключаем BotClient к тому же endpoint, на котором реально слушает Terraria.
+            // Пароль сервера и пароль аккаунта имеют разное назначение и не взаимозаменяемы.
             var psi = new ProcessStartInfo
             {
                 FileName = "dotnet",
-                ArgumentList = {
-                    dll,
-                    "--host", "127.0.0.1",
-                    "--port", "7777",
-                    "--name", name,
-                    "--password", info.Password,
-                    "--uuid", info.UUID,
-                    "--brain-url", $"http://127.0.0.1:{Config.BrainPort}",
-                },
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
+            psi.ArgumentList.Add(dll);
+            psi.ArgumentList.Add("--host");
+            psi.ArgumentList.Add("127.0.0.1");
+            psi.ArgumentList.Add("--port");
+            psi.ArgumentList.Add(Terraria.Netplay.ListenPort.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            psi.ArgumentList.Add("--name");
+            psi.ArgumentList.Add(name);
+            psi.ArgumentList.Add("--password");
+            psi.ArgumentList.Add(info.Password ?? "");
+            psi.ArgumentList.Add("--uuid");
+            psi.ArgumentList.Add(info.UUID);
+            psi.ArgumentList.Add("--brain-url");
+            psi.ArgumentList.Add($"http://127.0.0.1:{Config.BrainPort}");
+
+            string serverPassword = TShock.Config.Settings.ServerPassword ?? "";
+            if (!string.IsNullOrEmpty(serverPassword))
+            {
+                psi.ArgumentList.Add("--server-password");
+                psi.ArgumentList.Add(serverPassword);
+            }
             
             
             var process = Process.Start(psi);
