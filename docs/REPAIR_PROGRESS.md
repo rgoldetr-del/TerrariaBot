@@ -12,7 +12,7 @@
 
 | Пункт | Статус | Результат |
 |---|---|---|
-| P0.1 — контракт приказов | **частично** | Добавлен `docs/ORDER_CONTRACT.md`; сервер хранит `BrainOrder`, BotClient разбирает JSON в типизированный `BrainOrderEnvelope`; `contractVersion=1` передаётся и проверяется в order/tilemeta/telemetry. Модели типизированы по обе стороны, но физически не вынесены в общий C# shared source. |
+| P0.1 — контракт приказов | **выполнено в коде** | Общий `shared/BrainContracts.cs` подключён в оба `.csproj` и содержит версию контракта, `BrainOrderEnvelope`, `BrainTelemetryEnvelope`, `BrainTileMetadataEnvelope`. BrainHttp и BotClient сериализуют/десериализуют одни DTO; `contractVersion=1` обязателен. Плагин build остаётся непроверенным без целевых TShock DLL. |
 | P0.2 — TTL и повторная выдача | **выполнено** | Мозг хранит deadline; клиент читает оставшийся TTL, локально истекает и отправляет terminal telemetry; новая логическая цель получает новый seq. |
 | P0.3 — надёжная телеметрия | **выполнено** | Отдельный timer, сериализация отправок, retry после HTTP-ошибки; cache меняется только после успешного POST. Сервер принимает только текущий seq. |
 | P0.4 — параметры подключения | **выполнено** | BotClient запускается с фактическим `Netplay.ListenPort`, пароль аккаунта и пароль сервера передаются отдельно. |
@@ -55,7 +55,7 @@
 | P2.4 — HTTP-мост | **выполнено в коде** | Loopback-only, размер тела/имена/чат ограничены, JSON/seq/version проверяются, per-bot state удаляется при остановке; contractVersion=1 передаётся и проверяется на order/tilemeta/telemetry. |
 | P2.5 — логирование и секреты | **частично** | Ошибки имеют контекст и логируются; пароль сервера не логируется. Credentials остаются доступны через явную admin-команду `/bot creds`; полный аудит всех исторических log paths не завершён. |
 | P2.6 — smoke-контракт | **частично** | Исправлены order/say/kit маркеры; Python scripts проходят py_compile. Реальный runtime smoke на сервере владельца ещё не проводился в этой ветке. |
-| P2.7 — тестовое покрытие | **частично** | Offline selftest расширен проверками loaded tiles, unknown IDs, runtime tile tables, unknown path corridor streaming, typed order parsing/version rejection, pathfinding, mining, telemetry и combat. Отдельный xUnit test project ещё не добавлен. |
+| P2.7 — тестовое покрытие | **частично** | Offline selftest расширен проверками loaded tiles, unknown IDs, runtime tile tables, unknown path corridor streaming, shared typed order parsing/version rejection, pathfinding, mining, telemetry и combat. Отдельный xUnit test project ещё не добавлен. |
 
 ## Автоматические проверки
 
@@ -65,7 +65,7 @@
 2. `dotnet run --project client/BotClient/BotClient.csproj -c Release --no-build -- --selftest`
 3. `python -m py_compile scripts/bot-smoke.py scripts/llm-smoke.py scripts/wiki-smoke.py scripts/build-wiki.py`
 
-Последний полностью зелёный CI на момент этого отчёта: [run #70, branch head ae18076](https://github.com/rgoldetr-del/TerrariaBot/actions/runs/52352854924); предшествующий зелёный run #69 проверял последнюю версию исходников клиента на commit `ff94e30`. Он подтвердил BotClient build, offline selftest (включая typed order/version validation, runtime tile-table override, streaming corridor и combat checks) и Python py_compile. Плагин собирается в CI только если точные целевые DLL присутствуют в `vendor/TShock-1.4.6/TShockLauncher/bin/Release/net9.0`. В checkout этой ветки target TShock binaries отсутствуют, поэтому шаг сборки плагина пропускается с notice. Успешный CI **не означает**, что плагин был собран.
+Последний полностью зелёный CI на момент этого отчёта: [run #87, commit 9c5a6fe](https://github.com/rgoldetr-del/TerrariaBot/actions/runs/52353913268). Он подтвердил BotClient build, offline selftest и Python py_compile. В логе run #87 есть notice: plugin build skipped, потому что target TShock 1.4.6.2 DLL отсутствуют в checkout. Он подтвердил BotClient build, offline selftest (включая typed order/version validation, runtime tile-table override, streaming corridor и combat checks) и Python py_compile. Плагин собирается в CI только если точные целевые DLL присутствуют в `vendor/TShock-1.4.6/TShockLauncher/bin/Release/net9.0`. В checkout этой ветки target TShock binaries отсутствуют, поэтому шаг сборки плагина пропускается с notice. Успешный CI **не означает**, что плагин был собран.
 
 ## Что обязательно проверить владельцу сервера
 
