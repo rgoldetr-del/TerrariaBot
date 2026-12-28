@@ -83,7 +83,6 @@ namespace TerrariaBot.ClientAdapter
             _baselineSent = false;
             _visibleObjects.Clear();
             _observedTiles.Clear();
-            _worldSequence = 0;
             _playerItemsFingerprint = null;
         }
 
