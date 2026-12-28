@@ -7,7 +7,7 @@ using TrProtocol.NetPackets;
 namespace TerrariaBot.Client;
 
 internal readonly record struct NpcCombatant(
-    short Type, Vector2 Position, int Life, int Damage, float StrengthMultiplier, int Width, int Height)
+    short Slot, short Type, Vector2 Position, int Life, int Damage, float StrengthMultiplier, int Width, int Height)
 {
     public bool Overlaps(float x, float y, int width, int height)
         => x < Position.X + Width && x + width > Position.X &&
@@ -56,7 +56,8 @@ internal sealed class BodyCombat
             _immuneTicks = 40;
             StatLife = Math.Max(0, StatLife - damage);
 
-            var reason = CreateNpcDeathReason(npc.Type);
+            // Terraria death reason stores NPC slot/index, not the NPC type ID.
+            var reason = CreateNpcDeathReason(npc.Slot);
             send(new PlayerHurtV2
             {
                 OtherPlayerSlot = playerSlot,
@@ -109,10 +110,10 @@ internal sealed class BodyCombat
         StatLife = Math.Clamp(life, 0, StatLifeMax);
     }
 
-    private static PlayerDeathReason CreateNpcDeathReason(short npcType)
+    private static PlayerDeathReason CreateNpcDeathReason(short npcSlot)
     {
         object boxedReason = Activator.CreateInstance(DeathReasonType)!;
-        SourceNpcIndex.SetValue(boxedReason, (int)npcType);
+        SourceNpcIndex.SetValue(boxedReason, (int)npcSlot);
         return (PlayerDeathReason)boxedReason;
     }
 }
