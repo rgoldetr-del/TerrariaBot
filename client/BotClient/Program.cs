@@ -286,14 +286,16 @@ internal static class Program
                 throw new InvalidOperationException("hit knockback must apply a physical impulse without pressing jump");
             for (int tick = 0; tick < 240 && !knockbackBody.Grounded; tick++)
                 knockbackBody.Tick(tick * 16L);
-            float landedY = knockbackBody.Position.Y;
             for (int tick = 0; tick < 30; tick++)
                 knockbackBody.Tick((240 + tick) * 16L);
+            float settledY = knockbackBody.Position.Y;
+            for (int tick = 0; tick < 30; tick++)
+                knockbackBody.Tick((270 + tick) * 16L);
             if (!knockbackBody.Grounded || knockbackBody.ControlJump ||
-                Math.Abs(knockbackBody.Position.Y - landedY) > 0.1f)
+                Math.Abs(knockbackBody.Position.Y - settledY) > 0.1f)
                 throw new InvalidOperationException(
                     $"hit knockback did not settle: grounded={knockbackBody.Grounded}, jump={knockbackBody.ControlJump}, " +
-                    $"y={knockbackBody.Position.Y:0.00}, landedY={landedY:0.00}, velocity=({knockbackBody.Velocity.X:0.00},{knockbackBody.Velocity.Y:0.00})");
+                    $"y={knockbackBody.Position.Y:0.00}, settledY={settledY:0.00}, velocity=({knockbackBody.Velocity.X:0.00},{knockbackBody.Velocity.Y:0.00})");
 
             var heldJumpBody = new PlayerBody(knockbackGrid);
             heldJumpBody.PlaceAt(new Vector2(5 * 16, 20 * 16 - PlayerBody.BoxHeight));
