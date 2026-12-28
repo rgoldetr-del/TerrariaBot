@@ -18,6 +18,12 @@ internal class MyCmd
     public static string cmd => "fake";
     public static string prem => $"{cmd}.use";
     public static bool IsAdmin(TSPlayer plr) => plr.HasPermission($"{cmd}.admin");
+    private static bool RequireAdmin(TSPlayer plr)
+    {
+        if (IsAdmin(plr)) return true;
+        SendMess(plr, "Эта команда требует разрешение fake.admin.");
+        return false;
+    }
 
     public static bool InGame(TSPlayer plr)
     {
@@ -106,11 +112,16 @@ internal class MyCmd
     private static void AddFake(CommandArgs args)
     {
         var plr = args.Player;
+        if (!RequireAdmin(plr)) return;
 
         // Примечание.
         if (args.Parameters.Count == 1)
         {
-            CreateOne();
+            if (!CreateOne())
+            {
+                SendMess(plr, "Не удалось создать бота. Проверьте свободные слоты и BotClient.");
+                return;
+            }
             SendMess(plr, "yichuangjianyigexinjiaren");
 
             SendMess(plr, "\n《ruguofaxianjiarenbudong》");
@@ -126,8 +137,18 @@ internal class MyCmd
             // Примечание.
             for (int i = 0; i < Fakes.Length; i++)
             {
-                Fakes[i]?.Close();
+                var existing = Fakes[i];
+                if (existing != null)
+                {
+                    BotCmd.StopBodyFor(existing.TSPlayer?.Name ?? "");
+                    existing.Close();
+                }
                 Fakes[i] = null;
+            }
+            foreach (string pendingName in HybridBodies.Names.ToArray())
+            {
+                HybridBodies.Remove(pendingName);
+                BotCmd.StopBodyFor(pendingName);
             }
 
             // Примечание.
@@ -142,8 +163,8 @@ internal class MyCmd
                     continue; // Примечание.
                 }
 
-                AddDummy(info);
-                success++;
+                if (AddDummy(info))
+                    success++;
             }
             SendMess(plr, $"chenggongchuangjian {success} / {fakes.Count} gejiaren");
             return;
@@ -152,6 +173,12 @@ internal class MyCmd
         // Примечание.
         if (args.Parameters.Count == 2 && int.TryParse(args.Parameters[1], out var index))
         {
+            if (index < 0 || index >= Fakes.Length)
+            {
+                SendMess(plr, "jiarenbucunzai");
+                return;
+            }
+
             var fake = Fakes[index];
             if (fake == null || fake.Active)
             {
@@ -222,6 +249,7 @@ internal class MyCmd
     #region Примечание
     private static void Remove(CommandArgs args)
     {
+        if (!RequireAdmin(args.Player)) return;
         if (args.Parameters.Count < 2)
         {
             SendMess(args.Player, $"yongfa: /{cmd} del suoyin\n" +
@@ -238,10 +266,18 @@ internal class MyCmd
             {
                 if (Fakes[i] != null)
                 {
-                    Fakes[i]?.Close();   // Примечание.
-                    Fakes[i] = null;    // Примечание.
+                    var existing = Fakes[i]!;
+                    BotCmd.StopBodyFor(existing.TSPlayer?.Name ?? "");
+                    existing.Close();
+                    Fakes[i] = null;
                     count++;
                 }
+            }
+            foreach (string pendingName in HybridBodies.Names.ToArray())
+            {
+                HybridBodies.Remove(pendingName);
+                BotCmd.StopBodyFor(pendingName);
+                count++;
             }
             SendMess(args.Player, $"yiyichu{count}gejiaren");
             return;
@@ -265,6 +301,7 @@ internal class MyCmd
             return;
         }
 
+        BotCmd.StopBodyFor(fake.TSPlayer?.Name ?? "");
         fake.Close();
         Fakes[index] = null;
         SendMess(args.Player, "jiarenyichuchenggong!");
@@ -390,7 +427,7 @@ internal class MyCmd
     #endregion
 
     #region Примечание
-    public static void CreateOne(TSPlayer? lookAt = null)
+    public static bool CreateOne(TSPlayer? lookAt = null)
     {
         // Примечание.
         var all = DummyInfo.LoadAll();
@@ -434,16 +471,16 @@ internal class MyCmd
         catch (Exception ex) { Plugin.LogError($"[bot] account check failed for '{newInfo.Name}'", ex); }
         DummyInfo.Save(newInfo);
 
-        AddDummy(newInfo);
+        return AddDummy(newInfo);
     }
 
-    private static void AddDummy(FInfo f)
+    private static bool AddDummy(FInfo f)
     {
         int slot = FindEmptySlot();
         if (slot == -1)
         {
             TShock.Log.ConsoleError("jiarenchajian: fuwuqiyimanren，wufachuangjianxinjiaren");
-            return;
+            return false;
         }
 
         var syncPlayer = new SyncPlayer
@@ -473,14 +510,18 @@ internal class MyCmd
         {
             dp.UseExternalBody();
             HybridBodies.Add(dp);
-            BotCmd.StartBody(dp.Name);
-            return;
+            if (!BotCmd.StartBody(dp.Name))
+            {
+                HybridBodies.Remove(dp.Name);
+                return false;
+            }
+            return true;
         }
-        dp.GameLoop("127.0.0.1", Netplay.ListenPort, TShock.Config.Settings.ServerPassword);
 
+        // Регистрируем обработчики до запуска сетевого цикла, чтобы не потерять
+        // быстрые LoadPlayer/StartPlaying пакеты при подключении.
         dp.On<StartPlaying>(_ =>
         {
-            // п.2 ТЗ: только стартовый набор (медный меч, кирка, топор), без ролевых 18 предметов.
             StartingKit.Apply(dp);
         });
 
@@ -488,6 +529,18 @@ internal class MyCmd
         {
             Fakes[p.PlayerSlot] = dp;
         });
+
+        try
+        {
+            dp.GameLoop("127.0.0.1", Netplay.ListenPort, TShock.Config.Settings.ServerPassword);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogError($"[fake] unable to start dummy '{dp.Name}'", ex);
+            try { dp.Close(); } catch { }
+            return false;
+        }
     }
     #endregion
 
@@ -881,9 +934,16 @@ internal class MyCmd
             var f = Fakes[i];
             if (f != null)
             {
+                BotCmd.StopBodyFor(f.TSPlayer?.Name ?? "");
                 f.Close();
                 Fakes[i] = null;
             }
+        }
+
+        foreach (string pendingName in HybridBodies.Names.ToArray())
+        {
+            HybridBodies.Remove(pendingName);
+            BotCmd.StopBodyFor(pendingName);
         }
 
         // Примечание.
