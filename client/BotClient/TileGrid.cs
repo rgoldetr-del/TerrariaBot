@@ -124,6 +124,17 @@ internal sealed class TileGrid
     {
         lock (_sync)
         {
+            if (_maxTilesX <= 2 || _maxTilesY <= 2 ||
+                startX < 1 || startY < 1 ||
+                targetX < 1 || targetY < 1 ||
+                startX >= _maxTilesX - 1 || targetX >= _maxTilesX - 1 ||
+                startY >= _maxTilesY - 1 || targetY >= _maxTilesY - 1)
+            {
+                missingX = 0;
+                missingY = 0;
+                return false;
+            }
+
             int dx = Math.Abs(targetX - startX);
             int sx = startX < targetX ? 1 : -1;
             int dy = -Math.Abs(targetY - startY);
