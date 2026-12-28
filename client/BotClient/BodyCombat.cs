@@ -16,6 +16,25 @@ internal readonly record struct NpcCombatant(
 
 internal sealed class BodyCombat
 {
+    /// <summary>
+    /// Reads NPC life from SyncNPC. Bit1[7] means the NPC is at full life and
+    /// the HP fields are omitted from the packet (therefore deserialize as zero).
+    /// A positive sentinel is sufficient for contact-damage eligibility.
+    /// </summary>
+    internal static bool TryReadNpcLife(SyncNPC npc, int previousLife, out int life)
+    {
+        if (npc.Bit1[7])
+        {
+            life = Math.Max(1, previousLife);
+            return true;
+        }
+
+        life = npc.HP > 0 ? npc.HP :
+            npc.ShortHP > 0 ? npc.ShortHP :
+            Math.Max(0, (int)npc.PrettyShortHP);
+        return life > 0;
+    }
+
     private static readonly Type DeathReasonType = typeof(PlayerHurtV2).GetField(nameof(PlayerHurtV2.Reason))!.FieldType;
     private static readonly FieldInfo SourceNpcIndex = DeathReasonType.GetFields(
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
