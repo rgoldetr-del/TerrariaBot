@@ -42,7 +42,7 @@ internal static class OrderDispatcher
             throw new InvalidDataException("order TTL fields are invalid");
 
         bool hasTtl = ttlFlagJson.GetBoolean();
-        return new BrainOrderEnvelope(seq, kind, x, y, arg, hasTtl, ttlTicks);
+        return new BrainOrderEnvelope(ContractVersion, seq, kind, x, y, arg, hasTtl, ttlTicks);
     }
 
     internal static bool IsMine(string kind) => kind is "mine" or "gather";
