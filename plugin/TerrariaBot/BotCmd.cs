@@ -52,19 +52,46 @@ internal static class BotCmd
             case "remove":
             case "rm":
             {
-                if (args.Parameters.Count < 2 || !int.TryParse(args.Parameters[1], out int idx) ||
-                    idx < 0 || idx >= Fakes.Length || Fakes[idx] == null)
+                if (args.Parameters.Count < 2)
                 {
-                    Reply(args, "usage: /bot remove <index>");
+                    Reply(args, "usage: /bot remove <index|name>");
                     break;
                 }
-                var fake = Fakes[idx]!;
-                string name = fake.TSPlayer?.Name ?? "?";
-                StopBody(name);
-                try { fake.Close(); } catch { }
-                Fakes[idx] = null;
-                Reply(args, $"removed bot slot={idx} name='{name}'");
-                Plugin.Log($"[bot] remove slot={idx} name='{name}' by '{plr?.Name ?? "?"}'");
+
+                string selector = string.Join(" ", args.Parameters.Skip(1)).Trim();
+                if (int.TryParse(selector, out int idx))
+                {
+                    if (idx < 0 || idx >= Fakes.Length || Fakes[idx] == null)
+                    {
+                        Reply(args, "bot slot not found");
+                        break;
+                    }
+
+                    var fake = Fakes[idx]!;
+                    string name = fake.TSPlayer?.Name ?? "?";
+                    StopBody(name);
+                    try { fake.Close(); } catch { }
+                    Fakes[idx] = null;
+                    Reply(args, $"removed bot slot={idx} name='{name}'");
+                    Plugin.Log($"[bot] remove slot={idx} name='{name}' by '{plr?.Name ?? "?"}'");
+                    break;
+                }
+
+                string pendingName = selector;
+                bool wasPending = HybridBodies.Remove(pendingName);
+                bool wasRunning = StopBody(pendingName);
+                int boundIndex = Array.FindIndex(Fakes, f =>
+                    f != null && string.Equals(f.TSPlayer?.Name, pendingName, StringComparison.OrdinalIgnoreCase));
+                if (boundIndex >= 0 && Fakes[boundIndex] is DummyPlayer bound)
+                {
+                    try { bound.Close(); } catch { }
+                    Fakes[boundIndex] = null;
+                }
+
+                if (wasPending || wasRunning || boundIndex >= 0)
+                    Reply(args, $"removed bot '{pendingName}'");
+                else
+                    Reply(args, $"bot '{pendingName}' not found");
                 break;
             }
             case "list":
@@ -121,17 +148,23 @@ internal static class BotCmd
     private static string FormatCreds(FInfo f)
         => $"creds: name=\"{f.Name}\" password=\"{f.Password}\" uuid=\"{f.UUID}\" team={f.Team}";
 
-    internal static void StartBody(string name)
+    internal static bool StartBody(string name)
     {
         try
         {
+            if (IsBodyRunning(name)) return true;
+
             var info = DummyInfo.Load(name);
-            if (info == null) return;
+            if (info == null)
+            {
+                Plugin.Log($"[bot] account profile not found for '{name}'");
+                return false;
+            }
             string? dll = FindBotClient();
             if (dll == null)
             {
                 Plugin.Log($"[bot] тело не найдено для '{name}', BotClient.dll отсутствует");
-                return;
+                return false;
             }
             // Подключаем BotClient к тому же endpoint, на котором реально слушает Terraria.
             // Пароль сервера и пароль аккаунта имеют разное назначение и не взаимозаменяемы.
@@ -164,17 +197,37 @@ internal static class BotCmd
             
             
             var process = Process.Start(psi);
-            if (process != null)
+            if (process == null)
             {
-                BodyProcesses[name] = process;
-                Plugin.Log($"[bot] process started name='{name}' pid={process.Id} dll='{dll}'");
+                Plugin.Log($"[bot] Process.Start returned null for '{name}'");
+                return false;
             }
+
+            BodyProcesses[name] = process;
+            Plugin.Log($"[bot] process started name='{name}' pid={process.Id} dll='{dll}'");
+            return true;
         }
         catch (Exception ex)
         {
             Plugin.LogError($"[bot] process start failed name='{name}'", ex);
+            return false;
         }
     }
+
+    internal static bool IsBodyRunning(string name)
+    {
+        if (!BodyProcesses.TryGetValue(name, out var process)) return false;
+        try
+        {
+            if (!process.HasExited) return true;
+        }
+        catch { }
+        try { process.Dispose(); } catch { }
+        BodyProcesses.Remove(name);
+        return false;
+    }
+
+    internal static bool StopBodyFor(string name) => StopBody(name);
 
     private static string? FindBotClient()
     {
@@ -202,9 +255,9 @@ internal static class BotCmd
         return null;
     }
 
-    private static void StopBody(string name)
+    private static bool StopBody(string name)
     {
-        if (!BodyProcesses.TryGetValue(name, out var process)) return;
+        if (!BodyProcesses.TryGetValue(name, out var process)) return false;
         try
         {
             if (!process.HasExited) process.Kill(entireProcessTree: true);
@@ -212,6 +265,7 @@ internal static class BotCmd
         }
         catch (Exception ex) { Plugin.LogError($"[bot] process stop failed name='{name}'", ex); }
         BodyProcesses.Remove(name);
+        return true;
     }
 
     internal static void StopAllBodies()
