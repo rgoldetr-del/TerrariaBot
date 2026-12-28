@@ -11,6 +11,11 @@ internal static class BrainHttp
     private sealed record BrainOrder(
         long Seq, string Kind, int X, int Y, string Arg, long ExpiresAtTick);
 
+    private sealed class RequestBodyTooLargeException : Exception;
+    private const int MaxRequestBodyBytes = 64 * 1024;
+    private const int MaxBotNameLength = 64;
+    private const int MaxChatTextLength = 512;
+
     private static HttpListener? _listener;
     private static Thread? _thread;
     private static long _seq;
@@ -154,6 +159,11 @@ internal static class BrainHttp
             catch (ObjectDisposedException) { break; }
 
             try { Route(context); }
+            catch (RequestBodyTooLargeException)
+            {
+                try { Write(context.Response, 413, "{\"err\":\"body-too-large\"}"); }
+                catch { }
+            }
             catch (Exception ex)
             {
                 Plugin.LogError("[brain] request failed", ex);
@@ -167,6 +177,12 @@ internal static class BrainHttp
     {
         string path = context.Request.Url?.AbsolutePath ?? "";
         string name = context.Request.QueryString["name"] ?? "";
+
+        if (name.Length > MaxBotNameLength)
+        {
+            Write(context.Response, 400, "{\"err\":\"name-too-long\"}");
+            return;
+        }
 
         if (path == "/order" && context.Request.HttpMethod == "GET")
         {
@@ -198,8 +214,7 @@ internal static class BrainHttp
 
         if (path == "/telemetry" && context.Request.HttpMethod == "POST")
         {
-            using var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8);
-            string json = reader.ReadToEnd();
+            string json = ReadBody(context.Request);
             try
             {
                 using var doc = JsonDocument.Parse(json);
@@ -207,8 +222,13 @@ internal static class BrainHttp
                 string botName = root.TryGetProperty("name", out var n)
                     ? n.GetString() ?? name : name;
                 if (string.IsNullOrWhiteSpace(botName) ||
+                    botName.Length > MaxBotNameLength ||
                     !root.TryGetProperty("seq", out var seqElement) ||
-                    !seqElement.TryGetInt64(out long receivedSeq))
+                    !seqElement.TryGetInt64(out long receivedSeq) || receivedSeq <= 0 ||
+                    !root.TryGetProperty("done", out var doneElement) ||
+                    doneElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+                    !root.TryGetProperty("state", out var stateElement) ||
+                    stateElement.ValueKind != JsonValueKind.String)
                 {
                     Write(context.Response, 400, "{\"err\":\"invalid-telemetry\"}");
                     return;
@@ -238,8 +258,7 @@ internal static class BrainHttp
 
         if (path == "/say" && context.Request.HttpMethod == "POST")
         {
-            using var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8);
-            string json = reader.ReadToEnd();
+            string json = ReadBody(context.Request);
             try
             {
                 using var doc = JsonDocument.Parse(json);
@@ -247,7 +266,13 @@ internal static class BrainHttp
                     ? n.GetString() ?? name : name;
                 string text = doc.RootElement.TryGetProperty("text", out var t)
                     ? t.GetString() ?? "" : "";
-                if (!string.IsNullOrWhiteSpace(botName) && text.Length > 0)
+                if (string.IsNullOrWhiteSpace(botName) || botName.Length > MaxBotNameLength ||
+                    text.Length > MaxChatTextLength)
+                {
+                    Write(context.Response, 400, "{\"err\":\"invalid-say\"}");
+                    return;
+                }
+                if (text.Length > 0)
                     PendingSay[botName] = text;
             }
             catch (JsonException)
@@ -261,6 +286,26 @@ internal static class BrainHttp
 
         Write(context.Response, path is "/order" or "/telemetry" or "/say" ? 405 : 404,
             "{\"err\":\"not-found\"}");
+    }
+
+    private static string ReadBody(HttpListenerRequest request)
+    {
+        if (request.ContentLength64 > MaxRequestBodyBytes)
+            throw new RequestBodyTooLargeException();
+
+        using var output = new MemoryStream();
+        byte[] buffer = new byte[4096];
+        int total = 0;
+        while (true)
+        {
+            int read = request.InputStream.Read(buffer, 0, buffer.Length);
+            if (read <= 0) break;
+            total += read;
+            if (total > MaxRequestBodyBytes)
+                throw new RequestBodyTooLargeException();
+            output.Write(buffer, 0, read);
+        }
+        return Encoding.UTF8.GetString(output.ToArray());
     }
 
     private static void Write(HttpListenerResponse response, int statusCode, string body)
