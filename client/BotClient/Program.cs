@@ -751,13 +751,33 @@ internal sealed class BotSession
             requestX = requestCenterX;
             requestY = requestCenterY;
             bool missing = false;
-            if (!_activeOrderDone && !_grid.IsLoadedAt(_activeOrderX, _activeOrderY))
+
+            if (!_activeOrderDone && _exec.State == "failed")
+            {
+                // Цель уже может быть загружена, но A* встретил неизвестные клетки
+                // по пути. Запрашиваем следующую незагруженную точку вдоль коридора.
+                if (_grid.TryFindUnloadedNearSegment(
+                    requestCenterX, requestCenterY, _activeOrderX, _activeOrderY,
+                    out int pathTileX, out int pathTileY))
+                {
+                    requestX = pathTileX;
+                    requestY = pathTileY;
+                    missing = true;
+                }
+                else
+                {
+                    CompleteActiveOrder("failed");
+                }
+            }
+
+            if (!missing && !_activeOrderDone && !_grid.IsLoadedAt(_activeOrderX, _activeOrderY))
             {
                 requestX = _activeOrderX;
                 requestY = _activeOrderY;
                 missing = true;
             }
-            else
+
+            if (!missing)
             {
                 int minBodyX = (int)Math.Floor(_body.Position.X / 16f);
                 int maxBodyX = (int)Math.Floor((_body.Position.X + PlayerBody.BoxWidth - 1f) / 16f);
@@ -1195,12 +1215,8 @@ internal sealed class BotSession
 
         if (_exec.State == "failed")
         {
-            // Серверный world section мог ещё не прийти. TickSecond запрашивает target
-            // и после TileSection выполняется повторная попытка построить путь.
-            if (!_grid.IsLoadedAt(_activeOrderX, _activeOrderY))
-                return;
-
-            CompleteActiveOrder("failed");
+            // TickSecond либо запросит недостающие клетки вдоль маршрута,
+            // либо завершит приказ failure, когда проверенная область полностью загружена.
             return;
         }
 
@@ -1778,8 +1794,7 @@ internal sealed class BotSession
         lock (_stateLock)
         {
             total = ++_loadedSections;
-            if (!_activeOrderDone && _exec.State == "failed" &&
-                _grid.IsLoadedAt(_activeOrderX, _activeOrderY))
+            if (!_activeOrderDone && _exec.State == "failed")
             {
                 SetOrderPath(_activeOrderKind,
                     new Microsoft.Xna.Framework.Point(_activeOrderX, _activeOrderY));
