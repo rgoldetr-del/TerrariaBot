@@ -53,6 +53,10 @@ internal static class NeedsDriver
             }
             else
             {
+                // Продлеваем серверный приказ ночного отдыха, пока NeedsDriver
+                // намеренно не выбирает другие цели. Без этого TTL истечёт через 10 секунд.
+                if (BrainHttp.SetOrder(name, "rest", 0, 0, "night", 600))
+                    LogHybrid(name, "rest night: TTL refreshed");
                 return;
             }
         }
