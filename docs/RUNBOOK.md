@@ -411,7 +411,7 @@ python scripts\bot-smoke.py [путь к summary.json]
 ```powershell
 dotnet build client\BotClient\BotClient.csproj -c Release
 dotnet run --project client\BotClient\BotClient.csproj -c Release --no-build -- --selftest
-dotnet build plugin\TerrariaBot\TerrariaBot.csproj -c Release -p:TShockBin="<путь-к-вашей-TShock-1.4.6.2>"
+.\scripts\build-plugin.ps1 -TShockRoot "<путь-к-каталогу-сборки-TShock-1.4.6.2>"
 python -m py_compile scripts\bot-smoke.py scripts\llm-smoke.py scripts\wiki-smoke.py scripts\build-wiki.py
 ```
 
