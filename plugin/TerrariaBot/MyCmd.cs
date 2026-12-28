@@ -212,7 +212,11 @@ internal class MyCmd
                 return;
             }
 
-            AddDummy(info);
+            if (!AddDummy(info))
+            {
+                SendMess(plr, $"Не удалось запустить бота '{name}'. Проверьте BotClient и свободные слоты.");
+                return;
+            }
             SendMess(plr, $"{name} zhengzailianjie...");
             return;
         }
