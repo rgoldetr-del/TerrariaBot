@@ -1219,6 +1219,12 @@ internal sealed class BotSession
     private void TickIdleMicroAction()
     {
         long now = Environment.TickCount64;
+        if (!_activeOrderDone)
+        {
+            _idleSinceMs = 0;
+            _idleActionUntilMs = 0;
+            return;
+        }
         if (_exec.State != "idle")
         {
             _idleSinceMs = 0;
