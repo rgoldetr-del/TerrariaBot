@@ -89,6 +89,14 @@ internal static class Program
     {
         try
         {
+            var sparseGrid = new TileGrid();
+            sparseGrid.SetWorldSize(64, 64);
+            sparseGrid.SetTile(1, 1, new TileData());
+            if (!sparseGrid.TryGetTile(1, 1, out _) ||
+                sparseGrid.TryGetTile(2, 1, out _) ||
+                sparseGrid.IsLoadedAt(2, 1))
+                throw new InvalidOperationException("unknown tile in a partially loaded chunk was treated as loaded");
+
             var grid = new TileGrid();
             grid.SetWorldSize(40, 30);
 
@@ -488,6 +496,7 @@ internal sealed class BotSession
     private int _spawnTileX;
     private int _spawnTileY;
     private long _startPlayingAtMs;
+    private long _lastTileRequestAtMs;
     private long _lastOrderReceivedAtMs;
     private long _lastNoOrdersLogAtMs;
     private long _lastBrainPollErrorAtMs;
@@ -677,7 +686,7 @@ internal sealed class BotSession
         bool playing;
         byte slot;
         int sections;
-        bool retryGrid;
+        bool requestWorldData;
         int requestX;
         int requestY;
         long nowMs = Environment.TickCount64;
@@ -692,16 +701,40 @@ internal sealed class BotSession
             playing = _playing;
             slot = _slot;
             sections = _loadedSections;
-            retryGrid = _playing && _spawned && !_gridRetryRequested && _startPlayingAtMs != 0 &&
-                        nowMs - _startPlayingAtMs >= 5000 && sections == 0;
-            requestX = (int)Math.Floor((_body.Center.X) / 16f);
-            requestY = (int)Math.Floor((_body.Center.Y) / 16f);
-            if (retryGrid) _gridRetryRequested = true;
+
+            int centerX = (int)Math.Floor((_body.Center.X) / 16f);
+            int centerY = (int)Math.Floor((_body.Center.Y) / 16f);
+            int footY = (int)Math.Floor((_body.Position.Y + PlayerBody.BoxHeight + 1f) / 16f);
+            int headY = (int)Math.Floor((_body.Position.Y + 1f) / 16f);
+
+            // Сначала просим секцию с активной целью, затем недостающие клетки хитбокса.
+            requestX = centerX;
+            requestY = centerY;
+            bool missing = false;
+            if (!_activeOrderDone && !_grid.IsLoadedAt(_activeOrderX, _activeOrderY))
+            {
+                requestX = _activeOrderX;
+                requestY = _activeOrderY;
+                missing = true;
+            }
+            else if (!_grid.IsLoadedAt(centerX, footY))
+            {
+                requestY = footY;
+                missing = true;
+            }
+            else if (!_grid.IsLoadedAt(centerX, headY))
+            {
+                requestY = headY;
+                missing = true;
+            }
+            requestWorldData = _playing && _spawned && missing &&
+                               nowMs - _lastTileRequestAtMs >= 1500;
+            if (requestWorldData) _lastTileRequestAtMs = nowMs;
         }
 
-        if (retryGrid)
+        if (requestWorldData)
         {
-            Program.Log($"[grid] sections={sections}");
+            Program.Log($"[grid] request section around ({requestX},{requestY}); loaded-sections={sections}");
             Send(new RequestTileData { Position = new Point(requestX, requestY), Team = 0 });
         }
 
@@ -1011,6 +1044,11 @@ internal sealed class BotSession
 
         if (_exec.State == "failed")
         {
+            // Серверный world section мог ещё не прийти. TickSecond запрашивает target
+            // и после TileSection выполняется повторная попытка построить путь.
+            if (!_grid.IsLoadedAt(_activeOrderX, _activeOrderY))
+                return;
+
             CompleteActiveOrder("failed");
             return;
         }
@@ -1530,7 +1568,16 @@ internal sealed class BotSession
         SectionData data = tileSection.Data;
         _grid.ApplySection(data);
         int total;
-        lock (_stateLock) total = ++_loadedSections;
+        lock (_stateLock)
+        {
+            total = ++_loadedSections;
+            if (!_activeOrderDone && _exec.State == "failed" &&
+                _grid.IsLoadedAt(_activeOrderX, _activeOrderY))
+            {
+                SetOrderPath(_activeOrderKind,
+                    new Microsoft.Xna.Framework.Point(_activeOrderX, _activeOrderY));
+            }
+        }
         Program.Log($"[world] секция ({data.StartX},{data.StartY}) {data.Width}x{data.Height}, всего секций: {total}");
     }
 
