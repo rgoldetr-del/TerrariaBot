@@ -33,7 +33,7 @@
 | Пункт | Статус | Результат |
 |---|---|---|
 | P1.1 — учёт загруженных тайлов | **выполнено** | Загруженность ведётся по отдельной клетке, а не по 64×64 chunk; секция валидируется до записи. |
-| P1.2 — streaming секций | **выполнено** | BotClient периодически запрашивает недостающие клетки AABB и активную цель; после получения TileSection строит путь заново. |
+| P1.2 — streaming секций | **выполнено в коде** | BotClient запрашивает недостающие клетки AABB и цель; при failed A* находит следующую неизвестную клетку в коридоре маршрута, запрашивает секцию и перепланирует путь после TileSection. Если коридор полностью загружен и пути нет — сообщает failure. |
 | P1.3 — PathFinder parity | **частично** | Клиентский A* ограничен размерами мира; collision semantics используют runtime-таблицы сервера. Полная проверка всех edge cases физики/pathfinding на целевом сервере ещё не проведена. |
 | P1.4 — таблицы тайлов | **выполнено в коде** | Новый `/tilemeta` отдаёт `tileSolid`, `tileSolidTop`, `tileRope`, `ClosedDoors` из запущенного Terraria API; клиент атомарно применяет snapshot. |
 | P1.5 — остановка сессии | **выполнено** | На shutdown закрывается connection, останавливаются timers и ожидается завершение tick thread. |
@@ -41,8 +41,8 @@
 | P1.7 — процессы и pending bots | **выполнено в коде** | Есть login timeout, отмена pending по имени, мониторинг завершившегося процесса, очистка на disconnect/remove/dispose; /bot list показывает pending. |
 | P1.8 — атомарность HybridBodies/команд | **частично** | Создание возвращает фактический результат, cleanup унифицирован, legacy create/remove/reset проверяют fake.admin; полная гонкоустойчивость реестра при одновременных командах не покрыта стресс-тестом. |
 | P1.9 — стоимость поиска руды | **выполнено** | Одна область сканируется один раз; pathfinding проверяет только 16 ближайших кандидатов вместо повторного обхода расширяющихся радиусов. |
-| P1.10 — боевая модель | **частично** | Исправлен NPC slot vs type в PlayerDeathReason; snapshot хранит slot/type/generation, fight проверяет тип при повторном использовании слота. Сервер теперь передаёт в приказе выбранное оружие, его damage/knockback/useAnimation/crit, statDefense и размеры/damage целевого NPC. Generation считывается reflection с fallback 0; полный каталог NPC и runtime-подтверждение боевых пакетов ещё открыты. |
-| P1.11 — предметы/инвентарь | **частично** | Hybrid SyncEquipment применяется к серверному инвентарю; pickup серверный; крафт проверяет место до списания ингредиентов; drop/give не списывают предмет, если WorldItem создать не удалось. Требуется runtime проверка на модифицированном TShock и конкуренции с SSC/другими игроками. |
+| P1.10 — боевая модель | **частично** | Исправлен NPC slot vs type в PlayerDeathReason; snapshot хранит slot/type/generation, fight проверяет тип при повторном использовании слота. Клиент фильтрует SyncEquipment по собственному PlayerSlot. Сервер передаёт выбранный hotbar weapon, его damage/knockback/useAnimation/crit, statDefense и размеры/damage целевого NPC; клиент больше не использует фиксированные 10 damage. Generation считывается reflection с fallback 0; полный каталог NPC, модель всех окружающих NPC и runtime-проверка боевых пакетов ещё открыты. |
+| P1.11 — предметы/инвентарь | **частично** | Hybrid SyncEquipment применяется к серверному инвентарю; чужие SyncEquipment не попадают в cache тела; pickup серверный; крафт проверяет место до списания ингредиентов; drop/give не списывают предмет, если WorldItem создать не удалось. Требуется runtime проверка на модифицированном TShock и конкуренции с SSC/другими игроками. |
 | P1.12 — безопасная физика | **частично** | Неизвестные клетки блокируют движение, неизвестные активные tile IDs считаются solid; динамические collision flags загружаются с сервера. Точные движение по склонам/дверям/жидкостям остаётся задачей runtime-приёмки. |
 
 ## Результат по P2
@@ -51,8 +51,8 @@
 |---|---|---|
 | P2.1 — permission bypass | **выполнено для create/remove/reset** | `/fake add`, `/fake remove` и reset проверяют `fake.admin` внутри handler; /bot остаётся admin-only. |
 | P2.2 — границы и аргументы команд | **частично** | Добавлены проверки индекса перед доступом к Fakes в ранее найденных путях; требуется полный негативный smoke всех подкоманд и нестандартных аргументов. |
-| P2.3 — конфигурация | **частично** | Добавлены clamp/range checks, finite float validation, URL validation, defaults и нормализация списков. Изменение BrainPort через reload не перезапускает listener автоматически. |
-| P2.4 — HTTP-мост | **выполнено в коде** | Loopback-only, размер тела/имена/чат ограничены, JSON/seq/version проверяются, per-bot state удаляется при остановке, контракт версионирован. |
+| P2.3 — конфигурация | **частично** | Добавлены clamp/range checks, finite float validation, URL validation, defaults и нормализация списков. BrainPort/HybridMode стали restart-only: попытка изменить их через reload отклоняется, старые рабочие значения восстанавливаются и администратор получает предупреждение. |
+| P2.4 — HTTP-мост | **выполнено в коде** | Loopback-only, размер тела/имена/чат ограничены, JSON/seq/version проверяются, per-bot state удаляется при остановке; contractVersion=1 передаётся и проверяется на order/tilemeta/telemetry. |
 | P2.5 — логирование и секреты | **частично** | Ошибки имеют контекст и логируются; пароль сервера не логируется. Credentials остаются доступны через явную admin-команду `/bot creds`; полный аудит всех исторических log paths не завершён. |
 | P2.6 — smoke-контракт | **частично** | Исправлены order/say/kit маркеры; Python scripts проходят py_compile. Реальный runtime smoke на сервере владельца ещё не проводился в этой ветке. |
 | P2.7 — тестовое покрытие | **частично** | Offline selftest расширен проверками loaded tiles, unknown IDs, runtime tile tables, pathfinding, mining, telemetry и combat. Отдельный xUnit test project ещё не добавлен. |
@@ -65,7 +65,7 @@
 2. `dotnet run --project client/BotClient/BotClient.csproj -c Release --no-build -- --selftest`
 3. `python -m py_compile scripts/bot-smoke.py scripts/llm-smoke.py scripts/wiki-smoke.py scripts/build-wiki.py`
 
-Плагин собирается в CI только если точные целевые DLL присутствуют в `vendor/TShock-1.4.6/TShockLauncher/bin/Release/net9.0`. В checkout этой ветки target TShock binaries отсутствуют, поэтому шаг сборки плагина пропускается с notice. Успешный CI **не означает**, что плагин был собран.
+Последний полностью зелёный CI на момент этого отчёта: [run #63, commit f5aa6b4](https://github.com/rgoldetr-del/TerrariaBot/actions/runs/52352273347). Он подтвердил BotClient build, offline selftest (включая тест streaming corridor) и Python py_compile. Плагин собирается в CI только если точные целевые DLL присутствуют в `vendor/TShock-1.4.6/TShockLauncher/bin/Release/net9.0`. В checkout этой ветки target TShock binaries отсутствуют, поэтому шаг сборки плагина пропускается с notice. Успешный CI **не означает**, что плагин был собран.
 
 ## Что обязательно проверить владельцу сервера
 
