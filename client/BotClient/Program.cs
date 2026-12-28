@@ -918,6 +918,8 @@ internal sealed class BotSession
                 _activeOrderX = x;
                 _activeOrderY = y;
                 _activeOrderArg = arg;
+                if (OrderDispatcher.IsMine(kind))
+                    ApplyGatherArguments(arg);
                 var updatedTarget = new Microsoft.Xna.Framework.Point(x, y);
                 if (_exec.State == "failed")
                     SetOrderPath(kind, updatedTarget);
@@ -939,15 +941,7 @@ internal sealed class BotSession
             _activePickAnimation = 15;
             _worldActions.SelectSlot(0);
             if (OrderDispatcher.IsMine(kind))
-            {
-                var gatherArgs = _activeOrderArg.Split('|', StringSplitOptions.TrimEntries);
-                if (gatherArgs.Length > 1 && byte.TryParse(gatherArgs[1], out byte pickPower))
-                    _activePickPower = pickPower;
-                if (gatherArgs.Length > 2 && int.TryParse(gatherArgs[2], out int animation))
-                    _activePickAnimation = Math.Clamp(animation, 1, 120);
-                if (gatherArgs.Length > 3 && byte.TryParse(gatherArgs[3], out byte toolSlot))
-                    _worldActions.SelectSlot(toolSlot);
-            }
+                ApplyGatherArguments(_activeOrderArg);
 
             var target = new Microsoft.Xna.Framework.Point(_activeOrderX, _activeOrderY);
             switch (kind)
@@ -1004,6 +998,17 @@ internal sealed class BotSession
                 CompleteActiveOrder();
             }
         }
+    }
+
+    private void ApplyGatherArguments(string arg)
+    {
+        var gatherArgs = (arg ?? "").Split('|', StringSplitOptions.TrimEntries);
+        if (gatherArgs.Length > 1 && byte.TryParse(gatherArgs[1], out byte pickPower))
+            _activePickPower = pickPower;
+        if (gatherArgs.Length > 2 && int.TryParse(gatherArgs[2], out int animation))
+            _activePickAnimation = Math.Clamp(animation, 1, 120);
+        if (gatherArgs.Length > 3 && byte.TryParse(gatherArgs[3], out byte toolSlot))
+            _worldActions.SelectSlot(toolSlot);
     }
 
     private void SetOrderPath(string kind, Microsoft.Xna.Framework.Point target)
