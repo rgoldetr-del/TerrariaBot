@@ -29,6 +29,9 @@ internal static class BrainHttp
         new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, string> PendingSay =
         new(StringComparer.OrdinalIgnoreCase);
+    // Immutable JSON snapshot is refreshed on the server game thread, then read by HTTP workers.
+    private static string _npcMetadataJson = JsonSerializer.Serialize(
+        new BrainNpcMetadataEnvelope(BrainContract.CurrentVersion, Array.Empty<BrainNpcMetadata>()));
 
     internal static void Start(int port)
     {
@@ -65,6 +68,41 @@ internal static class BrainHttp
         lock (OrderGate) Orders.Clear();
         Telemetry.Clear();
         PendingSay.Clear();
+        Volatile.Write(ref _npcMetadataJson, JsonSerializer.Serialize(
+            new BrainNpcMetadataEnvelope(BrainContract.CurrentVersion, Array.Empty<BrainNpcMetadata>())));
+    }
+
+    /// <summary>Called on the game thread; the HTTP listener only reads the immutable JSON snapshot.</summary>
+    internal static void RefreshNpcMetadata()
+    {
+        var source = Main.npc;
+        if (source == null) return;
+
+        var active = new List<BrainNpcMetadata>(Math.Min(source.Length, 64));
+        for (int i = 0; i < source.Length; i++)
+        {
+            var npc = source[i];
+            if (npc == null || !npc.active || npc.life <= 0 || npc.damage <= 0 ||
+                npc.friendly || npc.townNPC || npc.catchItem > 0)
+                continue;
+
+            float x = npc.position.X;
+            float y = npc.position.Y;
+            int width = npc.width;
+            int height = npc.height;
+            if (!float.IsFinite(x) || !float.IsFinite(y) ||
+                width <= 0 || height <= 0 || width > 2048 || height > 2048)
+                continue;
+
+            active.Add(new BrainNpcMetadata(
+                i, npc.type, x, y, width, height,
+                Math.Clamp(npc.damage, 1, short.MaxValue),
+                Math.Max(1, npc.life)));
+        }
+
+        string json = JsonSerializer.Serialize(
+            new BrainNpcMetadataEnvelope(BrainContract.CurrentVersion, active.ToArray()));
+        Volatile.Write(ref _npcMetadataJson, json);
     }
 
     internal static bool SetOrder(string name, string kind, int x, int y)
@@ -227,6 +265,12 @@ internal static class BrainHttp
         if (path == "/tilemeta" && context.Request.HttpMethod == "GET")
         {
             Write(context.Response, 200, CreateTileMetadataJson());
+            return;
+        }
+
+        if (path == "/npcmeta" && context.Request.HttpMethod == "GET")
+        {
+            Write(context.Response, 200, Volatile.Read(ref _npcMetadataJson));
             return;
         }
 
