@@ -138,7 +138,9 @@ internal sealed class TileGrid
     public static bool IsActive(in TileData t) => t.HasTile && !t.Inactive;
 
     public static bool IsSolid(in TileData t)
-        => IsActive(t) && t.Type < Solid.Length && Solid[t.Type];
+        // Неизвестные активные ID считаем solid консервативно: fallback безопаснее,
+        // чем пропустить тело сквозь новый solid tile из модифицированной сборки.
+        => IsActive(t) && (t.Type >= Solid.Length || Solid[t.Type]);
 
     public static bool IsSolidTop(in TileData t)
         => IsActive(t) && t.Type < SolidTop.Length && SolidTop[t.Type];
