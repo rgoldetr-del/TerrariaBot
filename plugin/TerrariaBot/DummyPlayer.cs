@@ -46,6 +46,16 @@ internal class DummyPlayer
 {
     // Примечание.
     public byte PlayerSlot { get; private set; }
+    // Гибрид: игрок на сервере - это тело (BotClient), своего подключения у мозга нет.
+    public bool External { get; private set; }
+    public string Name => PlayerInfo.Name ?? "";
+    internal void UseExternalBody() => External = true;
+    internal void Bind(int slot)
+    {
+        PlayerSlot = (byte)slot;
+        Active = true;
+        IsPlaying = true;
+    }
     // Примечание.
     public string CurRelease = Config.Version;
 
@@ -203,6 +213,11 @@ internal class DummyPlayer
     #region Примечание
     public void SendPacket(INetPacket packet)
     {
+        if (External)
+        {
+            Plugin.Log($"[body] {Name}: {packet.GetType().Name} не отправлен (тело это ещё не умеет)");
+            return;
+        }
         if (packet is IPlayerSlot ips)
             ips.PlayerSlot = this.PlayerSlot;
         this.client.Send(packet);
@@ -264,6 +279,11 @@ internal class DummyPlayer
     #region Примечание
     public void ChatText(string message)
     {
+        if (External)
+        {
+            if (!message.StartsWith("/")) BrainHttp.Say(Name, message);
+            return;
+        }
         var packet = new NetTextModule
         {
             TextC2S = new TextC2S

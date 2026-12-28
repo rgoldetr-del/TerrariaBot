@@ -45,17 +45,7 @@ internal static class BotCmd
                 {
                     Reply(args, $"creating bot(s): {okCount} (copy of '{plr?.Name ?? "?"}')");
                     Plugin.Log($"[bot] add requested by '{plr?.Name ?? "?"}' count={okCount}");
-                    if (Config.HybridMode)
-                    {
-                        for (int i = 0; i < Fakes.Length; i++)
-                        {
-                            var fake = Fakes[i];
-                            if (fake == null || fake.TSPlayer == null) continue;
-                            string name = fake.TSPlayer.Name;
-                            if (BodyProcesses.ContainsKey(name)) continue;
-                            StartBody(name);
-                        }
-                    }
+                    
                 }
                 break;
             }
@@ -131,7 +121,7 @@ internal static class BotCmd
     private static string FormatCreds(FInfo f)
         => $"creds: name=\"{f.Name}\" password=\"{f.Password}\" uuid=\"{f.UUID}\" team={f.Team}";
 
-    private static void StartBody(string name)
+    internal static void StartBody(string name)
     {
         try
         {
@@ -158,8 +148,8 @@ internal static class BotCmd
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
-            int joinDelayMs = Random.Shared.Next(500, 2001);
-            Thread.Sleep(joinDelayMs);
+            
+            
             var process = Process.Start(psi);
             if (process != null)
             {

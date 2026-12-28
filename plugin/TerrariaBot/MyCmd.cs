@@ -400,7 +400,7 @@ internal class MyCmd
             if (f?.TSPlayer != null && f.Active)
                 Names.Add(f.TSPlayer.Name);
         }
-
+        Names.UnionWith(HybridBodies.Names);
         FInfo? newInfo = null;
         foreach (var info in all)
         {
@@ -469,6 +469,13 @@ internal class MyCmd
             RoleLocked = f.RoleLocked,
             RoleTier = f.RoleLocked ? f.RoleTier : -1,
         };
+        if (Config.HybridMode)
+        {
+            dp.UseExternalBody();
+            HybridBodies.Add(dp);
+            BotCmd.StartBody(dp.Name);
+            return;
+        }
         dp.GameLoop("127.0.0.1", Netplay.ListenPort, TShock.Config.Settings.ServerPassword);
 
         dp.On<StartPlaying>(_ =>
