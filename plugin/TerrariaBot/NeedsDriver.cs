@@ -203,7 +203,6 @@ internal static class NeedsDriver
                 selectedSlot = slot;
             }
         }
-        if (power <= 0) power = 35;
         return $"{trade}|{power}|{animation}|{selectedSlot}";
     }
 
@@ -234,7 +233,7 @@ internal static class NeedsDriver
         int useAnimation = Math.Clamp(weapon?.useAnimation ?? 15, 1, 300);
         int crit = Math.Clamp(weapon?.crit ?? 0, 0, 100);
         int defense = Math.Clamp(plr.statDefense, 0, 500);
-        int npcDamage = Math.Max(0, enemy.damage);
+        int npcDamage = Math.Clamp(enemy.damage, 0, short.MaxValue);
         int npcWidth = Math.Clamp(enemy.width, 1, 1000);
         int npcHeight = Math.Clamp(enemy.height, 1, 1000);
 
