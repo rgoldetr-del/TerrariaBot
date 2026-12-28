@@ -115,7 +115,7 @@ namespace TerrariaBot.ClientAdapter
             }
         }
 
-
+        private static void SubscribeEvent(EventInfo eventInfo, string methodName)
         {
             MethodInfo method = typeof(AdapterHost).GetMethod(methodName, BindingFlags.Static | BindingFlags.NonPublic);
             if (method == null)
