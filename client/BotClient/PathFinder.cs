@@ -147,7 +147,8 @@ internal static class PathFinder
         if (!g.TryGetTile(x, y, out var feet) || !g.TryGetTile(x, y - 1, out var head)) return false;
         if (TileGrid.IsLava(feet) || TileGrid.IsLava(head)) return false;
         if (TileGrid.IsDoor(feet) || TileGrid.IsDoor(head)) return false;
-        if (TileGrid.IsPlatform(feet) || TileGrid.IsRope(feet) || TileGrid.IsDoor(feet)) return true;
+        // Closed doors are obstacles, not standable surfaces; mirror server Standable().
+        if (TileGrid.IsPlatform(feet) || TileGrid.IsRope(feet)) return true;
         if (!Blocking(g, head) && !Blocking(g, feet)) return true;
         return TileGrid.IsSolidTop(feet) && !Blocking(g, head);
     }
