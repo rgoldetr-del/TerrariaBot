@@ -87,6 +87,22 @@ internal sealed class PlayerBody
         ControlDown = false;
     }
 
+    /// <summary>Applies the local knockback impulse caused by a confirmed hit.</summary>
+    public void ApplyKnockback(float horizontalImpulse, float verticalImpulse)
+    {
+        if (!float.IsFinite(horizontalImpulse) || !float.IsFinite(verticalImpulse)) return;
+
+        Velocity = new Vector2(
+            Math.Clamp(Velocity.X + horizontalImpulse, -10f, 10f),
+            Math.Clamp(Math.Min(Velocity.Y, verticalImpulse), -10f, MaxFallSpeed));
+
+        if (verticalImpulse < 0f)
+        {
+            Grounded = false;
+            _jumpHoldTicks = JumpHoldTicks;
+        }
+    }
+
     /// <summary>Один физический тик 1/60 с.</summary>
     public void Tick(long nowMs)
     {
