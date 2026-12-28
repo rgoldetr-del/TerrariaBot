@@ -68,6 +68,13 @@ internal static class NeedsDriver
                     LogHybrid(name, $"rest heal result={result}");
                 return;
             }
+
+            if (HasEnemyNear(plr, EnemyNearTiles))
+            {
+                if (BrainHttp.SetOrder(name, "rest", 0, 0, "retreat", RetreatHoldTicks))
+                    LogHybrid(name, "rest retreat: no healing potion and enemy nearby");
+                return;
+            }
         }
 
         var enemy = FindNearestEnemy(plr);
@@ -93,7 +100,8 @@ internal static class NeedsDriver
             dp.HoldPosition = true;
             dp.NeedsAutoHold = true;
             dp.NeedsHoldUntil = 0; // Завершение определяется фактическим временем мира, не таймером.
-            LogHybrid(name, "rest night: holding until daytime");
+            if (BrainHttp.SetOrder(name, "rest", 0, 0, "night", 600))
+                LogHybrid(name, "rest night: holding until daytime");
             return;
         }
 
