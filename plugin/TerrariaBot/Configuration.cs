@@ -183,22 +183,26 @@ internal class Configuration
     {
         bool changed = false;
 
-        void ClampInt(ref int value, int min, int max, string key)
+        int ClampInt(int value, int min, int max, string key)
         {
             int normalized = Math.Clamp(value, min, max);
-            if (normalized == value) return;
-            TShock.Log.ConsoleError($"[{PluginName}] invalid {key}={value}; clamped to {normalized}");
-            value = normalized;
-            changed = true;
+            if (normalized != value)
+            {
+                TShock.Log.ConsoleError($"[{PluginName}] invalid {key}={value}; clamped to {normalized}");
+                changed = true;
+            }
+            return normalized;
         }
 
-        void ClampFloat(ref float value, float min, float max, string key)
+        float ClampFloat(float value, float min, float max, string key)
         {
             float normalized = float.IsFinite(value) ? Math.Clamp(value, min, max) : min;
-            if (normalized.Equals(value)) return;
-            TShock.Log.ConsoleError($"[{PluginName}] invalid {key}={value}; clamped to {normalized}");
-            value = normalized;
-            changed = true;
+            if (!normalized.Equals(value))
+            {
+                TShock.Log.ConsoleError($"[{PluginName}] invalid {key}={value}; clamped to {normalized}");
+                changed = true;
+            }
+            return normalized;
         }
 
         if (string.IsNullOrWhiteSpace(Names))
@@ -227,26 +231,26 @@ internal class Configuration
             changed = true;
         }
 
-        ClampInt(ref BrainPort, 1024, 65535, nameof(BrainPort));
-        ClampInt(ref DefTeam, 0, 5, nameof(DefTeam));
-        ClampInt(ref LlmTimeoutMs, 1000, 120000, nameof(LlmTimeoutMs));
-        ClampInt(ref LlmMaxTokens, 16, 4096, nameof(LlmMaxTokens));
-        ClampInt(ref CommandCooldownMs, 100, 60000, nameof(CommandCooldownMs));
-        ClampInt(ref UpdateTime, 1, 60, nameof(UpdateTime));
-        ClampInt(ref StopDist, 1, 20, nameof(StopDist));
-        ClampInt(ref NpcRange, 1, 200, nameof(NpcRange));
-        ClampInt(ref RoamDist, 10, 5000, nameof(RoamDist));
-        ClampInt(ref RangeRng, 1, 1000, nameof(RangeRng));
-        ClampInt(ref DodgeLook, 1, 60, nameof(DodgeLook));
-        ClampInt(ref DodgeCool, 1, 600, nameof(DodgeCool));
+        BrainPort = ClampInt(BrainPort, 1024, 65535, nameof(BrainPort));
+        DefTeam = ClampInt(DefTeam, 0, 5, nameof(DefTeam));
+        LlmTimeoutMs = ClampInt(LlmTimeoutMs, 1000, 120000, nameof(LlmTimeoutMs));
+        LlmMaxTokens = ClampInt(LlmMaxTokens, 16, 4096, nameof(LlmMaxTokens));
+        CommandCooldownMs = ClampInt(CommandCooldownMs, 100, 60000, nameof(CommandCooldownMs));
+        UpdateTime = ClampInt(UpdateTime, 1, 60, nameof(UpdateTime));
+        StopDist = ClampInt(StopDist, 1, 20, nameof(StopDist));
+        NpcRange = ClampInt(NpcRange, 1, 200, nameof(NpcRange));
+        RoamDist = ClampInt(RoamDist, 10, 5000, nameof(RoamDist));
+        RangeRng = ClampInt(RangeRng, 1, 1000, nameof(RangeRng));
+        DodgeLook = ClampInt(DodgeLook, 1, 60, nameof(DodgeLook));
+        DodgeCool = ClampInt(DodgeCool, 1, 600, nameof(DodgeCool));
 
-        ClampFloat(ref MoveSpeed, 0.1f, 20f, nameof(MoveSpeed));
-        ClampFloat(ref LlmTemperature, 0f, 2f, nameof(LlmTemperature));
-        ClampFloat(ref RoamVert, 0f, 1f, nameof(RoamVert));
-        ClampFloat(ref AtkDistMul, 0.1f, 2f, nameof(AtkDistMul));
-        ClampFloat(ref DodgeCheckRadius, 1f, 200f, nameof(DodgeCheckRadius));
-        ClampFloat(ref DodgeRange, 1f, 200f, nameof(DodgeRange));
-        ClampFloat(ref DgExpand, 0f, 30f, nameof(DgExpand));
+        MoveSpeed = ClampFloat(MoveSpeed, 0.1f, 20f, nameof(MoveSpeed));
+        LlmTemperature = ClampFloat(LlmTemperature, 0f, 2f, nameof(LlmTemperature));
+        RoamVert = ClampFloat(RoamVert, 0f, 1f, nameof(RoamVert));
+        AtkDistMul = ClampFloat(AtkDistMul, 0.1f, 2f, nameof(AtkDistMul));
+        DodgeCheckRadius = ClampFloat(DodgeCheckRadius, 1f, 200f, nameof(DodgeCheckRadius));
+        DodgeRange = ClampFloat(DodgeRange, 1f, 200f, nameof(DodgeRange));
+        DgExpand = ClampFloat(DgExpand, 0f, 30f, nameof(DgExpand));
 
         if (!Uri.TryCreate(LlmUrl, UriKind.Absolute, out var llmUri) ||
             (llmUri.Scheme != Uri.UriSchemeHttp && llmUri.Scheme != Uri.UriSchemeHttps))
