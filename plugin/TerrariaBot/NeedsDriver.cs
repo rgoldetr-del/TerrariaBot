@@ -167,7 +167,8 @@ internal static class NeedsDriver
         int selectedSlot = useAxe ? 2 : 1; // Начальный набор: кирка в 1, топор в 2.
         if (plr.inventory != null)
         {
-            for (int slot = 0; slot < plr.inventory.Length && slot < 58; slot++)
+            // SelectedItem в PlayerControls адресует только hotbar 0..9.
+            for (int slot = 0; slot < plr.inventory.Length && slot < 10; slot++)
             {
                 var item = plr.inventory[slot];
                 if (item == null || item.IsAir || item.stack <= 0) continue;
