@@ -17,6 +17,7 @@ internal sealed class WorldActions
     private long _lastMineTick;
     private long _lastPlaceTick;
     private long _mineUntilTick;
+    private bool _attackHeld;
     public bool IsUsingItem { get; private set; }
     public byte SelectedSlot { get; private set; }
     private readonly object _inventoryLock = new();
@@ -55,9 +56,25 @@ internal sealed class WorldActions
         });
     }
 
+    /// <summary>Hold the same use-item input a normal player sends while holding the mouse button.</summary>
+    public bool SetAttackHeld(bool held)
+    {
+        bool changed = _attackHeld != held;
+        _attackHeld = held;
+        IsUsingItem = _attackHeld || Environment.TickCount64 < _mineUntilTick;
+        return changed;
+    }
+
+    public void StopUsingItem()
+    {
+        _attackHeld = false;
+        _mineUntilTick = 0;
+        IsUsingItem = false;
+    }
+
     public void Tick(long now)
     {
-        if (IsUsingItem && now >= _mineUntilTick) IsUsingItem = false;
+        IsUsingItem = _attackHeld || now < _mineUntilTick;
     }
 
     public void PlaceTile(Vector2 bodyPosition, Point tile, short tileType, byte style)
