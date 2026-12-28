@@ -31,8 +31,8 @@ internal static class BotCmd
                 {
                     try
                     {
-                        MyCmd.CreateOne(plr);
-                        okCount++;
+                        if (MyCmd.CreateOne(plr))
+                            okCount++;
                     }
                     catch (Exception ex)
                     {
@@ -102,8 +102,7 @@ internal static class BotCmd
                     var f = Fakes[i];
                     if (f == null) continue;
                     string name = f.TSPlayer?.Name ?? "?";
-                    bool bodyRunning = BodyProcesses.TryGetValue(name, out var process) &&
-                                       !process.HasExited;
+                    bool bodyRunning = IsBodyRunning(name);
                     items.Add($"#{i}:{name}({(f.Active && f.IsPlaying ? "playing" : "offline")};body={(bodyRunning ? "running" : "stopped")})");
                 }
                 Reply(args, items.Count == 0 ? "no bots" : "bots: " + string.Join("; ", items));
