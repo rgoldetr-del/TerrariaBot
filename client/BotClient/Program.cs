@@ -361,6 +361,29 @@ internal static class Program
             var hurtPacket = (PlayerHurtV2)hurtQueue.Single(packet => packet is PlayerHurtV2);
             if (hurtPacket.CoolDown != -1)
                 throw new InvalidOperationException("PlayerHurtV2 must use Terraria general cooldown slot -1");
+
+            var npcMetadataJson = System.Text.Json.JsonSerializer.Serialize(
+                new BrainNpcMetadataEnvelope(BrainContract.CurrentVersion,
+                [
+                    new BrainNpcMetadata(4, 190, 5f, 5f, 32, 24, 28, 50),
+                ]));
+            var npcMetadata = System.Text.Json.JsonSerializer.Deserialize<BrainNpcMetadataEnvelope>(npcMetadataJson)
+                ?? throw new InvalidOperationException("server NPC metadata envelope did not deserialize");
+            var metadataNpc = npcMetadata.Npcs.Single();
+            var metadataQueue = new List<object>();
+            var metadataCombat = new BodyCombat();
+            metadataCombat.UpdateHealth(100, 100);
+            if (npcMetadata.ContractVersion != BrainContract.CurrentVersion ||
+                metadataNpc.Type != 190 || metadataNpc.Damage != 28 ||
+                !metadataCombat.TryHurt(
+                    [new NpcCombatant((short)metadataNpc.Slot, (short)metadataNpc.Type, 0,
+                        new Vector2(metadataNpc.X, metadataNpc.Y), metadataNpc.Life,
+                        metadataNpc.Damage, 1f, metadataNpc.Width, metadataNpc.Height)],
+                    0, 0, PlayerBody.BoxWidth, PlayerBody.BoxHeight, 0, 7,
+                    metadataQueue.Add, 1500, out int metadataDamage, out _, out _) ||
+                metadataDamage != 28)
+                throw new InvalidOperationException("authoritative server metadata must enable damage from unlisted NPC type 190");
+
             var packetSerializer = new PacketSerializer(true);
             packetSerializer.Serialize(hurtPacket);
             var friendlyQueue = new List<object>();
