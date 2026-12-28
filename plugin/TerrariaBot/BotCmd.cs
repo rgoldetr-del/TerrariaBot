@@ -291,6 +291,7 @@ internal static class BotCmd
         }
         catch (Exception ex) { Plugin.LogError($"[bot] process stop failed name='{name}'", ex); }
         BodyProcesses.Remove(name);
+        BrainHttp.RemoveBot(name);
         return true;
     }
 
