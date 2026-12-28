@@ -35,6 +35,8 @@ internal sealed class PlayerBody
     private readonly Dictionary<long, long> _doorRequestAt = new();
 
     private int _jumpHoldTicks;
+    // A held jump input must not retrigger automatically on every landing.
+    private bool _jumpInputConsumed;
 
     /// Примечание.Верхний левый угол хитбокса 20x42.</summary>
     public Vector2 Position;
@@ -68,6 +70,7 @@ internal sealed class PlayerBody
         Velocity = new Vector2(0f, 0f);
         Grounded = false;
         _jumpHoldTicks = 0;
+        _jumpInputConsumed = false;
         PendingDoor = null;
     }
 
@@ -124,9 +127,13 @@ internal sealed class PlayerBody
             Velocity.X = Approach(Velocity.X, 0f, RunSlowdown);
         }
 
-        // Прыжок: импульс при касании земли, удержание уменьшает гравитацию 15 тиков.
-        if (ControlJump && Grounded)
+        // Jump is edge-triggered: keeping the key down extends one jump, but
+        // cannot start another jump when the body lands.
+        if (!ControlJump)
+            _jumpInputConsumed = false;
+        if (ControlJump && Grounded && !_jumpInputConsumed)
         {
+            _jumpInputConsumed = true;
             Velocity.Y = -JumpSpeed;
             Grounded = false;
             _jumpHoldTicks = 0;
@@ -164,8 +171,14 @@ internal sealed class PlayerBody
             }
         }
 
-        // Если стоим на месте на земле, гравитация в этом тике уже была поглощена полом;
-        // на следующем тике она снова прижмёт тело к полу.
+        // Gravity uses fractional pixels, so collision can be missed for one tick when
+        // the feet are exactly on a surface. Probe a small distance down to keep Grounded
+        // stable for movement planning and jump input.
+        if (!Grounded && Velocity.Y >= 0f && CollidesY(Position.Y, Position.Y + 0.5f, movingUp: false))
+        {
+            Grounded = true;
+            Velocity.Y = 0f;
+        }
     }
 
     private static float Approach(float value, float target, float delta)
