@@ -228,6 +228,34 @@ internal static class Program
                 !telemetry.RootElement.GetProperty("done").GetBoolean())
                 throw new InvalidOperationException("телеметрия приказа mine некорректна");
 
+            string orderJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                contractVersion = OrderDispatcher.ContractVersion,
+                seq = 9L,
+                kind = "goto",
+                x = 12,
+                y = 15,
+                arg = "",
+                hasTtl = true,
+                ttlTicks = 30,
+            });
+            using var orderDoc = System.Text.Json.JsonDocument.Parse(orderJson);
+            BrainOrderEnvelope parsedOrder = OrderDispatcher.ParseOrder(orderDoc.RootElement);
+            if (parsedOrder.Seq != 9 || parsedOrder.Kind != "goto" ||
+                parsedOrder.X != 12 || parsedOrder.Y != 15 ||
+                !parsedOrder.HasTtl || parsedOrder.TtlTicks != 30)
+                throw new InvalidOperationException("typed order envelope parsing failed");
+
+            bool rejectedVersion = false;
+            using (var badOrderDoc = System.Text.Json.JsonDocument.Parse(
+                orderJson.Replace("\"contractVersion\":1", "\"contractVersion\":2", StringComparison.Ordinal)))
+            {
+                try { OrderDispatcher.ParseOrder(badOrderDoc.RootElement); }
+                catch (InvalidDataException) { rejectedVersion = true; }
+            }
+            if (!rejectedVersion)
+                throw new InvalidOperationException("unsupported brain contract version was not rejected");
+
             var hurtQueue = new List<object>();
             var combat = new BodyCombat();
             combat.UpdateHealth(25, 25);
