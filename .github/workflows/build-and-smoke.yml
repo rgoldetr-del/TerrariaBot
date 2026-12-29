@@ -43,6 +43,12 @@ jobs:
           foreach ($required in @("'-ip'", "'127.0.0.1'", "'-rest-enabled'", "'-rest-port'", "'-rest-token'", "'/v2/server/off'", "'/v3/server/rawcmd'")) {
             if (-not $panel.Contains($required)) { throw "Control panel is missing REST integration marker: $required" }
           }
+          foreach ($required in @(
+            '$psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8',
+            '$psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8'
+          )) {
+            if (-not $panel.Contains($required)) { throw "Control panel is missing explicit UTF-8 process decoding: $required" }
+          }
           foreach ($removed in @('ClientCheck', 'Start-GameClient', 'Stop-GameClient', 'ClientLauncher', 'WidthInput', 'HeightInput')) {
             if ($panel.Contains($removed)) { throw "Normal Terraria client UI remains in control panel: $removed" }
           }
@@ -60,6 +66,51 @@ jobs:
           if (-not ('TerrariaBotProcessLogSink' -as [type])) {
             throw 'Control panel process log callback type was not loaded.'
           }
+
+      - name: Verify redirected UTF-8 process logs
+        shell: pwsh
+        run: |
+          $probeScript = Join-Path $env:RUNNER_TEMP 'terrariabot-utf8-log-probe.ps1'
+          $probeLog = Join-Path $env:RUNNER_TEMP 'terrariabot-utf8-log-probe.log'
+          $probeSource = @'
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          $stdout = New-Object System.IO.StreamWriter([Console]::OpenStandardOutput(), $utf8)
+          $stderr = New-Object System.IO.StreamWriter([Console]::OpenStandardError(), $utf8)
+          $stdout.AutoFlush = $true
+          $stderr.AutoFlush = $true
+          [Console]::SetOut($stdout)
+          [Console]::SetError($stderr)
+          [Console]::Out.WriteLine('TShock: Сохранение данных мира')
+          [Console]::Error.WriteLine('TShock: Подтверждение сохранения мира')
+          '@
+          [System.IO.File]::WriteAllText($probeScript, $probeSource, (New-Object System.Text.UTF8Encoding($true)))
+
+          $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+          $startInfo.FileName = (Get-Command pwsh -ErrorAction Stop).Source
+          $startInfo.Arguments = '-NoLogo -NoProfile -File "' + $probeScript + '"'
+          $startInfo.UseShellExecute = $false
+          $startInfo.CreateNoWindow = $true
+          $startInfo.RedirectStandardOutput = $true
+          $startInfo.RedirectStandardError = $true
+          $startInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+          $startInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+
+          $process = New-Object System.Diagnostics.Process
+          $process.StartInfo = $startInfo
+          $process.add_OutputDataReceived([TerrariaBotProcessLogSink]::CreateHandler($probeLog, ''))
+          $process.add_ErrorDataReceived([TerrariaBotProcessLogSink]::CreateHandler($probeLog, '[stderr] '))
+          if (-not $process.Start()) { throw 'Could not start UTF-8 log probe process.' }
+          $process.BeginOutputReadLine()
+          $process.BeginErrorReadLine()
+          $process.WaitForExit()
+          $process.WaitForExit()
+          if ($process.ExitCode -ne 0) { throw "UTF-8 log probe exited with code $($process.ExitCode)." }
+          $captured = [System.IO.File]::ReadAllText($probeLog, [System.Text.Encoding]::UTF8)
+          if (-not $captured.Contains('TShock: Сохранение данных мира')) { throw "UTF-8 stdout was corrupted: $captured" }
+          if (-not $captured.Contains('[stderr] TShock: Подтверждение сохранения мира')) { throw "UTF-8 stderr was corrupted: $captured" }
+          Write-Host 'Redirected stdout/stderr preserve Russian UTF-8 text.'
+          $process.Dispose()
+          Remove-Item -LiteralPath $probeScript, $probeLog -Force -ErrorAction SilentlyContinue
 
       - name: Setup .NET 9 SDK
         uses: actions/setup-dotnet@v4

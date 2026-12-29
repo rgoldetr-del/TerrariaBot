@@ -280,6 +280,10 @@ function Start-CapturedProcess {
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
+    # TShock runs on .NET 9 and writes UTF-8 to redirected console streams.
+    # Set the decoder explicitly so Windows PowerShell does not use the OEM code page.
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
     $psi.RedirectStandardInput = $false
 
     $process = New-Object System.Diagnostics.Process
