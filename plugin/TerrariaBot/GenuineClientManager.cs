@@ -489,7 +489,7 @@ internal static class GenuineClientManager
             }
             else
             {
-                Tile? tile = Main.tile[order.X, order.Y];
+                ITile? tile = Main.tile[order.X, order.Y];
                 if (tile == null || !tile.active())
                 {
                     input = default;
@@ -755,7 +755,7 @@ internal static class GenuineClientManager
     private static bool IsSolidTile(int x, int y, bool includePlatforms)
     {
         if (!WorldGen.InWorld(x, y, 2) || Main.tile == null) return false;
-        Tile? tile = Main.tile[x, y];
+        ITile? tile = Main.tile[x, y];
         if (tile == null || !tile.active()) return false;
         int type = tile.type;
         if (type < Main.tileSolid.Length && Main.tileSolid[type]) return true;
