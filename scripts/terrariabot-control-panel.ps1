@@ -11,7 +11,6 @@ $script:ServerRoot = Join-Path $script:ProjectRoot 'vendor\TShock-1.4.6\TShockLa
 $script:ServerExe = Join-Path $script:ServerRoot 'TShock.Server.exe'
 $script:WorldFile = Join-Path $script:ServerRoot 'worlds\TerrariaBotTest.wld'
 $script:PluginDll = Join-Path $script:ServerRoot 'ServerPlugins\TerrariaBot.dll'
-$script:BotClientDll = Join-Path $script:ProjectRoot 'client\BotClient\bin\Release\net9.0\BotClient.dll'
 $script:LlamaExe = Join-Path $script:ProjectRoot 'vendor\llama.cpp\cuda\llama-server.exe'
 $script:LlamaModel = Join-Path $script:ProjectRoot 'models\qwen2.5-3b-instruct-q4_k_m.gguf'
 $script:ServerLogPath = Join-Path $env:TEMP 'TerrariaBot-control-server.log'
@@ -31,6 +30,7 @@ $script:LlmProcess = $null
 $script:BotName = $null
 $script:BotPending = $false
 $script:BotPendingAt = [DateTime]::MinValue
+$script:BotClientJoined = $false
 $script:StopBotWhenStarted = $false
 $script:ServerReady = $false
 $script:Closing = $false
@@ -334,29 +334,51 @@ function Read-NewLogLines {
                 if ($line -match '\[TerrariaBot\]\s*tick=1\b') {
                     $script:ServerReady = $true
                 }
-                $nameMatch = [regex]::Match($line, "\[bot\]\s+process started name='([^']+)'")
-                if ($nameMatch.Success) {
-                    $script:BotName = $nameMatch.Groups[1].Value
+                # Track the real Terraria process, not the removed BotClient runtime.
+                $genuineStart = [regex]::Match($line, "\[genuine-client\]\s+started real Terraria process name='([^']+)' pid=(\d+)")
+                if ($genuineStart.Success) {
+                    $script:BotName = $genuineStart.Groups[1].Value
+                    $script:BotClientJoined = $false
                     $script:BotPending = $false
-                    Add-PanelLog "BotClient process started for $($script:BotName)"
+                    Add-PanelLog "Запущен настоящий клиент Terraria для $($script:BotName) (PID=$($genuineStart.Groups[2].Value)); ожидаю входа на сервер."
                     if ($script:StopBotWhenStarted) {
                         [void](Send-ServerCommand ("bot remove " + $script:BotName))
                         $script:StopBotWhenStarted = $false
                         $script:BotName = $null
-                        Add-PanelLog 'Bot stop was queued while bot creation was in progress.'
+                        $script:BotClientJoined = $false
+                        Add-PanelLog 'Запрос остановки выполнен после запуска настоящего клиента.'
                     }
                 }
-                if ($line -match '\[bot\]\s+process start failed') {
+
+                $startFailed = [regex]::Match($line, "\[genuine-client\]\s+start failed name='([^']+)'")
+                if ($startFailed.Success -and
+                    (-not $script:BotName -or [string]::Equals($startFailed.Groups[1].Value, $script:BotName, [StringComparison]::OrdinalIgnoreCase))) {
                     $script:BotPending = $false
                     $script:StopBotWhenStarted = $false
+                    $script:BotName = $null
+                    $script:BotClientJoined = $false
                     Set-CheckState $script:BotCheck $false
                 }
-                $bodyExit = [regex]::Match($line, "\[body\]\s+BotClient process for '([^']+)' exited")
-                if ($bodyExit.Success -and $script:BotName -and
-                    [string]::Equals($bodyExit.Groups[1].Value, $script:BotName, [StringComparison]::OrdinalIgnoreCase)) {
-                    Add-PanelLog "BotClient process exited for $($script:BotName)."
-                    $script:BotName = $null
-                    Set-CheckState $script:BotCheck $false
+
+                if ($script:BotName) {
+                    $escapedBotName = [regex]::Escape($script:BotName)
+                    if (-not $script:BotClientJoined -and
+                        ($line -match "(?i)$escapedBotName authenticated successfully as user" -or
+                         $line -match "(?i)$escapedBotName has joined\.")) {
+                        $script:BotClientJoined = $true
+                        Add-PanelLog "Настоящий клиент $($script:BotName) вошёл на сервер."
+                    }
+
+                    $detached = [regex]::Match($line, "\[genuine-client\]\s+(.+?):\s+.*runtime detached\.")
+                    $stopped = [regex]::Match($line, "\[genuine-client\]\s+stopped '([^']+)'\.")
+                    $endedName = if ($detached.Success) { $detached.Groups[1].Value } elseif ($stopped.Success) { $stopped.Groups[1].Value } else { $null }
+                    if ($endedName -and [string]::Equals($endedName, $script:BotName, [StringComparison]::OrdinalIgnoreCase)) {
+                        Add-PanelLog "Процесс настоящего клиента $($script:BotName) завершился."
+                        $script:BotName = $null
+                        $script:BotClientJoined = $false
+                        $script:BotPending = $false
+                        Set-CheckState $script:BotCheck $false
+                    }
                 }
             }
         }
@@ -469,14 +491,13 @@ function Start-TShock {
     foreach ($item in @(
         @{ Path = $script:ServerExe; Name = 'TShock.Server.exe' },
         @{ Path = $script:WorldFile; Name = 'TerrariaBotTest.wld' },
-        @{ Path = $script:PluginDll; Name = 'ServerPlugins\TerrariaBot.dll' },
-        @{ Path = $script:BotClientDll; Name = 'client\BotClient\bin\Release\net9.0\BotClient.dll' }
+        @{ Path = $script:PluginDll; Name = 'ServerPlugins\TerrariaBot.dll' }
     )) {
         if (-not (Test-Path -LiteralPath $item.Path -PathType Leaf)) { $missing += $item.Name }
     }
     if ($missing.Count -gt 0) {
         Add-PanelLog ('Не найдены файлы: ' + ($missing -join ', '))
-        Add-PanelLog 'Сначала собери/разверни плагин и BotClient согласно docs\RUNBOOK.md.'
+        Add-PanelLog 'Сначала собери и установи TerrariaBot.dll согласно docs\RUNBOOK.md.'
         Set-CheckState $script:TShockCheck $false
         return
     }
@@ -518,6 +539,7 @@ function Stop-Bot {
     if (-not (Get-ActiveTShockRestSettings)) {
         $script:BotPending = $false
         $script:BotName = $null
+        $script:BotClientJoined = $false
         $script:StopBotWhenStarted = $false
         return
     }
@@ -525,6 +547,7 @@ function Stop-Bot {
         [void](Send-ServerCommand ("bot remove " + $script:BotName))
         $script:BotName = $null
         $script:BotPending = $false
+        $script:BotClientJoined = $false
         $script:StopBotWhenStarted = $false
     }
     elseif ($script:BotPending) {
@@ -550,13 +573,14 @@ function Start-Bot {
     if ($script:BotPending -or $script:BotName) { return }
     $script:BotPending = $true
     $script:BotPendingAt = Get-Date
+    $script:BotClientJoined = $false
     $script:StopBotWhenStarted = $false
     if (-not (Send-ServerCommand 'bot add')) {
         $script:BotPending = $false
         Set-CheckState $script:BotCheck $false
         return
     }
-    Add-PanelLog 'Запрошено создание одного бота. Жду подтверждение от BotClient.'
+    Add-PanelLog 'Запрошено создание одного бота. Ожидаю подтверждение запуска настоящего клиента Terraria.'
 }
 
 function Stop-TShock {
@@ -641,6 +665,7 @@ function Stop-TShock {
     $script:ServerReady = $false
     $script:BotName = $null
     $script:BotPending = $false
+    $script:BotClientJoined = $false
     $script:StopBotWhenStarted = $false
     Set-CheckState $script:BotCheck $false
     return $true
@@ -973,12 +998,13 @@ $timer.Add_Tick({
         $script:ServerReady = $false
         $script:BotName = $null
         $script:BotPending = $false
+        $script:BotClientJoined = $false
         $script:StopBotWhenStarted = $false
         Set-CheckState $script:TShockCheck $false
         Set-CheckState $script:BotCheck $false
     }
-    if ($script:BotPending -and ((Get-Date) - $script:BotPendingAt).TotalSeconds -gt 30) {
-        Add-PanelLog 'Бот не подтвердил запуск за 30 секунд. Проверь лог TShock и каталог BotClient.'
+    if ($script:BotPending -and ((Get-Date) - $script:BotPendingAt).TotalSeconds -gt 180) {
+        Add-PanelLog 'Настоящий клиент Terraria не подтвердил запуск за 180 секунд. Проверь журнал TShock и client-runtime.'
         $script:BotPending = $false
         $script:StopBotWhenStarted = $false
         Set-CheckState $script:BotCheck $false
@@ -1005,11 +1031,11 @@ $timer.Add_Tick({
     $externalServerRunning = Test-ProcessRunning $script:ExternalServerProcess
     $script:BotCheck.Enabled = $script:ServerReady -and [bool](Get-ActiveTShockRestSettings)
     $serverText = if (Test-ProcessRunning $script:ServerProcess) { if ($script:ServerReady) { 'готов' } else { 'загружается' } } elseif ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'подхвачен, REST доступен' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'старый запуск без REST' } elseif ($externalServerRunning) { 'процесс не проверен' } else { 'выключен' }
-    $botText = if ($script:BotName) { "создан ($($script:BotName))" } elseif ($script:BotPending) { 'запуск...' } else { 'выключен' }
+    $botText = if ($script:BotName -and $script:BotClientJoined) { "подключён ($($script:BotName))" } elseif ($script:BotName) { "клиент запускается ($($script:BotName))" } elseif ($script:BotPending) { 'запуск...' } else { 'выключен' }
     $llmText = if ($llmReady) { 'готова' } elseif (Test-ProcessRunning $script:LlmProcess) { 'загружается' } else { 'выключена' }
     $serverToggleState = if ($externalServerRunning) { 'On' } elseif (-not (Test-ProcessRunning $script:ServerProcess)) { 'Off' } elseif ($script:ServerReady) { 'On' } else { 'Starting' }
     $serverToggleCaption = if ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'TShock · ПОДХВАЧЕН' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'TShock · СТАРЫЙ ЗАПУСК' } elseif ($externalServerRunning) { 'TShock · НЕ ПРОВЕРЕН' } else { 'TShock · 127.0.0.1:7777' }
-    $botToggleState = if ($script:BotPending) { 'Starting' } elseif ($script:BotName) { 'On' } else { 'Off' }
+    $botToggleState = if ($script:BotPending -or ($script:BotName -and -not $script:BotClientJoined)) { 'Starting' } elseif ($script:BotName) { 'On' } else { 'Off' }
     $llmToggleState = if ($llmReady) { 'On' } elseif (Test-ProcessRunning $script:LlmProcess) { 'Starting' } else { 'Off' }
     $llmToggleCaption = if ($script:ExternalLlm) { 'LLM · НЕ ПРОВЕРЕНА' } else { 'LLM · Qwen 3B · :8080' }
     Set-ToggleVisual $script:TShockCheck $serverToggleCaption $serverToggleState

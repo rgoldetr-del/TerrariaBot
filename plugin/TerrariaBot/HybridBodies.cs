@@ -9,7 +9,9 @@ internal static class HybridBodies
 
     private static readonly Dictionary<string, PendingBody> Waiting =
         new(StringComparer.OrdinalIgnoreCase);
-    private const long LoginTimeoutTicks = 30 * 60;
+    // Allow the genuine desktop client enough time to initialize, load assets and join.
+    // Adapter IPC and telemetry have their own independent startup deadlines.
+    private const long LoginTimeoutTicks = 5 * 60 * 60;
 
     internal static IEnumerable<string> Names => Waiting.Keys.ToArray();
 

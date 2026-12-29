@@ -88,6 +88,19 @@ try {
         throw "DummyPlayer still contains legacy simulated-body state: $($legacyStateHits -join ', ')"
     }
 
+    $panel = Get-Content 'scripts/terrariabot-control-panel.ps1' -Raw
+    if ($panel -match 'BotClientDll|BotClient process started|BotClient according') {
+        throw 'Control panel still depends on the removed BotClient runtime.'
+    }
+    if ($panel -notmatch '\[genuine-client\].*started real Terraria process') {
+        throw 'Control panel does not recognize genuine Terraria client startup.'
+    }
+
+    $hybrid = Get-Content 'plugin/TerrariaBot/HybridBodies.cs' -Raw
+    if ($hybrid -notmatch 'LoginTimeoutTicks\s*=\s*5\s*\*\s*60\s*\*\s*60') {
+        throw 'Genuine-client login timeout must allow five minutes for game startup.'
+    }
+
     Write-Host 'Genuine-client architecture check passed: no legacy simulated movement runtime remains.'
 }
 finally {
