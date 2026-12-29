@@ -191,6 +191,14 @@ internal static class BtCmd
             return;
         }
 
+        bool hasActiveBot = Fakes.Any(fake =>
+            fake != null && fake.Active && fake.IsPlaying && fake.TSPlayer?.Active == true);
+        if (!hasActiveBot)
+        {
+            Reply(args, "no active bot yet; wait until BotClient joins the world");
+            return;
+        }
+
         var speaker = TShock.Players.FirstOrDefault(player =>
             player != null && player.Active && player.RealPlayer && player.TPlayer != null);
         if (speaker == null)
