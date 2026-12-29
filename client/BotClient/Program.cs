@@ -279,6 +279,39 @@ internal static class Program
             if (BodyCombat.TryReadNpcLife(deadNpc, 55, out _))
                 throw new InvalidOperationException("SyncNPC with zero HP and no full-HP flag must be treated as dead");
 
+            var contactNpc = new NpcCombatant(3, 334, 0, new Vector2(112, 110), 50, 28, 1f, 32, 24);
+            if (!BodyCombat.TryFindNpcContactHit(
+                    new Vector2(100, 100), PlayerBody.BoxWidth, PlayerBody.BoxHeight,
+                    new[] { contactNpc }, out NpcContactHit contactHit) ||
+                contactHit.NpcSlot != 3 || contactHit.Damage != 28 || contactHit.HitDirection != -1)
+                throw new InvalidOperationException("overlapping hostile NPC did not produce a leftward contact hit");
+
+            var contactPacket = BodyCombat.CreateNpcContactPacket(1, contactHit);
+            if (contactPacket.OtherPlayerSlot != 1 ||
+                contactPacket.Reason._sourceNPCIndex != 3 ||
+                contactPacket.Damage != 28 ||
+                contactPacket.HitDirection != 0 ||
+                contactPacket.CoolDown != -1 ||
+                contactPacket.Bits1[0] || contactPacket.Bits1[1])
+                throw new InvalidOperationException("PlayerHurtV2 NPC contact packet fields were not encoded correctly");
+
+            var rightwardPacket = BodyCombat.CreateNpcContactPacket(
+                1, new NpcContactHit(3, 334, 28, 1));
+            if (rightwardPacket.HitDirection != 2)
+                throw new InvalidOperationException("rightward PlayerHurtV2 hit direction was not encoded as +1");
+
+            var separatedNpc = contactNpc with { Position = new Vector2(120, 110) };
+            if (BodyCombat.TryFindNpcContactHit(
+                    new Vector2(100, 100), PlayerBody.BoxWidth, PlayerBody.BoxHeight,
+                    new[] { separatedNpc }, out _))
+                throw new InvalidOperationException("touching-but-not-overlapping NPC hitboxes caused contact damage");
+
+            var invalidNpc = contactNpc with { Damage = 0 };
+            if (BodyCombat.TryFindNpcContactHit(
+                    new Vector2(100, 100), PlayerBody.BoxWidth, PlayerBody.BoxHeight,
+                    new[] { invalidNpc }, out _))
+                throw new InvalidOperationException("NPC without positive server damage caused contact damage");
+
             var knockbackGrid = new TileGrid();
             knockbackGrid.SetWorldSize(32, 32);
             for (int x = 0; x < 32; x++)
@@ -396,7 +429,7 @@ internal static class Program
             if (!walker.SelftestWalk())
                 throw new InvalidOperationException("тело не дошло само по ровной земле");
 
-            Console.WriteLine("BotClient selftest: проход — bury=yes flat=yes lava-barrier=no order-mine=yes npc-full-hp=yes fight-adjacent-path=yes held-item-use=yes server-authoritative-hurt=yes unknown-floor=no-support knockback-on-server-hurt=yes");
+            Console.WriteLine("BotClient selftest: проход — bury=yes flat=yes lava-barrier=no order-mine=yes npc-full-hp=yes npc-contact-hurt=yes hurt-packet=yes fight-adjacent-path=yes held-item-use=yes server-health-model=yes unknown-floor=no-support knockback-on-confirmed-health-delta=yes");
             return 0;
         }
         catch (Exception ex)
@@ -671,6 +704,9 @@ internal sealed class BotSession
     private readonly Dictionary<int, NpcCombatant> _npcSnapshots = new();
     private readonly Dictionary<int, long> _npcSeenAtMs = new();
     private readonly HashSet<short> _unknownNpcTypesLogged = new();
+    private long _nextNpcContactHurtAtMs;
+    private NpcContactHit? _pendingNpcContactHit;
+    private long _pendingNpcContactSentAtMs;
 
     private readonly record struct FightOrderArgs(
         int NpcSlot, short NpcType, byte WeaponSlot, short WeaponDamage,
@@ -950,6 +986,7 @@ internal sealed class BotSession
     private void TickControl()
     {
         ChangeDoor? doorRequest = null;
+        PlayerHurtV2? contactHurt = null;
         PlayerControls packet;
         lock (_stateLock)
         {
@@ -980,9 +1017,29 @@ internal sealed class BotSession
                 TickActiveOrder();
                 TickIdleMicroAction();
                 TickPendingChat();
-                _body.Tick(Environment.TickCount64);
+                long nowMs = Environment.TickCount64;
+                _body.Tick(nowMs);
                 doorRequest = _body.TakePendingDoor();
 
+                // BotClient has no Terraria local Player.Update_NPCCollision loop.
+                // Recreate only the contact check, then let the server process its
+                // ordinary PlayerHurtV2 packet and remain authoritative for HP/defense.
+                if (nowMs >= _nextNpcContactHurtAtMs && _bodyCombat.StatLife > 0)
+                {
+                    var freshNpcs = _npcSnapshots
+                        .Where(pair => _npcSeenAtMs.TryGetValue(pair.Key, out long seenAt) &&
+                                       nowMs - seenAt <= 1000)
+                        .Select(pair => pair.Value);
+                    if (BodyCombat.TryFindNpcContactHit(
+                        _body.Position, PlayerBody.BoxWidth, PlayerBody.BoxHeight,
+                        freshNpcs, out NpcContactHit hit))
+                    {
+                        contactHurt = BodyCombat.CreateNpcContactPacket(_slot, hit);
+                        _pendingNpcContactHit = hit;
+                        _pendingNpcContactSentAtMs = nowMs;
+                        _nextNpcContactHurtAtMs = nowMs + 700; // Vanilla general hurt immunity is 40 ticks.
+                    }
+                }
             }
             _worldActions.Tick(Environment.TickCount64);
 
@@ -994,6 +1051,12 @@ internal sealed class BotSession
             ChangeDoor request = doorRequest.Value;
             Program.Log($"[door] открытие {request.ChangeType} в ({request.Position.X},{request.Position.Y}) dir={request.Direction}");
             Send(request);
+        }
+        if (contactHurt.HasValue)
+        {
+            PlayerHurtV2 hurt = contactHurt.Value;
+            Send(hurt);
+            Program.Log($"[combat] contact hit sent npc={hurt.Reason._sourceNPCIndex} rawDamage={hurt.Damage} direction={hurt.HitDirection - 1}");
         }
         Send(packet);
     }
@@ -1784,11 +1847,11 @@ internal sealed class BotSession
                 {
                     lock (_stateLock)
                     {
-                        int direction = hurt.HitDirection == 0 ? -1 : 1;
+                        int direction = hurt.HitDirection == 2 ? 1 : -1;
                         float impulse = Math.Clamp(3.0f + hurt.Damage * 0.05f, 3.0f, 5.5f);
                         _body.ApplyKnockback(direction * impulse, -2.5f);
                     }
-                    Program.Log($"[combat] server-confirmed hurt dmg={hurt.Damage} direction={hurt.HitDirection}");
+                    Program.Log($"[combat] hurt event observed dmg={hurt.Damage} direction={hurt.HitDirection - 1}");
                 }
                 break;
 
@@ -1798,6 +1861,8 @@ internal sealed class BotSession
                     lock (_stateLock)
                     {
                         _bodyCombat.MarkDead(Environment.TickCount64);
+                        _pendingNpcContactHit = null;
+                        _pendingNpcContactSentAtMs = 0;
                         _worldActions.StopUsingItem();
                         _body.ClearControls();
                         _exec.Clear();
@@ -1810,7 +1875,40 @@ internal sealed class BotSession
 
             case PlayerHealth health:
                 if (IsOwnSlot(health.PlayerSlot))
-                    _bodyCombat.UpdateHealth(health.StatLife, health.StatLifeMax);
+                {
+                    lock (_stateLock)
+                    {
+                        int previousLife = _bodyCombat.StatLife;
+                        _bodyCombat.UpdateHealth(health.StatLife, health.StatLifeMax);
+                        if (health.StatLife < previousLife)
+                        {
+                            if (_pendingNpcContactHit is NpcContactHit confirmedHit &&
+                                Environment.TickCount64 - _pendingNpcContactSentAtMs <= 1500)
+                            {
+                                float impulse = Math.Clamp(3.0f + confirmedHit.Damage * 0.05f, 3.0f, 5.5f);
+                                _body.ApplyKnockback(confirmedHit.HitDirection * impulse, -2.5f);
+                                Program.Log($"[combat] server confirmed NPC hit slot={confirmedHit.NpcSlot} HP {previousLife}->{health.StatLife}/{health.StatLifeMax}; knockback applied");
+                            }
+                            else
+                            {
+                                Program.Log($"[combat] server HP changed {previousLife}->{health.StatLife}/{health.StatLifeMax}");
+                            }
+                            _pendingNpcContactHit = null;
+                            _pendingNpcContactSentAtMs = 0;
+                        }
+                        if (health.StatLife <= 0)
+                        {
+                            _bodyCombat.MarkDead(Environment.TickCount64);
+                            _pendingNpcContactHit = null;
+                            _pendingNpcContactSentAtMs = 0;
+                            _worldActions.StopUsingItem();
+                            _body.ClearControls();
+                            _exec.Clear();
+                            _activeOrderDone = true;
+                            _physicsActive = false;
+                        }
+                    }
+                }
                 break;
 
             case SyncItem item:
@@ -1997,6 +2095,9 @@ internal sealed class BotSession
         {
             _body.PlaceAt(position);
             _bodyCombat.MarkRespawned();
+            _nextNpcContactHurtAtMs = 0;
+            _pendingNpcContactHit = null;
+            _pendingNpcContactSentAtMs = 0;
             _worldActions.StopUsingItem();
             _physicsActive = _playing;
         }

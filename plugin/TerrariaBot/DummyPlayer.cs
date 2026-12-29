@@ -188,6 +188,8 @@ internal class DummyPlayer
     private long _loginFallbackTick;
     private string _loginTried = "";
     private bool _loginFallbackSent;
+    private int _lastExternalLife = -1;
+    private int _lastExternalLifeMax = -1;
     private readonly SyncPlayer PlayerInfo;    // Примечание.
     private readonly Dictionary<Type, Action<object>> handlers = [];
     private readonly TrClient client;
@@ -264,6 +266,31 @@ internal class DummyPlayer
         this.client.Send(packet);
     }
     #endregion
+
+    /// <summary>
+    /// The server does not echo a client's PlayerHurtV2 back to that same client.
+    /// Forward changed server-owned health so the headless body can enter its death
+    /// state and recover from respawn without inventing PlayerHealth packets itself.
+    /// </summary>
+    internal void SyncExternalHealth()
+    {
+        if (!External) return;
+        var player = TSPlayer?.TPlayer;
+        if (player == null) return;
+
+        int life = Math.Clamp(player.statLife, 0, short.MaxValue);
+        int lifeMax = Math.Clamp(player.statLifeMax, 1, short.MaxValue);
+        if (life == _lastExternalLife && lifeMax == _lastExternalLifeMax) return;
+
+        _lastExternalLife = life;
+        _lastExternalLifeMax = lifeMax;
+        SendPacket(new PlayerHealth
+        {
+            PlayerSlot = PlayerSlot,
+            StatLife = (short)life,
+            StatLifeMax = (short)lifeMax,
+        });
+    }
 
     #region Примечание
     public void Close()

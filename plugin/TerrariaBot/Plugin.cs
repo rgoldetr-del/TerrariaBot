@@ -312,7 +312,11 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
             if (Config.HybridMode)
             {
-                try { NeedsDriver.HybridTick(dp); }
+                try
+                {
+                    NeedsDriver.HybridTick(dp);
+                    dp.SyncExternalHealth();
+                }
                 catch (Exception ex) { NeedsDriver.LogHybridFailure(dp, ex); }
                 continue;
             }
