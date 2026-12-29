@@ -28,6 +28,8 @@ internal static class GenuineClientManager
         internal Exception? ConnectFailure;
         internal long LastTelemetryUtcTicks;
         internal long IpcConnectedUtcTicks;
+        internal long FirstInWorldTelemetryUtcTicks;
+        internal long ServerLoginConfirmedUtcTicks;
         internal int WorldSnapshots;
         internal int WorldDeltas;
         internal string? LatestTelemetryJson;
@@ -261,8 +263,12 @@ internal static class GenuineClientManager
                         {
                             if (frame.Kind == AdapterPipeProtocol.Telemetry)
                             {
-                                entry.LastTelemetryUtcTicks = DateTime.UtcNow.Ticks;
+                                long receivedAt = DateTime.UtcNow.Ticks;
+                                entry.LastTelemetryUtcTicks = receivedAt;
                                 entry.LatestTelemetryJson = frame.Payload.GetRawText();
+                                if (ReadBool(frame.Payload, "inWorld") &&
+                                    ReadBool(frame.Payload, "playerActive"))
+                                    Interlocked.CompareExchange(ref entry.FirstInWorldTelemetryUtcTicks, receivedAt, 0);
                             }
                             else if (frame.Kind == AdapterPipeProtocol.WorldSnapshot)
                                 entry.WorldSnapshots++;
@@ -352,10 +358,16 @@ internal static class GenuineClientManager
             return;
         }
 
-        TSPlayer? serverPlayer = TShock.Players.FirstOrDefault(p =>
-            p != null && p.Active && p.IsLoggedIn &&
+        TSPlayer? connectedServerPlayer = TShock.Players.FirstOrDefault(p =>
+            p != null && p.Active &&
             string.Equals(p.Name, entry.Name, StringComparison.OrdinalIgnoreCase));
-        Player? body = serverPlayer?.TPlayer;
+        if (connectedServerPlayer == null || !connectedServerPlayer.IsLoggedIn)
+        {
+            QueueInput(entry, pipe, default, 0, null, null, now);
+            return;
+        }
+        Volatile.Write(ref entry.ServerLoginConfirmedUtcTicks, now.Ticks);
+        Player? body = connectedServerPlayer.TPlayer;
         if (body == null || !body.active || body.dead)
         {
             QueueInput(entry, pipe, default, 0, null, null, now);
@@ -630,11 +642,15 @@ internal static class GenuineClientManager
                 long nowTicks = DateTime.UtcNow.Ticks;
                 long connectedTicks = Volatile.Read(ref entry.IpcConnectedUtcTicks);
                 long telemetryTicks = Volatile.Read(ref entry.LastTelemetryUtcTicks);
+                long firstInWorldTicks = Volatile.Read(ref entry.FirstInWorldTelemetryUtcTicks);
+                long loginConfirmedTicks = Volatile.Read(ref entry.ServerLoginConfirmedUtcTicks);
                 bool telemetryNeverStarted = connectedTicks > 0 && telemetryTicks <= 0 &&
                     nowTicks - connectedTicks > TimeSpan.FromMinutes(3).Ticks;
                 bool telemetryStopped = telemetryTicks > 0 &&
                     nowTicks - telemetryTicks > TimeSpan.FromSeconds(15).Ticks;
-                bool telemetryTimedOut = telemetryNeverStarted || telemetryStopped;
+                bool loginTimedOut = firstInWorldTicks > 0 && loginConfirmedTicks <= 0 &&
+                    nowTicks - firstInWorldTicks > TimeSpan.FromMinutes(2).Ticks;
+                bool telemetryTimedOut = telemetryNeverStarted || telemetryStopped || loginTimedOut;
                 if (!processExited && !connectFailed && !pipeLost && !telemetryTimedOut)
                     continue;
 
@@ -653,13 +669,19 @@ internal static class GenuineClientManager
             long telemetryTicks = Volatile.Read(ref entry.LastTelemetryUtcTicks);
             bool telemetryNeverStarted = connectedTicks > 0 && telemetryTicks <= 0 &&
                 DateTime.UtcNow.Ticks - connectedTicks > TimeSpan.FromMinutes(3).Ticks;
+            long firstInWorldTicks = Volatile.Read(ref entry.FirstInWorldTelemetryUtcTicks);
+            long loginConfirmedTicks = Volatile.Read(ref entry.ServerLoginConfirmedUtcTicks);
             bool telemetryStopped = telemetryTicks > 0 &&
                 DateTime.UtcNow.Ticks - telemetryTicks > TimeSpan.FromSeconds(15).Ticks;
-            string reason = telemetryNeverStarted
-                ? "client did not enter world or produce telemetry within 3 minutes"
-                : telemetryStopped
-                    ? "client telemetry stopped for more than 15 seconds"
-                    : entry.ConnectFailure != null
+            bool loginTimedOut = firstInWorldTicks > 0 && loginConfirmedTicks <= 0 &&
+                DateTime.UtcNow.Ticks - firstInWorldTicks > TimeSpan.FromMinutes(2).Ticks;
+            string reason = loginTimedOut
+                ? "TShock login did not complete within 2 minutes after entering the world"
+                : telemetryNeverStarted
+                    ? "client did not enter world or produce telemetry within 3 minutes"
+                    : telemetryStopped
+                        ? "client telemetry stopped for more than 15 seconds"
+                        : entry.ConnectFailure != null
                         ? "IPC connection failed"
                         : wasAlive ? "IPC disconnected" : "client process exited";
             Plugin.LogError($"[genuine-client] {entry.Name}: {reason}; runtime detached.");
@@ -691,6 +713,13 @@ internal static class GenuineClientManager
             ? "none"
             : Math.Max(0, (DateTime.UtcNow.Ticks - telemetryTicks) / TimeSpan.TicksPerMillisecond) + "ms";
 
+        TSPlayer? serverPlayer = TShock.Players.FirstOrDefault(p =>
+            p != null && p.Active &&
+            string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        string serverLogin = serverPlayer == null
+            ? "not-connected"
+            : serverPlayer.IsLoggedIn ? "logged-in" : "not-logged-in";
+
         int snapshots;
         int deltas;
         int lastOrder;
@@ -703,7 +732,7 @@ internal static class GenuineClientManager
                 : (int)Math.Max(0, entry.LastReportedOrderSeq);
         }
 
-        status = $"process={processState};ipc={ipcState};telemetry={telemetryAge};worldSnapshots={snapshots};worldDeltas={deltas};orderSeq={lastOrder}";
+        status = $"process={processState};ipc={ipcState};serverLogin={serverLogin};telemetry={telemetryAge};worldSnapshots={snapshots};worldDeltas={deltas};orderSeq={lastOrder}";
         return true;
     }
 
