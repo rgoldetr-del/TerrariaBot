@@ -279,6 +279,7 @@ namespace TerrariaBot.ClientLauncher
                 Log("relaunching_from_game_directory launcher=" + launcherTarget +
                     " adapter=" + adapterTarget + " appBaseDirectory will be=" + gameDir);
 
+                startInfo.CreateNoWindow = true;
                 using (Process child = Process.Start(startInfo))
                 {
                     if (child == null)
@@ -286,6 +287,7 @@ namespace TerrariaBot.ClientLauncher
                         throw new InvalidOperationException("Process.Start returned null for staged launcher.");
                     }
 
+                    Log("game_directory_launcher_started pid=" + child.Id);
                     child.WaitForExit();
                     Log("game_directory_launcher_exit code=" + child.ExitCode);
                     return child.ExitCode;

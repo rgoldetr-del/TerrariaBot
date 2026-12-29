@@ -23,6 +23,8 @@ $script:LlmLogPath = Join-Path $env:TEMP 'TerrariaBot-control-llm.log'
 $script:ServerProcess = $null
 $script:LlmProcess = $null
 $script:ClientProcess = $null
+$script:GameProcess = $null
+$script:LauncherLogPosition = [long]0
 $script:BotName = $null
 $script:BotPending = $false
 $script:BotPendingAt = [DateTime]::MinValue
@@ -122,6 +124,19 @@ function Read-NewLogLines {
         while ($null -ne ($line = $reader.ReadLine())) {
             if ($line.Length -eq 0) { continue }
             Add-PanelLog "$Prefix $line"
+            if ($Prefix -eq '[ClientLauncher]') {
+                $childMatch = [regex]::Match($line, 'game_directory_launcher_started pid=(\d+)')
+                if ($childMatch.Success) {
+                    $childPid = [int]$childMatch.Groups[1].Value
+                    try {
+                        if ($script:GameProcess) { $script:GameProcess.Dispose() }
+                        $script:GameProcess = [System.Diagnostics.Process]::GetProcessById($childPid)
+                        Add-PanelLog "Game window process detected, PID=$childPid."
+                    } catch {
+                        Add-PanelLog "Could not attach to game process PID=$childPid."
+                    }
+                }
+            }
             if ($Prefix -eq '[TShock]') {
                 if ($line -match '\[TerrariaBot\]\s*tick=1\b') {
                     $script:ServerReady = $true
@@ -140,6 +155,7 @@ function Read-NewLogLines {
                 }
                 if ($line -match '\[bot\]\s+process start failed') {
                     $script:BotPending = $false
+                    $script:StopBotWhenStarted = $false
                     Set-CheckState $script:BotCheck $false
                 }
             }
@@ -370,6 +386,12 @@ function Start-GameClient {
     }
     $width = [int]$script:WidthInput.Value
     $height = [int]$script:HeightInput.Value
+    $script:GameProcess = $null
+    $script:LauncherLogPosition = 0
+    $launcherLog = $script:AdapterConfig + '.launcher.log'
+    if (Test-Path -LiteralPath $launcherLog) {
+        Remove-Item -LiteralPath $launcherLog -Force -ErrorAction SilentlyContinue
+    }
     $argsList = @('--game', $script:GameCopy, '--config', $script:AdapterConfig, '--windowed', '--window-width', "$width", '--window-height', "$height")
     $arguments = ($argsList | ForEach-Object { Quote-ProcessArgument ([string]$_) }) -join ' '
     try {
@@ -392,20 +414,58 @@ function Start-GameClient {
 }
 
 function Stop-GameClient {
+    # The launcher stays alive while its staged child hosts the real Terraria game.
+    # Read the PID once here as well, in case the user disables the toggle before
+    # the next one-second UI timer tick.
+    if (-not (Test-ProcessRunning $script:GameProcess)) {
+        $launcherLog = $script:AdapterConfig + '.launcher.log'
+        for ($attempt = 0; $attempt -lt 12 -and (Test-ProcessRunning $script:ClientProcess); $attempt++) {
+            if (Test-Path -LiteralPath $launcherLog -PathType Leaf) {
+                $match = Select-String -LiteralPath $launcherLog -Pattern 'game_directory_launcher_started pid=(\d+)' -AllMatches -ErrorAction SilentlyContinue |
+                    Select-Object -Last 1
+                if ($match -and $match.Matches.Count -gt 0) {
+                    $last = $match.Matches[$match.Matches.Count - 1]
+                    try { $script:GameProcess = [System.Diagnostics.Process]::GetProcessById([int]$last.Groups[1].Value) } catch { }
+                }
+            }
+            if (Test-ProcessRunning $script:GameProcess) { break }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+
+    if (Test-ProcessRunning $script:GameProcess) {
+        try {
+            [void]$script:GameProcess.CloseMainWindow()
+            if (-not $script:GameProcess.WaitForExit(7000)) {
+                Add-PanelLog 'Окно Terraria не закрылось штатно; завершаю только игровой процесс.'
+                $script:GameProcess.Kill()
+                [void]$script:GameProcess.WaitForExit(3000)
+            }
+            Add-PanelLog 'Игровой процесс Terraria закрыт.'
+        }
+        catch { Add-PanelLog "Ошибка закрытия игрового процесса: $($_.Exception.Message)" }
+        try { $script:GameProcess.Dispose() } catch { }
+    }
+    $script:GameProcess = $null
+
     if (Test-ProcessRunning $script:ClientProcess) {
         try {
-            [void]$script:ClientProcess.CloseMainWindow()
-            if (-not $script:ClientProcess.WaitForExit(7000)) {
-                Add-PanelLog 'Окно Terraria не закрылось штатно; завершаю процесс клиента.'
-                $script:ClientProcess.Kill()
-                [void]$script:ClientProcess.WaitForExit(3000)
+            if (-not $script:ClientProcess.WaitForExit(5000)) {
+                [void]$script:ClientProcess.CloseMainWindow()
+                if (-not $script:ClientProcess.WaitForExit(2000)) {
+                    Add-PanelLog 'Завершаю оставшийся процесс ClientLauncher.'
+                    $script:ClientProcess.Kill()
+                    [void]$script:ClientProcess.WaitForExit(3000)
+                }
             }
-            Add-PanelLog 'Клиент Terraria закрыт.'
         }
-        catch { Add-PanelLog "Ошибка закрытия клиента: $($_.Exception.Message)" }
+        catch { Add-PanelLog "Ошибка закрытия ClientLauncher: $($_.Exception.Message)" }
+    }
+    if ($script:ClientProcess) {
         try { $script:ClientProcess.Dispose() } catch { }
     }
     $script:ClientProcess = $null
+    Add-PanelLog 'Окно клиента Terraria остановлено.'
 }
 
 function Stop-AllComponents {
@@ -595,6 +655,7 @@ $timer.Interval = 1000
 $timer.Add_Tick({
     Read-NewLogLines -Path $script:ServerLogPath -Position ([ref]$script:ServerLogPosition) -Prefix '[TShock]'
     Read-NewLogLines -Path $script:LlmLogPath -Position ([ref]$script:LlmLogPosition) -Prefix '[LLM]'
+    Read-NewLogLines -Path ($script:AdapterConfig + '.launcher.log') -Position ([ref]$script:LauncherLogPosition) -Prefix '[ClientLauncher]'
 
     if ($script:ServerProcess -and $script:ServerProcess.HasExited) {
         Add-PanelLog "TShock завершился с кодом $($script:ServerProcess.ExitCode)."
@@ -613,11 +674,20 @@ $timer.Add_Tick({
         $script:StopBotWhenStarted = $false
         Set-CheckState $script:BotCheck $false
     }
+    if ($script:GameProcess -and $script:GameProcess.HasExited) {
+        try { $script:GameProcess.Dispose() } catch { }
+        $script:GameProcess = $null
+    }
     if ($script:ClientProcess -and $script:ClientProcess.HasExited) {
-        Add-PanelLog "Клиент Terraria завершился с кодом $($script:ClientProcess.ExitCode)."
+        Add-PanelLog "ClientLauncher завершился с кодом $($script:ClientProcess.ExitCode)."
         try { $script:ClientProcess.Dispose() } catch { }
         $script:ClientProcess = $null
-        Set-CheckState $script:ClientCheck $false
+        if (-not (Test-ProcessRunning $script:GameProcess)) {
+            Set-CheckState $script:ClientCheck $false
+        }
+        else {
+            Add-PanelLog 'Игровое окно Terraria всё ещё работает; не сбрасываю переключатель клиента.'
+        }
     }
 
     $llmReady = Test-LlmHealth
