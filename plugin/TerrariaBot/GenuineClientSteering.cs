@@ -35,7 +35,9 @@ internal static class GenuineClientSteering
 
         DateTime nextJump = memory.NextJumpUtc;
         DateTime jumpUntil = memory.JumpPulseUntilUtc;
-        if (grounded && (obstacleAhead || dy < -32f) && now >= nextJump)
+        bool targetAboveAndNear = dy < -32f &&
+                                  Math.Abs(dx) <= horizontalStopDistance + 96f;
+        if (grounded && (obstacleAhead || targetAboveAndNear) && now >= nextJump)
         {
             jumpUntil = now.AddMilliseconds(110);
             nextJump = now.AddMilliseconds(650);

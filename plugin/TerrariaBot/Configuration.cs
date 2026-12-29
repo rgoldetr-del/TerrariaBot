@@ -190,6 +190,15 @@ internal class Configuration
     {
         bool changed = false;
 
+        // Genuine Terraria input execution depends on the hybrid brain/order driver.
+        // Do not silently start the old BotClient path when the operator enables it.
+        if (UseGenuineClient && !HybridMode)
+        {
+            HybridMode = true;
+            changed = true;
+            TShock.Log.ConsoleInfo($"[{PluginName}] UseGenuineClient requires HybridMode; HybridMode was enabled automatically");
+        }
+
         int ClampInt(int value, int min, int max, string key)
         {
             int normalized = Math.Clamp(value, min, max);

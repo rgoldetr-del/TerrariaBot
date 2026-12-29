@@ -65,6 +65,11 @@ internal static class Program
             100, 100, 100, 20, 20, grounded: true, obstacleAhead: false, now, empty);
         Require(targetAbove.Input.Jump, "higher target should allow a grounded jump pulse");
 
+        GenuineSteeringPlan targetAboveFar = GenuineClientSteering.Compute(
+            100, 100, 500, 20, 20, grounded: true, obstacleAhead: false, now, empty);
+        Require(targetAboveFar.Input.Right && !targetAboveFar.Input.Jump,
+            "higher target far away should not cause repeated hopping before horizontal approach");
+
         GenuineSteeringPlan atTarget = GenuineClientSteering.Compute(
             100, 100, 110, 105, 20, grounded: true, obstacleAhead: false, now, empty);
         Require(!atTarget.Input.Left && !atTarget.Input.Right && !atTarget.Input.Jump,

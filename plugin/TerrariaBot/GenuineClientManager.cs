@@ -27,6 +27,7 @@ internal static class GenuineClientManager
         internal AdapterPipeClient? Pipe;
         internal Exception? ConnectFailure;
         internal long LastTelemetryUtcTicks;
+        internal long IpcConnectedUtcTicks;
         internal int WorldSnapshots;
         internal int WorldDeltas;
         internal string? LatestTelemetryJson;
@@ -272,6 +273,7 @@ internal static class GenuineClientManager
                 return;
             }
 
+            Volatile.Write(ref entry.IpcConnectedUtcTicks, DateTime.UtcNow.Ticks);
             AdapterHello hello = pipe.Hello!;
             Plugin.Log($"[genuine-client] IPC connected name='{entry.Name}' gameVersion='{hello.GameVersion}' clientPid={hello.ProcessId} session='{hello.SessionId}'.");
         }
@@ -619,7 +621,15 @@ internal static class GenuineClientManager
                 bool processExited = !IsAlive(entry.Process);
                 bool connectFailed = entry.ConnectTask?.IsCompleted == true && entry.Pipe == null;
                 bool pipeLost = entry.Pipe != null && !entry.Pipe.IsConnected;
-                if (!processExited && !connectFailed && !pipeLost)
+                long nowTicks = DateTime.UtcNow.Ticks;
+                long connectedTicks = Volatile.Read(ref entry.IpcConnectedUtcTicks);
+                long telemetryTicks = Volatile.Read(ref entry.LastTelemetryUtcTicks);
+                bool telemetryNeverStarted = connectedTicks > 0 && telemetryTicks <= 0 &&
+                    nowTicks - connectedTicks > TimeSpan.FromMinutes(3).Ticks;
+                bool telemetryStopped = telemetryTicks > 0 &&
+                    nowTicks - telemetryTicks > TimeSpan.FromSeconds(15).Ticks;
+                bool telemetryTimedOut = telemetryNeverStarted || telemetryStopped;
+                if (!processExited && !connectFailed && !pipeLost && !telemetryTimedOut)
                     continue;
 
                 Entries.Remove(entry.Name);
@@ -633,9 +643,19 @@ internal static class GenuineClientManager
             bool wasAlive = IsAlive(entry.Process);
             StopEntry(entry, stopProcess: wasAlive);
             names.Add(entry.Name);
-            string reason = entry.ConnectFailure != null
-                ? "IPC connection failed"
-                : wasAlive ? "IPC disconnected" : "client process exited";
+            long connectedTicks = Volatile.Read(ref entry.IpcConnectedUtcTicks);
+            long telemetryTicks = Volatile.Read(ref entry.LastTelemetryUtcTicks);
+            bool telemetryNeverStarted = connectedTicks > 0 && telemetryTicks <= 0 &&
+                DateTime.UtcNow.Ticks - connectedTicks > TimeSpan.FromMinutes(3).Ticks;
+            bool telemetryStopped = telemetryTicks > 0 &&
+                DateTime.UtcNow.Ticks - telemetryTicks > TimeSpan.FromSeconds(15).Ticks;
+            string reason = telemetryNeverStarted
+                ? "client did not enter world or produce telemetry within 3 minutes"
+                : telemetryStopped
+                    ? "client telemetry stopped for more than 15 seconds"
+                    : entry.ConnectFailure != null
+                        ? "IPC connection failed"
+                        : wasAlive ? "IPC disconnected" : "client process exited";
             Plugin.LogError($"[genuine-client] {entry.Name}: {reason}; runtime detached.");
         }
         return names;
