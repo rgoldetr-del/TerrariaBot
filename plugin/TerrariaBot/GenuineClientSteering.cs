@@ -49,4 +49,11 @@ internal static class GenuineClientSteering
             Jump: now < jumpUntil);
         return new GenuineSteeringPlan(input, new GenuineSteeringMemory(nextJump, jumpUntil));
     }
+
+    internal static bool ShouldSelectHotbar(
+        long previousOrderSeq,
+        int previousSlot,
+        long currentOrderSeq,
+        int currentSlot)
+        => previousOrderSeq != currentOrderSeq || previousSlot != currentSlot;
 }

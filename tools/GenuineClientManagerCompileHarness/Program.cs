@@ -74,6 +74,13 @@ internal static class Program
             100, 100, 110, 105, 20, grounded: true, obstacleAhead: false, now, empty);
         Require(!atTarget.Input.Left && !atTarget.Input.Right && !atTarget.Input.Jump,
             "inside horizontal stop distance should release horizontal movement");
+
+        Require(!GenuineClientSteering.ShouldSelectHotbar(9, 2, 9, 2),
+            "same order and same slot should not pulse hotbar again");
+        Require(GenuineClientSteering.ShouldSelectHotbar(9, 2, 9, 4),
+            "updated gather args must reselect a changed tool slot even with the same order seq");
+        Require(GenuineClientSteering.ShouldSelectHotbar(9, 2, 10, 2),
+            "a new order must select its hotbar slot even when the slot is unchanged");
     }
 
     private static void Require(bool condition, string message)

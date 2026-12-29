@@ -38,6 +38,7 @@ internal static class GenuineClientManager
         internal int LastAimTileX = int.MinValue;
         internal int LastAimTileY = int.MinValue;
         internal long LastHotbarOrderSeq = -1;
+        internal int LastHotbarSlot = -1;
         internal long LastReportedOrderSeq = -1;
         internal long LastBrainReportUtcTicks;
         internal DateTime JumpPulseUntilUtc;
@@ -440,7 +441,8 @@ internal static class GenuineClientManager
                     input = input with { UseItem = inRange };
                     aimX = (int)Math.Floor(npc.Center.X / 16f);
                     aimY = (int)Math.Floor(npc.Center.Y / 16f);
-                    if (entry.LastHotbarOrderSeq != order.Seq)
+                    if (GenuineClientSteering.ShouldSelectHotbar(
+                        entry.LastHotbarOrderSeq, entry.LastHotbarSlot, order.Seq, weaponSlot))
                         hotbar = weaponSlot + 1;
                     state = inRange ? "acting" : "moving";
                     action = inRange ? "fighting" : "walking";
@@ -478,7 +480,8 @@ internal static class GenuineClientManager
                     input = input with { UseItem = inReach };
                     aimX = order.X;
                     aimY = order.Y;
-                    if (entry.LastHotbarOrderSeq != order.Seq)
+                    if (GenuineClientSteering.ShouldSelectHotbar(
+                        entry.LastHotbarOrderSeq, entry.LastHotbarSlot, order.Seq, toolSlot))
                         hotbar = toolSlot + 1;
                     state = inReach ? "acting" : "moving";
                     action = inReach ? "mining" : "walking";
@@ -494,7 +497,10 @@ internal static class GenuineClientManager
         }
 
         if (QueueInput(entry, pipe, input, hotbar, aimX, aimY, now) && hotbar > 0)
+        {
             entry.LastHotbarOrderSeq = order.Seq;
+            entry.LastHotbarSlot = hotbar - 1;
+        }
 
         if (order.Seq != entry.LastReportedOrderSeq ||
             now.Ticks - entry.LastBrainReportUtcTicks >= TimeSpan.FromMilliseconds(250).Ticks)
