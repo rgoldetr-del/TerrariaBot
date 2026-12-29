@@ -28,7 +28,7 @@ internal class DummyPlayer
         IsPlaying = true;
     }
     // Примечание.
-    public string CurRelease = Config.Version;
+    public string CurRelease = Plugin.Config.Version;
 
     // Примечание.
     public bool IsPlaying { get; private set; }
@@ -90,7 +90,7 @@ internal class DummyPlayer
 
     public DummyPlayer(SyncPlayer playerInfo, string uuid, string password = "", byte team = 0)
     {
-        PlayerInfo = playerInfo ?? throw new ArgumentNullException(nameof(playerInfo));
+        PlayerInfo = playerInfo;
         Team = team;
     }
 
