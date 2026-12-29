@@ -20,6 +20,8 @@ $script:LlamaModel = Join-Path $script:ProjectRoot 'models\qwen2.5-3b-instruct-q
 $script:ServerLogPath = Join-Path $env:TEMP 'TerrariaBot-control-server.log'
 $script:LlmLogPath = Join-Path $env:TEMP 'TerrariaBot-control-llm.log'
 $script:PanelLogPath = Join-Path $env:TEMP 'TerrariaBot-control-panel.log'
+$script:PanelSessionId = [guid]::NewGuid().ToString('N')
+$script:ProcessLogSinkAvailable = $false
 
 $script:ServerProcess = $null
 $script:ExternalServerProcess = $null
@@ -40,22 +42,62 @@ $script:ServerLogPosition = [long]0
 $script:LlmLogPosition = [long]0
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
+function Write-PanelDiagnostic {
+    param([string]$Message)
+    try {
+        $stamp = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss.fff'
+        [System.IO.File]::AppendAllText($script:PanelLogPath, "[$stamp][$($script:PanelSessionId)] $Message" + [Environment]::NewLine, $script:Utf8NoBom)
+    } catch { }
+}
+
+$processLogSinkPath = Join-Path $PSScriptRoot 'TerrariaBotProcessLogSink.cs'
+try {
+    if (-not ('TerrariaBotProcessLogSink' -as [type])) {
+        Add-Type -Path $processLogSinkPath -ErrorAction Stop
+    }
+    $script:ProcessLogSinkAvailable = $true
+}
+catch {
+    Write-PanelDiagnostic ("PROCESS LOG SINK COMPILE ERROR: " + $_.Exception.ToString())
+}
+
+function Invoke-PanelSafely {
+    param([string]$Operation, [scriptblock]$Action)
+    try { & $Action }
+    catch {
+        Write-PanelDiagnostic ("EVENT ERROR [" + $Operation + "]: " + $_.Exception.ToString())
+        try { Add-PanelLog ("Ошибка обработчика " + $Operation + ": " + $_.Exception.Message) } catch { }
+        try {
+            [System.Windows.Forms.MessageBox]::Show(
+                $script:Form,
+                "Ошибка в панели (" + $Operation + "). Подробности: " + $script:PanelLogPath,
+                'Ошибка TerrariaBot',
+                [System.Windows.Forms.MessageBoxButtons]::OK,
+                [System.Windows.Forms.MessageBoxIcon]::Error
+            ) | Out-Null
+        } catch { }
+    }
+}
+
 function Add-PanelLog {
     param([string]$Message)
     if ([string]::IsNullOrWhiteSpace($Message)) { return }
-    if ($script:LogBox -and -not $script:LogBox.IsDisposed) {
-        $stamp = Get-Date -Format 'HH:mm:ss'
-        $line = "[$stamp] $Message"
-        $script:LogBox.AppendText($line + [Environment]::NewLine)
-        try {
-            [System.IO.File]::AppendAllText($script:PanelLogPath, $line + [Environment]::NewLine, $script:Utf8NoBom)
-        } catch { }
-        $script:LogBox.SelectionStart = $script:LogBox.TextLength
-        $script:LogBox.ScrollToCaret()
-        $lines = $script:LogBox.Lines
-        if ($lines.Length -gt 1200) {
-            $script:LogBox.Lines = $lines[($lines.Length - 900)..($lines.Length - 1)]
+    $stamp = Get-Date -Format 'HH:mm:ss'
+    $line = "[$stamp] $Message"
+    Write-PanelDiagnostic $Message
+    try {
+        if ($script:LogBox -and -not $script:LogBox.IsDisposed) {
+            $script:LogBox.AppendText($line + [Environment]::NewLine)
+            $script:LogBox.SelectionStart = $script:LogBox.TextLength
+            $script:LogBox.ScrollToCaret()
+            $lines = $script:LogBox.Lines
+            if ($lines.Length -gt 1200) {
+                $script:LogBox.Lines = $lines[($lines.Length - 900)..($lines.Length - 1)]
+            }
         }
+    }
+    catch {
+        Write-PanelDiagnostic ("LOG UI ERROR: " + $_.Exception.ToString())
     }
 }
 
@@ -156,24 +198,33 @@ function Start-CapturedProcess {
 
     $process = New-Object System.Diagnostics.Process
     $process.StartInfo = $psi
-    $outHandler = {
-        param($sender, $eventArgs)
-        if (-not [string]::IsNullOrEmpty($eventArgs.Data)) {
-            try { [System.IO.File]::AppendAllText($LogPath, $eventArgs.Data + [Environment]::NewLine, $script:Utf8NoBom) } catch { }
-        }
-    }.GetNewClosure()
-    $errHandler = {
-        param($sender, $eventArgs)
-        if (-not [string]::IsNullOrEmpty($eventArgs.Data)) {
-            try { [System.IO.File]::AppendAllText($LogPath, '[stderr] ' + $eventArgs.Data + [Environment]::NewLine, $script:Utf8NoBom) } catch { }
-        }
-    }.GetNewClosure()
-    $process.add_OutputDataReceived($outHandler)
-    $process.add_ErrorDataReceived($errHandler)
+    if ($script:ProcessLogSinkAvailable) {
+        $process.add_OutputDataReceived([TerrariaBotProcessLogSink]::CreateHandler($LogPath, ''))
+        $process.add_ErrorDataReceived([TerrariaBotProcessLogSink]::CreateHandler($LogPath, '[stderr] '))
+    }
+    else {
+        $logPathForOutput = $LogPath
+        $encodingForOutput = New-Object System.Text.UTF8Encoding($false)
+        $outHandler = {
+            param($sender, $eventArgs)
+            if (-not [string]::IsNullOrEmpty($eventArgs.Data)) {
+                try { [System.IO.File]::AppendAllText($logPathForOutput, $eventArgs.Data + [Environment]::NewLine, $encodingForOutput) } catch { }
+            }
+        }.GetNewClosure()
+        $errHandler = {
+            param($sender, $eventArgs)
+            if (-not [string]::IsNullOrEmpty($eventArgs.Data)) {
+                try { [System.IO.File]::AppendAllText($logPathForOutput, '[stderr] ' + $eventArgs.Data + [Environment]::NewLine, $encodingForOutput) } catch { }
+            }
+        }.GetNewClosure()
+        $process.add_OutputDataReceived($outHandler)
+        $process.add_ErrorDataReceived($errHandler)
+    }
     if (-not $process.Start()) { throw "Failed to start process: $FilePath" }
-    $process.BeginOutputReadLine()
-    $process.BeginErrorReadLine()
-    return $process
+    Write-PanelDiagnostic "PROCESS STARTED: $([System.IO.Path]::GetFileName($FilePath)) PID=$($process.Id)"
+    try { $process.BeginOutputReadLine() } catch { Write-PanelDiagnostic ("STDOUT READ START ERROR: " + $_.Exception.ToString()) }
+    try { $process.BeginErrorReadLine() } catch { Write-PanelDiagnostic ("STDERR READ START ERROR: " + $_.Exception.ToString()) }
+    return ,$process
 }
 
 function Read-NewLogLines {
@@ -832,31 +883,41 @@ $script:Form.Controls.Add($script:LogBox)
 
 $script:TShockCheck.Add_CheckedChanged({
     if ($script:MuteToggleEvents) { return }
-    if ($script:TShockCheck.Checked) { Start-TShock }
-    else {
-        if ($script:BotCheck.Checked) { Set-CheckState $script:BotCheck $false; Stop-Bot }
-        if (Stop-TShock) { Add-PanelLog 'Переключатель TShock выключен.' }
+    Invoke-PanelSafely -Operation 'TShock toggle' -Action {
+        Write-PanelDiagnostic "TSHOCK TOGGLE EVENT: checked=$($script:TShockCheck.Checked)"
+        if ($script:TShockCheck.Checked) { Start-TShock }
         else {
-            $caption = if ($script:ExternalServerVerified) { 'TShock · ПОДХВАЧЕН' } else { 'TShock · НЕ ПРОВЕРЕН' }
-            Set-ToggleVisual $script:TShockCheck $caption 'On'
+            if ($script:BotCheck.Checked) { Set-CheckState $script:BotCheck $false; Stop-Bot }
+            if (Stop-TShock) { Add-PanelLog 'Переключатель TShock выключен.' }
+            else {
+                $caption = if ($script:ExternalServerVerified) { 'TShock · ПОДХВАЧЕН' } else { 'TShock · НЕ ПРОВЕРЕН' }
+                Set-ToggleVisual $script:TShockCheck $caption 'On'
+            }
         }
     }
 })
 $script:BotCheck.Add_CheckedChanged({
     if ($script:MuteToggleEvents) { return }
-    if ($script:BotCheck.Checked) { Start-Bot } else { Stop-Bot }
+    Invoke-PanelSafely -Operation 'Bot toggle' -Action {
+        if ($script:BotCheck.Checked) { Start-Bot } else { Stop-Bot }
+    }
 })
 $script:LlmCheck.Add_CheckedChanged({
     if ($script:MuteToggleEvents) { return }
-    if ($script:LlmCheck.Checked) { Start-Llm }
-    elseif (-not (Stop-Llm)) { Set-ToggleVisual $script:LlmCheck 'LLM · :8080' 'On' }
+    Invoke-PanelSafely -Operation 'LLM toggle' -Action {
+        if ($script:LlmCheck.Checked) { Start-Llm }
+        elseif (-not (Stop-Llm)) { Set-ToggleVisual $script:LlmCheck 'LLM · :8080' 'On' }
+    }
 })
 $script:ClientCheck.Add_CheckedChanged({
     if ($script:MuteToggleEvents) { return }
-    if ($script:ClientCheck.Checked) { Start-GameClient } else { Stop-GameClient }
+    Invoke-PanelSafely -Operation 'Terraria client toggle' -Action {
+        if ($script:ClientCheck.Checked) { Start-GameClient } else { Stop-GameClient }
+    }
 })
 
 $sendButton.Add_Click({
+    Invoke-PanelSafely -Operation 'Send bot command' -Action {
     $message = $script:ChatInput.Text.Trim()
     if ([string]::IsNullOrWhiteSpace($message)) { return }
     if (Test-ProcessRunning $script:ExternalServerProcess) {
@@ -873,8 +934,11 @@ $sendButton.Add_Click({
         Add-PanelLog 'Текст передан в чат-обработчик от имени подключённого игрока.'
         $script:ChatInput.Clear()
     }
+    }
 })
-$stopButton.Add_Click({ [void](Stop-AllComponents) })
+$stopButton.Add_Click({
+    Invoke-PanelSafely -Operation 'Stop All' -Action { [void](Stop-AllComponents) }
+})
 
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 1000
@@ -977,8 +1041,13 @@ $timer.Add_Tick({
     }
 })
 
+$script:Form.Add_FormClosed({
+    param($sender, $eventArgs)
+    Write-PanelDiagnostic "FORM CLOSED event reason=$($eventArgs.CloseReason)"
+})
 $script:Form.Add_FormClosing({
     param($sender, $eventArgs)
+    Write-PanelDiagnostic "FORM CLOSING event reason=$($eventArgs.CloseReason)"
     if ($script:Closing) { return }
     $choice = [System.Windows.Forms.MessageBox]::Show(
         $script:Form,
@@ -1001,15 +1070,21 @@ $script:Form.Add_FormClosing({
     $script:Closing = $true
 })
 
+Add-PanelLog "SESSION START: id=$($script:PanelSessionId) powershellPid=$PID processLogSink=$($script:ProcessLogSinkAvailable)"
 Add-PanelLog 'Панель готова. Сначала включи TShock; бот станет доступен после загрузки мира и плагина.'
 Add-PanelLog 'Клиент Terraria открывается в оконном режиме 1280 x 720; размер можно изменить выше.'
 Add-PanelLog "Полный журнал панели: $($script:PanelLogPath)"
 $timer.Start()
 try {
     [void][System.Windows.Forms.Application]::Run($script:Form)
+    Write-PanelDiagnostic "APPLICATION RUN RETURNED: formDisposed=$($script:Form.IsDisposed) closingFlag=$($script:Closing)"
+    if (-not $script:Closing) {
+        Add-PanelLog 'ПРЕДУПРЕЖДЕНИЕ: цикл интерфейса завершился без штатного закрытия панели.'
+    }
 }
 catch {
     $failure = $_.Exception.ToString()
+    Write-PanelDiagnostic "FATAL APPLICATION RUN ERROR: $failure"
     try {
         [System.IO.File]::AppendAllText($script:PanelLogPath, "FATAL: $failure" + [Environment]::NewLine, $script:Utf8NoBom)
     } catch { }

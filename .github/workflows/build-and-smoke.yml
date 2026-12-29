@@ -39,6 +39,14 @@ jobs:
             }
           }
 
+      - name: Compile control panel process log callback
+        shell: pwsh
+        run: |
+          Add-Type -Path scripts/TerrariaBotProcessLogSink.cs -ErrorAction Stop
+          if (-not ('TerrariaBotProcessLogSink' -as [type])) {
+            throw 'Control panel process log callback type was not loaded.'
+          }
+
       - name: Setup .NET 9 SDK
         uses: actions/setup-dotnet@v4
         with:

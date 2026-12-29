@@ -36,8 +36,9 @@
 
 Переключатели можно выключать отдельно или нажать **Остановить всё**. При закрытии панели она предлагает удалить бота, закрыть клиент и LLM, а TShock завершить командой `exit`. Если сервер не завершился штатно, панель останется открытой, чтобы не прерывать сохранение мира.
 
-Логи сохраняются во временной папке Windows:
+Логи сохраняются во временной папке Windows. Журнал панели записывает отдельный ID сессии и события закрытия окна:
 
+- `%TEMP%\TerrariaBot-control-panel.log`
 - `%TEMP%\TerrariaBot-control-server.log`
 - `%TEMP%\TerrariaBot-control-llm.log`
 - `local\adapter-bot.json.launcher.log` (legacy ClientLauncher / ClientAdapter)
