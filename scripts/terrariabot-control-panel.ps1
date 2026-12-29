@@ -494,6 +494,7 @@ function Start-TShock {
             '-port', '7777',
             '-maxplayers', '8',
             '-forceupdate',
+            '-ip', '127.0.0.1',
             '-rest-enabled', 'true',
             '-rest-port', [string]$script:ServerRestPort,
             '-rest-token', $script:ServerRestToken
