@@ -20,6 +20,9 @@ internal static class GenuineClientManager
     {
         internal required string Name { get; init; }
         internal required string ConfigPath { get; init; }
+        internal required string DiagnosticsLogPath { get; init; }
+        internal required string LauncherLogPath { get; init; }
+        internal required string AdapterLogPath { get; init; }
         internal required string PipeName { get; init; }
         internal required Process Process { get; init; }
         internal required CancellationTokenSource ConnectCancellation { get; init; }
@@ -156,6 +159,8 @@ internal static class GenuineClientManager
             string instanceDirectory = Path.Combine(runtimeRoot, Guid.NewGuid().ToString("N"));
             string configPath = Path.Combine(instanceDirectory, "adapter.json");
             string logPath = Path.Combine(instanceDirectory, "adapter.log");
+            string diagnosticsLogPath = Path.Combine(instanceDirectory, "manager.log");
+            string launcherLogPath = configPath + ".launcher.log";
             string pipeName = "TerrariaBot.Adapter." + Guid.NewGuid().ToString("N");
             string sessionId = Guid.NewGuid().ToString("N");
             Process? startedProcess = null;
@@ -163,6 +168,8 @@ internal static class GenuineClientManager
             try
             {
                 Directory.CreateDirectory(instanceDirectory);
+                WriteRuntimeDiagnostic(diagnosticsLogPath,
+                    $"start_requested name='{name}' launcherExists={File.Exists(launcherPath)} adapterExists={File.Exists(adapterPath)} gameExeExists={File.Exists(Path.Combine(gameDirectory, "Terraria.exe"))} pixelShaderExists={File.Exists(Path.Combine(gameDirectory, "Content", "PixelShader.xnb"))} launcher='{launcherPath}' gameDirectory='{gameDirectory}'");
                 var adapterConfig = new
                 {
                     sessionId,
@@ -203,7 +210,15 @@ internal static class GenuineClientManager
                 startInfo.ArgumentList.Add("--window-height");
                 startInfo.ArgumentList.Add("720");
 
-                var process = new Process { StartInfo = startInfo };
+                var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
+                process.Exited += (_, _) =>
+                {
+                    string exitCode;
+                    try { exitCode = process.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+                    catch (Exception ex) { exitCode = "unavailable:" + ex.GetType().Name; }
+                    WriteRuntimeDiagnostic(diagnosticsLogPath,
+                        $"launcher_process_exited exitCode={exitCode} launcherLog={DescribeFile(launcherLogPath)} adapterLog={DescribeFile(logPath)} gamePidFile={DescribeFile(configPath + ".game.pid")}");
+                };
                 startedProcess = process;
                 process.OutputDataReceived += (_, e) =>
                 {
@@ -232,18 +247,24 @@ internal static class GenuineClientManager
                 {
                     Name = name,
                     ConfigPath = configPath,
+                    DiagnosticsLogPath = diagnosticsLogPath,
+                    LauncherLogPath = launcherLogPath,
+                    AdapterLogPath = logPath,
                     PipeName = pipeName,
                     Process = process,
                     ConnectCancellation = new CancellationTokenSource()
                 };
                 Entries[name] = entry;
                 entry.ConnectTask = ConnectPipeAsync(entry);
-
+                WriteRuntimeDiagnostic(diagnosticsLogPath,
+                    $"launcher_process_started pid={process.Id} processName='{process.ProcessName}'");
                 Plugin.Log($"[genuine-client] started real Terraria process name='{name}' pid={process.Id} pipe='{pipeName}'. Physics and damage are handled by the genuine client.");
                 return true;
             }
             catch (Exception ex)
             {
+                WriteRuntimeDiagnostic(diagnosticsLogPath,
+                    $"start_failed exceptionType={ex.GetType().FullName} message='{ex.Message}' launcherLog={DescribeFile(launcherLogPath)} adapterLog={DescribeFile(logPath)}");
                 if (startedProcess != null)
                 {
                     try
@@ -980,6 +1001,14 @@ internal static class GenuineClientManager
         foreach (RuntimeEntry entry in failed)
         {
             bool wasAlive = IsAlive(entry.Process);
+            string exitCode = "still-running";
+            if (!wasAlive)
+            {
+                try { exitCode = entry.Process.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+                catch (Exception ex) { exitCode = "unavailable:" + ex.GetType().Name; }
+            }
+            WriteRuntimeDiagnostic(entry.DiagnosticsLogPath,
+                $"manager_detach processWasAlive={wasAlive} exitCode={exitCode} launcherLog={DescribeFile(entry.LauncherLogPath)} adapterLog={DescribeFile(entry.AdapterLogPath)} gamePidFile={DescribeFile(entry.ConfigPath + ".game.pid")}");
             StopEntry(entry, stopProcess: wasAlive);
             names.Add(entry.Name);
             long connectedTicks = Volatile.Read(ref entry.IpcConnectedUtcTicks);
@@ -1176,6 +1205,34 @@ internal static class GenuineClientManager
     {
         try { return !process.HasExited; }
         catch { return false; }
+    }
+
+    private static string DescribeFile(string path)
+    {
+        try
+        {
+            return File.Exists(path)
+                ? "exists:" + new FileInfo(path).Length.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : "missing";
+        }
+        catch (Exception ex)
+        {
+            return "error:" + ex.GetType().Name;
+        }
+    }
+
+    private static void WriteRuntimeDiagnostic(string path, string message)
+    {
+        try
+        {
+            string line = DateTime.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture) +
+                " " + message + Environment.NewLine;
+            File.AppendAllText(path, line, new UTF8Encoding(false));
+        }
+        catch
+        {
+            // Diagnostics must never prevent or interrupt client startup/shutdown.
+        }
     }
 
     private static void TryDelete(string path)
