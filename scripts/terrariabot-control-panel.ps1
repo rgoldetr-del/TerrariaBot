@@ -22,6 +22,7 @@ $script:LlmLogPath = Join-Path $env:TEMP 'TerrariaBot-control-llm.log'
 $script:PanelLogPath = Join-Path $env:TEMP 'TerrariaBot-control-panel.log'
 
 $script:ServerProcess = $null
+$script:ExternalServerProcess = $null
 $script:LlmProcess = $null
 $script:ClientProcess = $null
 $script:GameProcess = $null
@@ -255,12 +256,26 @@ function Send-ServerCommand {
     }
 }
 
+function Get-ExternalTShockProcess {
+    if (Test-ProcessRunning $script:ServerProcess) { return $null }
+    if (Test-ProcessRunning $script:ExternalServerProcess) { return $script:ExternalServerProcess }
+    $script:ExternalServerProcess = $null
+    try {
+        $found = Get-Process -Name 'TShock.Server' -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($found) {
+            $script:ExternalServerProcess = $found
+            Add-PanelLog "Обнаружен работающий TShock вне панели, PID=$($found.Id). Панель покажет его состояние, но не сможет управлять его консолью."
+            return $found
+        }
+    } catch { }
+    return $null
+}
+
 function Start-TShock {
     if (Test-ProcessRunning $script:ServerProcess) { return }
-    $external = Get-Process -Name 'TShock.Server' -ErrorAction SilentlyContinue
+    $external = Get-ExternalTShockProcess
     if ($external) {
-        Add-PanelLog 'Обнаружен TShock, запущенный вне панели. Закрой его штатно и запусти сервер переключателем здесь.'
-        Set-CheckState $script:TShockCheck $false
+        Set-ToggleVisual $script:TShockCheck 'TShock · ВНЕ ПАНЕЛИ' 'On'
         return
     }
     $missing = @()
@@ -333,6 +348,10 @@ function Start-Bot {
 }
 
 function Stop-TShock {
+    if (Test-ProcessRunning $script:ExternalServerProcess) {
+        Add-PanelLog 'TShock запущен вне панели: консольная команда exit недоступна. Закрой его в исходной консоли; панель не завершает внешний процесс принудительно.'
+        return $false
+    }
     if (-not (Test-ProcessRunning $script:ServerProcess)) {
         $script:ServerProcess = $null
         $script:ServerReady = $false
@@ -532,11 +551,18 @@ function Stop-AllComponents {
     if ($script:BotCheck.Checked -or $script:BotPending -or $script:BotName) { Stop-Bot }
     Stop-GameClient
     Stop-Llm
-    if (-not (Stop-TShock)) { return $false }
+    if (Test-ProcessRunning $script:ExternalServerProcess) {
+        Add-PanelLog 'Внешний TShock оставлен работать: его нельзя безопасно остановить из этой панели.'
+    }
+    elseif (-not (Stop-TShock)) {
+        return $false
+    }
     Set-CheckState $script:BotCheck $false
     Set-CheckState $script:ClientCheck $false
     Set-CheckState $script:LlmCheck $false
-    Set-CheckState $script:TShockCheck $false
+    if (-not (Test-ProcessRunning $script:ExternalServerProcess)) {
+        Set-CheckState $script:TShockCheck $false
+    }
     return $true
 }
 
@@ -704,6 +730,11 @@ $script:TShockCheck.Add_CheckedChanged({
     if ($script:MuteToggleEvents) { return }
     if ($script:TShockCheck.Checked) { Start-TShock }
     else {
+        if (Test-ProcessRunning $script:ExternalServerProcess) {
+            Add-PanelLog 'Внешний TShock работает. Его нельзя выключить этим переключателем; останови сервер в его собственной консоли командой exit.'
+            Set-ToggleVisual $script:TShockCheck 'TShock · ВНЕ ПАНЕЛИ' 'On'
+            return
+        }
         if ($script:BotCheck.Checked) { Set-CheckState $script:BotCheck $false; Stop-Bot }
         if (Stop-TShock) { Add-PanelLog 'Переключатель TShock выключен.' }
         else { Set-CheckState $script:TShockCheck $true }
@@ -725,6 +756,10 @@ $script:ClientCheck.Add_CheckedChanged({
 $sendButton.Add_Click({
     $message = $script:ChatInput.Text.Trim()
     if ([string]::IsNullOrWhiteSpace($message)) { return }
+    if (Test-ProcessRunning $script:ExternalServerProcess) {
+        [System.Windows.Forms.MessageBox]::Show($script:Form, 'TShock запущен вне панели. Панель не может отправлять ему команды; запусти сервер её переключателем после штатного завершения внешнего экземпляра.', 'Внешний TShock', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+        return
+    }
     if (-not $script:BotCheck.Checked -or -not (Test-ProcessRunning $script:ServerProcess)) {
         [System.Windows.Forms.MessageBox]::Show($script:Form, 'Сначала запусти TShock и игрового бота.', 'Бот не запущен', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
         return
@@ -746,6 +781,15 @@ $timer.Add_Tick({
     Read-NewLogLines -Path $script:LlmLogPath -Position ([ref]$script:LlmLogPosition) -Prefix '[LLM]'
     Read-NewLogLines -Path ($script:AdapterConfig + '.launcher.log') -Position ([ref]$script:LauncherLogPosition) -Prefix '[ClientLauncher]'
     Update-GameProcessFromPidFile
+
+    if ($script:ExternalServerProcess -and -not (Test-ProcessRunning $script:ExternalServerProcess)) {
+        Add-PanelLog 'Внешний TShock завершился.'
+        try { $script:ExternalServerProcess.Dispose() } catch { }
+        $script:ExternalServerProcess = $null
+    }
+    if (-not (Test-ProcessRunning $script:ServerProcess) -and -not (Test-ProcessRunning $script:ExternalServerProcess)) {
+        [void](Get-ExternalTShockProcess)
+    }
 
     if ($script:ServerProcess -and $script:ServerProcess.HasExited) {
         Add-PanelLog "TShock завершился с кодом $($script:ServerProcess.ExitCode)."
@@ -788,18 +832,20 @@ $timer.Add_Tick({
         Set-CheckState $script:LlmCheck $false
     }
 
+    $externalServerRunning = Test-ProcessRunning $script:ExternalServerProcess
     $script:BotCheck.Enabled = $script:ServerReady -and (Test-ProcessRunning $script:ServerProcess)
-    $serverText = if (Test-ProcessRunning $script:ServerProcess) { if ($script:ServerReady) { 'готов' } else { 'загружается' } } else { 'выключен' }
+    $serverText = if (Test-ProcessRunning $script:ServerProcess) { if ($script:ServerReady) { 'готов' } else { 'загружается' } } elseif ($externalServerRunning) { 'запущен вне панели' } else { 'выключен' }
     $botText = if ($script:BotName) { "создан ($($script:BotName))" } elseif ($script:BotPending) { 'запуск...' } else { 'выключен' }
     $llmText = if ($llmReady) { 'готова' } elseif (Test-ProcessRunning $script:LlmProcess) { 'загружается' } else { 'выключена' }
     $clientRunning = (Test-ProcessRunning $script:ClientProcess) -or (Test-ProcessRunning $script:GameProcess)
     $clientText = if ($clientRunning) { 'запущен' } else { 'выключен' }
 
-    $serverToggleState = if (-not (Test-ProcessRunning $script:ServerProcess)) { 'Off' } elseif ($script:ServerReady) { 'On' } else { 'Starting' }
+    $serverToggleState = if ($externalServerRunning) { 'On' } elseif (-not (Test-ProcessRunning $script:ServerProcess)) { 'Off' } elseif ($script:ServerReady) { 'On' } else { 'Starting' }
+    $serverToggleCaption = if ($externalServerRunning) { 'TShock · ВНЕ ПАНЕЛИ' } else { 'TShock · 127.0.0.1:7777' }
     $botToggleState = if ($script:BotPending) { 'Starting' } elseif ($script:BotName) { 'On' } else { 'Off' }
     $llmToggleState = if ($llmReady) { 'On' } elseif (Test-ProcessRunning $script:LlmProcess) { 'Starting' } else { 'Off' }
     $clientToggleState = if ($clientRunning) { 'On' } else { 'Off' }
-    Set-ToggleVisual $script:TShockCheck 'TShock · 127.0.0.1:7777' $serverToggleState
+    Set-ToggleVisual $script:TShockCheck $serverToggleCaption $serverToggleState
     Set-ToggleVisual $script:BotCheck 'Игровой бот · /bot add' $botToggleState
     Set-ToggleVisual $script:LlmCheck 'LLM · Qwen 3B · :8080' $llmToggleState
     Set-ToggleVisual $script:ClientCheck 'Клиент Terraria' $clientToggleState
@@ -819,7 +865,7 @@ $script:Form.Add_FormClosing({
     if ($script:Closing) { return }
     $choice = [System.Windows.Forms.MessageBox]::Show(
         $script:Form,
-        'Остановить бота, клиент, LLM и штатно завершить TShock перед закрытием панели?',
+        'Остановить бота, клиент и LLM? TShock, запущенный вне панели, останется работать.',
         'Закрытие TerrariaBot',
         [System.Windows.Forms.MessageBoxButtons]::YesNoCancel,
         [System.Windows.Forms.MessageBoxIcon]::Question
