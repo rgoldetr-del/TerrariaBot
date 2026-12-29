@@ -1371,4 +1371,6 @@ internal static class BotBridge
         s.Length <= max ? s : s[..max] + "…";
 
     #endregion
+
+    #endregion // Handlers: команды движения настоящего Terraria-клиента
 }
