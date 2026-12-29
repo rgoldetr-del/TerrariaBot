@@ -23,6 +23,7 @@ function Invoke-Checked {
 
 $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
 $harnessProject = "tools/AdapterPipeHarness/AdapterPipeHarness.csproj"
+$runtimeHarnessProject = "tools/ClientRuntimePipeHarness/ClientRuntimePipeHarness.csproj"
 
 Write-Host "TerrariaBot Client Adapter tests" -ForegroundColor Green
 Write-Host "Repository: $repoRoot"
@@ -44,6 +45,11 @@ if (-not $SkipBuild) {
         "build", $harnessProject,
         "--configuration", "Release"
     )
+
+    Invoke-Checked -FilePath $dotnet -Arguments @(
+        "build", $runtimeHarnessProject,
+        "--configuration", "Release"
+    )
 }
 
 Invoke-Checked -FilePath $dotnet -Arguments @(
@@ -51,8 +57,14 @@ Invoke-Checked -FilePath $dotnet -Arguments @(
     "--configuration", "Release", "--no-build", "--", "--selftest"
 )
 
+Invoke-Checked -FilePath $dotnet -Arguments @(
+    "run", "--project", $runtimeHarnessProject,
+    "--configuration", "Release", "--no-build", "--", "--selftest"
+)
+
 $launcher = Join-Path $repoRoot "client/ClientLauncher/bin/Release/net48/ClientLauncher.exe"
 $harness = Join-Path $repoRoot "tools/AdapterPipeHarness/bin/Release/net9.0/AdapterPipeHarness.dll"
+$runtimeHarness = Join-Path $repoRoot "tools/ClientRuntimePipeHarness/bin/Release/net9.0/ClientRuntimePipeHarness.dll"
 
 Write-Host ""
 Write-Host "Build and protocol checks passed." -ForegroundColor Green
@@ -65,5 +77,10 @@ if (Test-Path $harness) {
     Write-Host "Harness:  $harness"
 } else {
     Write-Warning "Harness output was not found at the expected net9.0 path."
+}
+if (Test-Path $runtimeHarness) {
+    Write-Host "IPC:      $runtimeHarness"
+} else {
+    Write-Warning "Client runtime pipe harness output was not found at the expected net9.0 path."
 }
 Write-Host "For live Terraria checks, see docs/CLIENT_ADAPTER_TESTING.md."

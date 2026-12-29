@@ -43,6 +43,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\shared\BrainContracts.cs" Link="Contracts\BrainContracts.cs" />
+    <Compile Include="..\..\shared\ClientAdapterPipeClient.cs" Link="ClientRuntime\ClientAdapterPipeClient.cs" />
   </ItemGroup>
 
   <Target Name="ValidateTShockReferences" BeforeTargets="ResolveReferences">

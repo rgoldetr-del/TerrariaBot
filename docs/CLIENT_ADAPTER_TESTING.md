@@ -20,20 +20,22 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\test-client-adapter.ps1
 ~~~
 
-Скрипт собирает три проекта:
+Скрипт собирает четыре проекта:
 
 - client/ClientAdapter — .NET Framework 4.8, x86;
 - client/ClientLauncher — .NET Framework 4.8, x86;
-- tools/AdapterPipeHarness — .NET 9.
+- tools/AdapterPipeHarness — .NET 9, проверка протокола со стороны адаптера;
+- tools/ClientRuntimePipeHarness — .NET 9, проверка IPC-клиента, который будет использовать плагин.
 
-Затем выполняется протокольный self-test. Ожидаемый итог:
+Затем выполняются два автономных self-test. Ожидаемый итог:
 
 ~~~text
 Adapter protocol selftest passed (commands, nullable aim, world snapshot, player status, entity AI).
+Client runtime pipe selftest passed (Hello handshake, framed setInput command, session ID, aim coordinates).
 Build and protocol checks passed.
 ~~~
 
-Это проверяет компиляцию, сериализацию команд и world snapshot DTO, nullable-координаты прицеливания и framing Named Pipes. Terraria при этом не запускается.
+Второй тест поднимает локальный Named Pipe server, отправляет Hello так же, как ClientAdapter, принимает команду `setInput` от plugin-side IPC-клиента и проверяет frame header, session ID, input keys и aim coordinates. Terraria при этом не запускается.
 
 ## 3. Запустить отдельный TShock Dedicated Server
 

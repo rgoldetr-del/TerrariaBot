@@ -134,6 +134,12 @@ jobs:
       - name: Run adapter protocol selftest
         run: dotnet run --project tools/AdapterPipeHarness/AdapterPipeHarness.csproj --configuration Release --no-build -- --selftest
 
+      - name: Build ClientRuntimePipeHarness (.NET 9)
+        run: dotnet build tools/ClientRuntimePipeHarness/ClientRuntimePipeHarness.csproj --configuration Release
+
+      - name: Run plugin-side ClientAdapter pipe roundtrip selftest
+        run: dotnet run --project tools/ClientRuntimePipeHarness/ClientRuntimePipeHarness.csproj --configuration Release --no-build -- --selftest
+
       - name: Package genuine Terraria client launcher
         shell: pwsh
         run: |
