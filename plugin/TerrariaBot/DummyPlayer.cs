@@ -1,6 +1,7 @@
 extern alias TrAlias;
 using Terraria;
 using Terraria.DataStructures;
+using Terraria.ID;
 using TShockAPI;
 using INetPacket = TrAlias.TrProtocol.INetPacket;
 using PlayerHealth = TrAlias.TrProtocol.NetPackets.PlayerHealth;

@@ -40,6 +40,23 @@ try {
         throw 'Genuine client input driver is not called from the TShock game update.'
     }
 
+    $adapterSources = Get-ChildItem 'client/ClientAdapter' -Filter '*.cs' -File
+    $adapterPatterns = @(
+        '\b(?:localPlayer|player)\s*\.\s*(?:position|velocity)\s*=(?!=)',
+        '\b_player(?:Position|Velocity)\s*\.\s*SetValue\s*\(',
+        '\b(?:SetPlayerPosition|SetPlayerVelocity|Teleport)\s*\('
+    )
+    $adapterHits = $adapterSources | Select-String -Pattern $adapterPatterns
+    if ($adapterHits) {
+        $adapterHits | ForEach-Object { Write-Host "$($_.Path):$($_.LineNumber): $($_.Line)" }
+        throw 'ClientAdapter contains a direct local-player movement/teleport path.'
+    }
+
+    $gameRefs = Get-Content 'client/ClientAdapter/GameRefs.cs' -Raw
+    if ($gameRefs -notmatch 'SetTrigger\(' -or $gameRefs -notmatch 'SetMouseButtons\(') {
+        throw 'ClientAdapter no longer writes actual Terraria input triggers/mouse buttons.'
+    }
+
     $dummy = Get-Content 'plugin/TerrariaBot/DummyPlayer.cs' -Raw
     $legacyBodyState = @(
         '\bCurrentPath\b', '\bPathIndex\b', '\bPathStartedTick\b',
