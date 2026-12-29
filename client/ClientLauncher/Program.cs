@@ -29,6 +29,11 @@ namespace TerrariaBot.ClientLauncher
         [STAThread]
         private static int Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--selftest-window-config")
+            {
+                return RunWindowConfigSelftest();
+            }
+
             string gameDir = null;
             string configPath = null;
             bool windowModeSpecified = false;
@@ -215,6 +220,50 @@ namespace TerrariaBot.ClientLauncher
             {
                 if (windowConfig != null)
                     RestoreWindowConfig(windowConfig);
+            }
+        }
+
+        private static int RunWindowConfigSelftest()
+        {
+            try
+            {
+                string json = "{\n  \"Fullscreen\": true,\n  \"WindowMaximized\": true\n}";
+                json = SetJsonScalar(json, "Fullscreen", "false");
+                json = SetJsonScalar(json, "WindowMaximized", "false");
+                json = SetJsonScalar(json, "WindowBorderless", "false");
+                json = SetJsonScalar(json, "DisplayWidth", "1280");
+                json = SetJsonScalar(json, "DisplayHeight", "720");
+
+                string[] expected =
+                {
+                    "\\\"Fullscreen\\\"\\s*:\\s*false",
+                    "\\\"WindowMaximized\\\"\\s*:\\s*false",
+                    "\\\"WindowBorderless\\\"\\s*:\\s*false",
+                    "\\\"DisplayWidth\\\"\\s*:\\s*1280",
+                    "\\\"DisplayHeight\\\"\\s*:\\s*720",
+                };
+                foreach (string pattern in expected)
+                {
+                    if (!Regex.IsMatch(json, pattern))
+                        throw new InvalidOperationException("Missing or incorrect window setting: " + pattern);
+                }
+
+                if (Regex.Matches(json, "\\\"Fullscreen\\\"").Count != 1 ||
+                    Regex.Matches(json, "\\\"WindowMaximized\\\"").Count != 1 ||
+                    Regex.Matches(json, "\\\"WindowBorderless\\\"").Count != 1 ||
+                    Regex.Matches(json, "\\\"DisplayWidth\\\"").Count != 1 ||
+                    Regex.Matches(json, "\\\"DisplayHeight\\\"").Count != 1)
+                {
+                    throw new InvalidOperationException("Window settings were duplicated.");
+                }
+
+                Console.WriteLine("ClientLauncher window config selftest passed.");
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("ClientLauncher window config selftest failed: " + ex);
+                return 1;
             }
         }
 

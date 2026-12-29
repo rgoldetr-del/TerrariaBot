@@ -50,6 +50,10 @@ jobs:
       - name: Build ClientLauncher (.NET Framework 4.8, x86)
         run: dotnet build client/ClientLauncher/ClientLauncher.csproj --configuration Release
 
+      - name: Run ClientLauncher window config selftest
+        shell: pwsh
+        run: '& client/ClientLauncher/bin/Release/net48/ClientLauncher.exe --selftest-window-config'
+
       - name: Build AdapterPipeHarness (.NET 9)
         run: dotnet build tools/AdapterPipeHarness/AdapterPipeHarness.csproj --configuration Release
 
