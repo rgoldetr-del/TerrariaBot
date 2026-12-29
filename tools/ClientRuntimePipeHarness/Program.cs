@@ -8,10 +8,14 @@ namespace TerrariaBot.Tools.ClientRuntimePipeHarness;
 internal static class Program
 {
     private sealed record ReceivedCommand(
+        byte FrameKind,
         long Id,
         string Type,
         string SessionId,
         bool Right,
+        bool Jump,
+        int TtlMs,
+        int Hotbar,
         int AimTileX,
         int AimTileY);
 
@@ -48,7 +52,9 @@ internal static class Program
                 ?? throw new InvalidOperationException("Client did not retain the Hello handshake.");
             if (hello.ProtocolVersion != AdapterPipeProtocol.Version ||
                 hello.SessionId != "pipe-self-test-session" ||
-                hello.GameVersion != "1.4.6.2-test")
+                hello.GameVersion != "1.4.6.2-test" ||
+                hello.ProcessId != 1234 ||
+                hello.Is64BitProcess)
                 throw new InvalidOperationException("Client parsed the Hello handshake incorrectly.");
 
             long commandId = await client.SendInputAsync(
@@ -63,7 +69,11 @@ internal static class Program
             if (command.Id != commandId ||
                 command.Type != "setInput" ||
                 command.SessionId != hello.SessionId ||
+                command.FrameKind != AdapterPipeProtocol.Command ||
                 !command.Right ||
+                !command.Jump ||
+                command.TtlMs != 625 ||
+                command.Hotbar != 3 ||
                 command.AimTileX != 123 ||
                 command.AimTileY != 456)
                 throw new InvalidOperationException("Client command framing or JSON payload was incorrect.");
@@ -96,15 +106,22 @@ internal static class Program
         await WriteFrameAsync(server, AdapterPipeProtocol.Hello, hello, cancellationToken);
 
         byte[] body = await ReadFrameBodyAsync(server, cancellationToken);
+        if (body[0] != AdapterPipeProtocol.Command)
+            throw new InvalidDataException("Client did not send a command frame.");
+
         using JsonDocument document = JsonDocument.Parse(body.AsMemory(1));
         JsonElement root = document.RootElement;
         JsonElement keys = root.GetProperty("keys");
 
         return new ReceivedCommand(
+            body[0],
             root.GetProperty("id").GetInt64(),
             root.GetProperty("type").GetString() ?? "",
             root.GetProperty("sessionId").GetString() ?? "",
             keys.GetProperty("right").GetBoolean(),
+            keys.GetProperty("jump").GetBoolean(),
+            root.GetProperty("ttlMs").GetInt32(),
+            root.GetProperty("hotbar").GetInt32(),
             root.GetProperty("aimTileX").GetInt32(),
             root.GetProperty("aimTileY").GetInt32());
     }

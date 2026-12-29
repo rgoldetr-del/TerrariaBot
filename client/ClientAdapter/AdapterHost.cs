@@ -32,6 +32,10 @@ namespace TerrariaBot.ClientAdapter
         private static bool _lastConnected;
         private static bool _bootstrapDone;
         private static bool _characterPrepared;
+        private static int _loginEligibleTicks;
+        private static bool _loginCommandHandled;
+        private static bool _loginApiFailureLogged;
+        private const int AutoLoginDelayTicks = 90;
         private static int _menuCallbacks;
         private static int _bootstrapErrorCount;
         private static volatile bool _engineLoaded;
@@ -67,6 +71,7 @@ namespace TerrariaBot.ClientAdapter
                       " autoJoinEnabled=" + _config.AutoJoinEnabled +
                       " host=" + _config.AutoJoinHost + " port=" + _config.AutoJoinPort +
                       " character=" + _config.CharacterName + " createCharacter=" + _config.CreateCharacter +
+                      " accountPasswordConfigured=" + !string.IsNullOrEmpty(_config.AccountPassword) +
                       " ttlMs=" + _config.CommandTtlMs + " telemetryEveryTicks=" + _config.TelemetryEveryTicks);
 
             _game = new GameRefs(gameAssembly);
@@ -380,6 +385,7 @@ namespace TerrariaBot.ClientAdapter
             DrainCommands();
 
             GameSnapshot snap = _game.ReadSnapshot(false);
+            TryAutoLogin(snap);
             string status;
             string reason;
             InputKeysDto effective = null;
@@ -503,6 +509,58 @@ namespace TerrariaBot.ClientAdapter
                           " x=" + postUpdate.X.ToString("0.0") + " y=" + postUpdate.Y.ToString("0.0") +
                           " life=" + postUpdate.Life + " controlRight=" + postUpdate.ControlRight +
                           " applied=" + _pendingApplied + " dropped=" + _pipe.DroppedFrames);
+            }
+        }
+
+
+        private static void TryAutoLogin(GameSnapshot snapshot)
+        {
+            string password = _config == null ? null : _config.AccountPassword;
+            if (string.IsNullOrEmpty(password) || _loginCommandHandled)
+                return;
+
+            // Bot account passwords are generated without whitespace. Reject control
+            // characters and whitespace to prevent a config value from injecting
+            // additional chat commands. Never print the credential or command text.
+            if (password.Length > 128)
+            {
+                _loginCommandHandled = true;
+                Log.Write("autologin_disabled reason=password_too_long");
+                return;
+            }
+            for (int i = 0; i < password.Length; i++)
+            {
+                if (char.IsWhiteSpace(password[i]) || char.IsControl(password[i]))
+                {
+                    _loginCommandHandled = true;
+                    Log.Write("autologin_disabled reason=password_contains_whitespace_or_control");
+                    return;
+                }
+            }
+
+            if (snapshot == null || !snapshot.InWorld || !snapshot.PlayerActive)
+            {
+                _loginEligibleTicks = 0;
+                _loginCommandHandled = false;
+                return;
+            }
+
+            _loginEligibleTicks++;
+            if (_loginEligibleTicks < AutoLoginDelayTicks)
+                return;
+
+            string error = _game.SendChatCommand("/login " + password);
+            _loginCommandHandled = true;
+            if (error == null)
+            {
+                Log.Write("autologin_command_queued password=redacted delayTicks=" + _loginEligibleTicks);
+                EmitEvent("AutoLoginCommandQueued", "password=redacted");
+            }
+            else if (!_loginApiFailureLogged)
+            {
+                _loginApiFailureLogged = true;
+                Log.Write("autologin_unavailable reason=" + error + " password=redacted");
+                EmitEvent("AutoLoginUnavailable", error);
             }
         }
 

@@ -30,6 +30,7 @@ namespace TerrariaBot.ClientAdapter
         [DataMember(Name = "autoJoinHost")] public string AutoJoinHost { get; set; }
         [DataMember(Name = "autoJoinPort")] public int AutoJoinPort { get; set; }
         [DataMember(Name = "characterName")] public string CharacterName { get; set; }
+        [DataMember(Name = "accountPassword")] public string AccountPassword { get; set; }
         [DataMember(Name = "createCharacter")] public bool CreateCharacter { get; set; }
         [DataMember(Name = "commandTtlMs")] public int CommandTtlMs { get; set; }
         [DataMember(Name = "telemetryEveryTicks")] public int TelemetryEveryTicks { get; set; }

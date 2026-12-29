@@ -5,6 +5,7 @@
   "autoJoinHost": "127.0.0.1",
   "autoJoinPort": 7777,
   "characterName": "BotTest",
+  "accountPassword": "",
   "createCharacter": false,
   "commandTtlMs": 750,
   "telemetryEveryTicks": 5,

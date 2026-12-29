@@ -289,6 +289,20 @@ internal static class Program
             if (decoded == null || decoded.AimTileX != 123 || decoded.AimTileY != 456)
                 throw new InvalidOperationException("Explicit aim coordinates did not round-trip.");
 
+            var adapterConfig = new AdapterConfig
+            {
+                SessionId = "config-self-test",
+                PipeName = "TerrariaBot.Adapter.ConfigTest",
+                AccountPassword = "TEST-ONLY-ACCOUNT-SECRET"
+            };
+            AdapterConfig decodedConfig = JsonCodec.Deserialize<AdapterConfig>(
+                JsonCodec.Serialize(adapterConfig));
+            if (decodedConfig == null ||
+                decodedConfig.SessionId != adapterConfig.SessionId ||
+                decodedConfig.PipeName != adapterConfig.PipeName ||
+                decodedConfig.AccountPassword != adapterConfig.AccountPassword)
+                throw new InvalidOperationException("Adapter config / account password did not round-trip.");
+
             var world = new WorldSnapshotDto
             {
                 ProtocolVersion = Protocol.Version,
@@ -366,7 +380,7 @@ internal static class Program
                 statusDecoded.Buffs[0].Time != 600 || statusDecoded.GravDir != -1f)
                 throw new InvalidOperationException("Player status delta did not round-trip.");
 
-            Console.WriteLine("Adapter protocol selftest passed (commands, nullable aim, world snapshot, player status, entity AI).");
+            Console.WriteLine("Adapter protocol selftest passed (commands, config, nullable aim, world snapshot, player status, entity AI).");
             return 0;
         }
         catch (Exception ex)

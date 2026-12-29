@@ -161,6 +161,10 @@ namespace TerrariaBot.ClientAdapter
         private readonly PropertyInfo _playerFileDataNameProperty;
         private readonly FieldInfo _playerFileDataNameField;
 
+        // Client-side chat command API used for TShock account login.
+        private readonly ConstructorInfo _chatMessageConstructor;
+        private readonly MethodInfo _chatSendFromClient;
+
         public GameRefs(Assembly gameAssembly)
         {
             _gameAssembly = gameAssembly;
@@ -262,6 +266,29 @@ namespace TerrariaBot.ClientAdapter
             if (_playerFileDataNameProperty == null && _playerFileDataNameField == null)
             {
                 throw new MissingMemberException("Terraria.IO.PlayerFileData", "Name");
+            }
+
+            // Optional, late-bound API: a failure here must not prevent the genuine
+            // Terraria client from starting. Runtime compatibility is verified by the
+            // local 1.4.6.2 smoke test, not assumed from a compile-time reference.
+            Type chatMessageType = gameAssembly.GetType("Terraria.Chat.ChatMessage", false);
+            Type chatHelperType = gameAssembly.GetType("Terraria.Chat.ChatHelper", false);
+            if (chatMessageType != null)
+            {
+                _chatMessageConstructor = chatMessageType.GetConstructor(
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                    null,
+                    new[] { typeof(string) },
+                    null);
+            }
+            if (chatHelperType != null && chatMessageType != null)
+            {
+                _chatSendFromClient = chatHelperType.GetMethod(
+                    "SendChatMessageFromClient",
+                    BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
+                    null,
+                    new[] { chatMessageType },
+                    null);
             }
         }
 
@@ -526,6 +553,36 @@ namespace TerrariaBot.ClientAdapter
             _mainMenuMode.SetValue(null, 1);
             _mainSelectPlayer.Invoke(null, new[] { data });
             return null;
+        }
+
+
+        /// <summary>
+        /// Sends a chat command through Terraria's own client chat/network path.
+        /// Returns a redacted reason string instead of exception text so credentials
+        /// can never leak through adapter logs.
+        /// </summary>
+        public string SendChatCommand(string command)
+        {
+            if (string.IsNullOrWhiteSpace(command) || command.Length > 512)
+                return "invalid_chat_command";
+            if (_chatMessageConstructor == null || _chatSendFromClient == null)
+                return "chat_api_unavailable";
+
+            try
+            {
+                object message = _chatMessageConstructor.Invoke(new object[] { command });
+                _chatSendFromClient.Invoke(null, new[] { message });
+                return null;
+            }
+            catch (TargetInvocationException ex)
+            {
+                Exception cause = ex.InnerException ?? ex;
+                return "chat_send_failed:" + cause.GetType().Name;
+            }
+            catch (Exception ex)
+            {
+                return "chat_send_failed:" + ex.GetType().Name;
+            }
         }
 
         private object FindCharacter(string characterName)
