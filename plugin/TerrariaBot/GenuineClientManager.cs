@@ -43,6 +43,9 @@ internal static class GenuineClientManager
         internal long LastBrainReportUtcTicks;
         internal DateTime JumpPulseUntilUtc;
         internal DateTime NextJumpUtc;
+        internal bool ClimbJumpHeld;
+        internal bool ClimbJumpAirborne;
+        internal DateTime ClimbJumpStartedUtc;
         internal int SendPending;
         internal List<Microsoft.Xna.Framework.Point>? Route;
         internal int RouteIndex;
@@ -717,11 +720,16 @@ internal static class GenuineClientManager
         int direction = Math.Abs(dx) <= horizontalStopDistance ? 0 : dx > 0f ? 1 : -1;
         bool obstacle = direction != 0 && HasObstacleAhead(player, direction);
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
-            player.Center.X, player.Center.Y, targetX, targetY, horizontalStopDistance,
-            grounded, obstacle, now,
-            new GenuineSteeringMemory(entry.NextJumpUtc, entry.JumpPulseUntilUtc));
+            player.Center.X, player.Center.Y, targetX, targetY, player.velocity.Y,
+            horizontalStopDistance, grounded, obstacle, now,
+            new GenuineSteeringMemory(
+                entry.NextJumpUtc, entry.JumpPulseUntilUtc,
+                entry.ClimbJumpHeld, entry.ClimbJumpAirborne, entry.ClimbJumpStartedUtc));
         entry.NextJumpUtc = plan.Memory.NextJumpUtc;
         entry.JumpPulseUntilUtc = plan.Memory.JumpPulseUntilUtc;
+        entry.ClimbJumpHeld = plan.Memory.ClimbJumpHeld;
+        entry.ClimbJumpAirborne = plan.Memory.ClimbJumpAirborne;
+        entry.ClimbJumpStartedUtc = plan.Memory.ClimbJumpStartedUtc;
         return plan.Input;
     }
 

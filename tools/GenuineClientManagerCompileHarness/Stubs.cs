@@ -63,6 +63,7 @@ namespace Terraria
         public int width { get; set; } = 20;
         public int height { get; set; } = 42;
         public Vector2 position { get; set; }
+        public Vector2 velocity { get; set; }
         public Vector2 Center => new(position.X + width / 2f, position.Y + height / 2f);
     }
 
