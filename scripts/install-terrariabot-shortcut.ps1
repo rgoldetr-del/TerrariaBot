@@ -5,11 +5,11 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $startScript = Join-Path $PSScriptRoot 'start-terrariabot.ps1'
 if (-not (Test-Path -LiteralPath $startScript -PathType Leaf)) {
-    throw "Не найден скрипт запуска: $startScript"
+    throw "Launcher script not found: $startScript"
 }
 
 $desktop = [Environment]::GetFolderPath('Desktop')
-$shortcutPath = Join-Path $desktop 'TerrariaBot - Запуск.lnk'
+$shortcutPath = Join-Path $desktop 'TerrariaBot - Launch.lnk'
 $powerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
 $wsh = New-Object -ComObject WScript.Shell
@@ -17,7 +17,7 @@ $shortcut = $wsh.CreateShortcut($shortcutPath)
 $shortcut.TargetPath = $powerShell
 $shortcut.Arguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + $startScript + '"'
 $shortcut.WorkingDirectory = $projectRoot
-$shortcut.Description = 'Запуск локального TShock и клиента TerrariaBot'
+$shortcut.Description = 'Start local TShock server and TerrariaBot client'
 $gameExe = Join-Path $projectRoot 'local\Terraria1462Bot\Terraria.exe'
 if (Test-Path -LiteralPath $gameExe -PathType Leaf) {
     $shortcut.IconLocation = "$gameExe,0"
@@ -25,6 +25,6 @@ if (Test-Path -LiteralPath $gameExe -PathType Leaf) {
 $shortcut.Save()
 
 Write-Host ''
-Write-Host 'Ярлык создан:' -ForegroundColor Green
+Write-Host 'Shortcut created:' -ForegroundColor Green
 Write-Host $shortcutPath
-Write-Host 'Теперь запускай TShock и клиента двойным щелчком по ярлыку на рабочем столе.'
+Write-Host 'Double-click the desktop shortcut to start TShock and the bot client.'
