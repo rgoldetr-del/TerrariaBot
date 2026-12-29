@@ -26,6 +26,7 @@ $script:ClientProcess = $null
 $script:BotName = $null
 $script:BotPending = $false
 $script:BotPendingAt = [DateTime]::MinValue
+$script:StopBotWhenStarted = $false
 $script:ServerReady = $false
 $script:Closing = $false
 $script:MuteToggleEvents = $false
@@ -130,6 +131,12 @@ function Read-NewLogLines {
                     $script:BotName = $nameMatch.Groups[1].Value
                     $script:BotPending = $false
                     Add-PanelLog "BotClient process started for $($script:BotName)"
+                    if ($script:StopBotWhenStarted) {
+                        [void](Send-ServerCommand ("bot remove " + $script:BotName))
+                        $script:StopBotWhenStarted = $false
+                        $script:BotName = $null
+                        Add-PanelLog 'Bot stop was queued while bot creation was in progress.'
+                    }
                 }
                 if ($line -match '\[bot\]\s+process start failed') {
                     $script:BotPending = $false
@@ -164,15 +171,6 @@ function Send-ServerCommand {
         Add-PanelLog "Не удалось отправить команду серверу: $($_.Exception.Message)"
         return $false
     }
-}
-
-function Get-LatestBotProfileName {
-    $dir = Join-Path $script:ServerRoot 'tshock\TerrariaBot\jiaren'
-    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { return $null }
-    $profile = Get-ChildItem -LiteralPath $dir -Filter '*.json' -File -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if ($profile) { return [System.IO.Path]::GetFileNameWithoutExtension($profile.Name) }
-    return $null
 }
 
 function Start-TShock {
@@ -215,20 +213,22 @@ function Stop-Bot {
     if (-not (Test-ProcessRunning $script:ServerProcess)) {
         $script:BotPending = $false
         $script:BotName = $null
+        $script:StopBotWhenStarted = $false
         return
     }
-    if (-not $script:BotName) { $script:BotName = Get-LatestBotProfileName }
     if ($script:BotName) {
         [void](Send-ServerCommand ("bot remove " + $script:BotName))
+        $script:BotName = $null
+        $script:BotPending = $false
+        $script:StopBotWhenStarted = $false
     }
     elseif ($script:BotPending) {
-        Add-PanelLog 'Бот ещё создаётся; проверь лог TShock.'
+        $script:StopBotWhenStarted = $true
+        Add-PanelLog 'Запрос остановки сохранён: после создания бот будет удалён.'
     }
     else {
-        Add-PanelLog 'Не нашёл имя бота для команды удаления.'
+        Add-PanelLog 'Нет активного бота для остановки.'
     }
-    $script:BotPending = $false
-    $script:BotName = $null
 }
 
 function Start-Bot {
@@ -245,6 +245,7 @@ function Start-Bot {
     if ($script:BotPending -or $script:BotName) { return }
     $script:BotPending = $true
     $script:BotPendingAt = Get-Date
+    $script:StopBotWhenStarted = $false
     [void](Send-ServerCommand 'bot add')
     Add-PanelLog 'Запрошено создание одного бота. Жду подтверждение от BotClient.'
 }
@@ -582,8 +583,8 @@ $sendButton.Add_Click({
     }
     $message = [regex]::Replace($message, '[\r\n]+', ' ')
     if ($message.Length -gt 180) { $message = $message.Substring(0, 180) }
-    if (Send-ServerCommand ("bt say " + $message)) {
-        Add-PanelLog 'Текст передан через консольную команду bt say активному боту.'
+    if (Send-ServerCommand ("bt ask " + $message)) {
+        Add-PanelLog 'Текст передан в чат-обработчик от имени подключённого игрока.'
         $script:ChatInput.Clear()
     }
 })
@@ -602,20 +603,15 @@ $timer.Add_Tick({
         $script:ServerReady = $false
         $script:BotName = $null
         $script:BotPending = $false
+        $script:StopBotWhenStarted = $false
         Set-CheckState $script:TShockCheck $false
         Set-CheckState $script:BotCheck $false
     }
-    if ($script:BotPending -and ((Get-Date) - $script:BotPendingAt).TotalSeconds -gt 8) {
-        if (-not $script:BotName) { $script:BotName = Get-LatestBotProfileName }
-        if ($script:BotName) {
-            Add-PanelLog "Профиль бота: $($script:BotName). Ожидаю подключение BotClient."
-            $script:BotPending = $false
-        }
-        elseif (((Get-Date) - $script:BotPendingAt).TotalSeconds -gt 25) {
-            Add-PanelLog 'BotClient не подтвердил запуск за 25 секунд. Проверь лог TShock и файл BotClient.dll.'
-            $script:BotPending = $false
-            Set-CheckState $script:BotCheck $false
-        }
+    if ($script:BotPending -and ((Get-Date) - $script:BotPendingAt).TotalSeconds -gt 30) {
+        Add-PanelLog 'Бот не подтвердил запуск за 30 секунд. Проверь лог TShock и каталог BotClient.'
+        $script:BotPending = $false
+        $script:StopBotWhenStarted = $false
+        Set-CheckState $script:BotCheck $false
     }
     if ($script:ClientProcess -and $script:ClientProcess.HasExited) {
         Add-PanelLog "Клиент Terraria завершился с кодом $($script:ClientProcess.ExitCode)."

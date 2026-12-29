@@ -74,7 +74,7 @@ internal static class BtCmd
     {
         if (args.Parameters.Count == 0)
         {
-            Reply(args, "usage: bt say <message> | bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index> | bt act <fn> [arg]");
+            Reply(args, "usage: bt ask <message> | bt say <message> | bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index> | bt act <fn> [arg]");
             return;
         }
 
@@ -97,6 +97,9 @@ internal static class BtCmd
 
         switch (sub)
         {
+            case "ask":
+                Ask(args);
+                break;
             case "say":
                 Say(args);
                 break;
@@ -129,7 +132,7 @@ internal static class BtCmd
                 break;
             }
             default:
-                Reply(args, "usage: bt say <message> | bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index> | bt act <fn> [arg]");
+                Reply(args, "usage: bt ask <message> | bt say <message> | bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index> | bt act <fn> [arg]");
                 break;
             case "goto":
             {
@@ -172,6 +175,32 @@ internal static class BtCmd
                 break;
             }
         }
+    }
+
+    private static void Ask(CommandArgs args)
+    {
+        string text = string.Join(" ", args.Parameters.Skip(1)).Trim();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            Reply(args, "usage: bt ask <message>");
+            return;
+        }
+        if (text.Length > 180)
+        {
+            Reply(args, "message too long (max 180 characters)");
+            return;
+        }
+
+        var speaker = TShock.Players.FirstOrDefault(player =>
+            player != null && player.Active && player.RealPlayer && player.TPlayer != null);
+        if (speaker == null)
+        {
+            Reply(args, "no active real player; connect a normal Terraria client first");
+            return;
+        }
+
+        BotBridge.SubmitSyntheticChat(speaker, text);
+        Reply(args, $"chat submitted as {speaker.Name}");
     }
 
     private static void Say(CommandArgs args)
