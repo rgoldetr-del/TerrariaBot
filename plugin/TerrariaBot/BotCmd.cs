@@ -104,10 +104,18 @@ internal static class BotCmd
                     if (f == null) continue;
                     string name = f.Name;
                     bool bodyRunning = IsBodyRunning(name);
-                    items.Add($"#{i}:{name}({(f.Active && f.IsPlaying ? "playing" : "offline")};body={(bodyRunning ? "running" : "stopped")})");
+                    string runtime = GenuineClientManager.TryGetStatus(name, out string details)
+                        ? ";" + details
+                        : string.Empty;
+                    items.Add($"#{i}:{name}({(f.Active && f.IsPlaying ? "playing" : "offline")};body={(bodyRunning ? "running" : "stopped")}{runtime})");
                 }
                 foreach (string pendingName in HybridBodies.Names.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
-                    items.Add($"{pendingName}(pending;body={(IsBodyRunning(pendingName) ? "running" : "stopped")})");
+                {
+                    string runtime = GenuineClientManager.TryGetStatus(pendingName, out string details)
+                        ? ";" + details
+                        : string.Empty;
+                    items.Add($"{pendingName}(pending;body={(IsBodyRunning(pendingName) ? "running" : "stopped")}{runtime})");
+                }
                 Reply(args, items.Count == 0 ? "no bots" : "bots: " + string.Join("; ", items));
                 break;
             }

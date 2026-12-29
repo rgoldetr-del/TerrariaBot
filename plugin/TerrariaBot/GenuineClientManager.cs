@@ -641,6 +641,46 @@ internal static class GenuineClientManager
         return names;
     }
 
+    /// <summary>Returns non-secret live IPC diagnostics for /bot list.</summary>
+    internal static bool TryGetStatus(string name, out string status)
+    {
+        RuntimeEntry? entry;
+        lock (Gate)
+        {
+            if (!Entries.TryGetValue(name, out entry))
+            {
+                status = string.Empty;
+                return false;
+            }
+        }
+
+        string processState = IsAlive(entry.Process) ? "running" : "exited";
+        string ipcState = entry.Pipe?.IsConnected == true
+            ? "connected"
+            : entry.ConnectFailure != null
+                ? "failed:" + entry.ConnectFailure.GetType().Name
+                : entry.ConnectTask?.IsCompleted == true ? "closed" : "connecting";
+        long telemetryTicks = Volatile.Read(ref entry.LastTelemetryUtcTicks);
+        string telemetryAge = telemetryTicks <= 0
+            ? "none"
+            : Math.Max(0, (DateTime.UtcNow.Ticks - telemetryTicks) / TimeSpan.TicksPerMillisecond) + "ms";
+
+        int snapshots;
+        int deltas;
+        int lastOrder;
+        lock (Gate)
+        {
+            snapshots = entry.WorldSnapshots;
+            deltas = entry.WorldDeltas;
+            lastOrder = entry.LastReportedOrderSeq > int.MaxValue
+                ? int.MaxValue
+                : (int)Math.Max(0, entry.LastReportedOrderSeq);
+        }
+
+        status = $"process={processState};ipc={ipcState};telemetry={telemetryAge};worldSnapshots={snapshots};worldDeltas={deltas};orderSeq={lastOrder}";
+        return true;
+    }
+
     internal static bool IsRunning(string name)
     {
         lock (Gate)
