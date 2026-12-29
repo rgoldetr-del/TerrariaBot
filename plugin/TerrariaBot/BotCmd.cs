@@ -1,5 +1,6 @@
 using TShockAPI;
 using System.Diagnostics;
+using System.Text;
 using static FakePlayer.Plugin;
 
 namespace FakePlayer;
@@ -174,6 +175,10 @@ internal static class BotCmd
                 FileName = "dotnet",
                 UseShellExecute = false,
                 CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
             };
             psi.ArgumentList.Add(dll);
             psi.ArgumentList.Add("--host");
@@ -197,15 +202,23 @@ internal static class BotCmd
             }
             
             
-            var process = Process.Start(psi);
-            if (process == null)
+            var process = new Process { StartInfo = psi };
+            process.OutputDataReceived += (_, eventArgs) =>
+                ForwardBodyLog(name, eventArgs.Data, isError: false);
+            process.ErrorDataReceived += (_, eventArgs) =>
+                ForwardBodyLog(name, eventArgs.Data, isError: true);
+
+            if (!process.Start())
             {
-                Plugin.Log($"[bot] Process.Start returned null for '{name}'");
+                process.Dispose();
+                Plugin.Log($"[bot] Process.Start returned false for '{name}'");
                 return false;
             }
 
             BodyProcesses[name] = process;
-            Plugin.Log($"[bot] process started name='{name}' pid={process.Id} dll='{dll}'");
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            Plugin.Log($"[bot] process started name='{name}' pid={process.Id} dll='{dll}' stdout/stderr capture=on");
             return true;
         }
         catch (Exception ex)
@@ -213,6 +226,30 @@ internal static class BotCmd
             Plugin.LogError($"[bot] process start failed name='{name}'", ex);
             return false;
         }
+    }
+
+    private static void ForwardBodyLog(string name, string? message, bool isError)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+
+        if (isError)
+        {
+            Plugin.LogError($"[body:{name}] {message}");
+            return;
+        }
+
+        // Keep normal world-section and telemetry chatter out of the server log,
+        // but expose the network/combat lifecycle needed to diagnose hybrid bodies.
+        bool important =
+            message.Contains("[combat]", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("[net]", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("[spawn]", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("[ошибка]", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("критическая ошибка", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("подключение установлено", StringComparison.OrdinalIgnoreCase);
+
+        if (important)
+            Plugin.Log($"[body:{name}] {message}");
     }
 
     /// <summary>Удалить зависшие BotClient process и отсоединить их гибридных игроков.</summary>

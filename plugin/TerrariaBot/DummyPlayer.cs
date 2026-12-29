@@ -282,7 +282,10 @@ internal class DummyPlayer
         int lifeMax = Math.Clamp(player.statLifeMax, 1, short.MaxValue);
         if (life == _lastExternalLife && lifeMax == _lastExternalLifeMax) return;
 
+        int previousLife = _lastExternalLife;
         _lastExternalLife = life;
+        if (previousLife >= 0 && life < previousLife)
+            Plugin.Log($"[combat] server HP for {Name}: {previousLife}->{life}/{lifeMax}");
         _lastExternalLifeMax = lifeMax;
         SendPacket(new PlayerHealth
         {
