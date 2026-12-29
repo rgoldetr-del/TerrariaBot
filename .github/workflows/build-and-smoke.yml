@@ -134,6 +134,51 @@ jobs:
       - name: Run adapter protocol selftest
         run: dotnet run --project tools/AdapterPipeHarness/AdapterPipeHarness.csproj --configuration Release --no-build -- --selftest
 
+      - name: Package genuine Terraria client launcher
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'TerrariaBot-ClientRuntime'
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          $launcher = 'client/ClientLauncher/bin/Release/net48'
+          $adapter = 'client/ClientAdapter/bin/Release/net48'
+          foreach ($file in @(
+            (Join-Path $launcher 'ClientLauncher.exe'),
+            (Join-Path $adapter 'ClientAdapter.dll')
+          )) {
+            if (-not (Test-Path -LiteralPath $file)) {
+              throw "Required genuine-client runtime file is missing: $file"
+            }
+          }
+          Copy-Item (Join-Path $launcher 'ClientLauncher.exe') $stage
+          if (Test-Path (Join-Path $launcher 'ClientLauncher.exe.config')) {
+            Copy-Item (Join-Path $launcher 'ClientLauncher.exe.config') $stage
+          }
+          Copy-Item (Join-Path $adapter 'ClientAdapter.dll') $stage
+          @'
+          TerrariaBot genuine client runtime
+          ---------------------------------
+          This package contains the managed launcher and adapter only.
+          It does NOT contain Terraria.exe, Content assets, Steam files, or a game license.
+          Configure a separate writable copy of the user's installed Terraria 1.4.6.2
+          directory and pass it to ClientLauncher.exe with --game.
+          Keep the game copy outside the Steam installation directory.
+          '@ | Set-Content -LiteralPath (Join-Path $stage 'README.txt') -Encoding UTF8
+          $manifest = Get-ChildItem -LiteralPath $stage -File |
+            Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash)  $([IO.Path]::GetFileName($_.Path))" }
+          $manifest | Set-Content -LiteralPath (Join-Path $stage 'SHA256SUMS.txt') -Encoding ASCII
+          $zip = Join-Path $env:RUNNER_TEMP 'TerrariaBot-ClientRuntime.zip'
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
+          Write-Host "Packaged runtime: $zip"
+
+      - name: Upload genuine client runtime artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TerrariaBot-ClientRuntime
+          path: ${{ runner.temp }}/TerrariaBot-ClientRuntime.zip
+          if-no-files-found: error
+          retention-days: 30
+
   client-and-python:
     runs-on: ubuntu-latest
     steps:
