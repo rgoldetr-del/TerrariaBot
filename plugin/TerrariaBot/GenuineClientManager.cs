@@ -112,6 +112,12 @@ internal static class GenuineClientManager
             return false;
         }
 
+        if (!Config.AutoRegister && TShock.UserAccounts.GetUserAccountByName(name) == null)
+        {
+            Plugin.LogError($"[genuine-client] TShock account '{name}' does not exist and AutoRegister is disabled; create the account first or enable AutoRegister.");
+            return false;
+        }
+
         lock (Gate)
         {
             if (Entries.ContainsKey(name))

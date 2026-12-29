@@ -144,12 +144,15 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         var plr = TShock.Players[args.Who];
         if (plr is null) return;
 
-        // Примечание.
-        if (!plr.Name.StartsWith(Config.Names.TrimEnd() + " ", StringComparison.Ordinal)) return;
-
-        // Примечание.
+        // Bot profiles are authoritative: register an existing saved bot even if
+        // Config.Names was changed after that profile had been created.
         var all = DummyInfo.LoadAll();
-        var info = all.FirstOrDefault(f => f.Name == plr.Name);
+        var info = all.FirstOrDefault(f =>
+            string.Equals(f.Name, plr.Name, StringComparison.OrdinalIgnoreCase));
+        bool generatedBotName = plr.Name.StartsWith(
+            Config.Names.TrimEnd() + " ",
+            StringComparison.Ordinal);
+        if (info == null && !generatedBotName) return;
 
         // Примечание.
         var user = TShock.UserAccounts.GetUserAccountByName(plr.Name);

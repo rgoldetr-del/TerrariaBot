@@ -6,6 +6,7 @@ namespace FakePlayer
     {
         public string GenuineClientLauncherPath { get; set; } = "";
         public string GenuineClientGameDirectory { get; set; } = "";
+        public bool AutoRegister { get; set; } = true;
     }
 
     internal static class Plugin
@@ -89,6 +90,7 @@ namespace TShockAPI
         internal static TSPlayer?[] Players { get; } = Array.Empty<TSPlayer?>();
         internal static string SavePath => System.IO.Path.GetTempPath();
         internal static ServerConfiguration Config { get; } = new();
+        internal static UserAccountManager UserAccounts { get; } = new();
     }
 
     internal sealed class ServerConfiguration
@@ -109,5 +111,13 @@ namespace FakePlayer
         internal static TerrariaBot.Contracts.BrainOrderEnvelope CurrentOrder(string name)
             => new(TerrariaBot.Contracts.BrainContract.CurrentVersion, 0, "idle", 0, 0, "", false, 0);
         internal static bool ReportExternalTelemetry(TerrariaBot.Contracts.BrainTelemetryEnvelope telemetry) => true;
+    }
+}
+
+namespace TShockAPI
+{
+    internal sealed class UserAccountManager
+    {
+        public object? GetUserAccountByName(string name) => null;
     }
 }
