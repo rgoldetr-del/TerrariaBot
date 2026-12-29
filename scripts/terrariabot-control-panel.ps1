@@ -406,12 +406,12 @@ function Get-ExternalTShockProcess {
                 [System.IO.Path]::GetFullPath($candidatePath),
                 $expectedPath,
                 [StringComparison]::OrdinalIgnoreCase)
-            $argsMatch = $commandLine -match '-port\s+7777' -and $commandLine -match 'TerrariaBotTest\.wld'
+            $argsMatch = $commandLine -match '(?i)"?-port"?\s+"?7777"?' -and $commandLine -match 'TerrariaBotTest\.wld'
             if ($pathMatches -and $argsMatch) {
                 $script:ExternalServerProcess = [System.Diagnostics.Process]::GetProcessById([int]$candidate.ProcessId)
                 $script:ExternalServerVerified = $true
 
-                $tokenMatch = [regex]::Match($commandLine, '(?i)(?:--rest-token|-rest-token)\s+(?:"(?<quoted>[^"]+)"|(?<plain>[^\s]+))')
+                $tokenMatch = [regex]::Match($commandLine, '(?i)"?(?:--rest-token|-rest-token)"?\s+(?:"(?<quoted>[^"]+)"|(?<plain>[^\s]+))')
                 if ($tokenMatch.Success) {
                     if ($tokenMatch.Groups['quoted'].Success) {
                         $script:ExternalServerRestToken = $tokenMatch.Groups['quoted'].Value
@@ -419,7 +419,7 @@ function Get-ExternalTShockProcess {
                         $script:ExternalServerRestToken = $tokenMatch.Groups['plain'].Value
                     }
                 }
-                $portMatch = [regex]::Match($commandLine, '(?i)(?:--rest-port|-rest-port)\s+"?(?<port>\d+)"?')
+                $portMatch = [regex]::Match($commandLine, '(?i)"?(?:--rest-port|-rest-port)"?\s+"?(?<port>\d+)"?')
                 if ($portMatch.Success) { $script:ExternalServerRestPort = [int]$portMatch.Groups['port'].Value }
 
                 if ($script:ExternalServerRestToken) {
