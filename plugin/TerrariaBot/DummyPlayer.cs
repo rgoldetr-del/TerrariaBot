@@ -110,7 +110,7 @@ internal class DummyPlayer
     public Dictionary<Point, long> GoalTileNoPathLogUntil { get; } = new();
     public long GoalIdleUntil { get; set; }
 
-    // === Копка инструментом (задача 3): TileDigger ===
+    // === Mining target metadata; the genuine client uses its own pickaxe ===
     public int DigX { get; set; } = -1;
     public int DigY { get; set; } = -1;
     public float DigRemaining { get; set; }
@@ -124,7 +124,7 @@ internal class DummyPlayer
     public long DigLastDoneTick { get; set; } = -1000;
     public int DigSwingCD { get; set; }
 
-    // === Стройка (задача 4): Builder (цель GoalKind="build") ===
+    // === Build metadata only; server-side placement/movement is disabled ===
     public string? BuildKind { get; set; }
     public int BuildStage { get; set; }
     public int BuildTries { get; set; }

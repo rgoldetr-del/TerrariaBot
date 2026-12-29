@@ -8,7 +8,6 @@ try {
         'plugin/TerrariaBot/GoalDriver.cs',
         'plugin/TerrariaBot/PathExecutor.cs',
         'plugin/TerrariaBot/TileDigger.cs',
-        'plugin/TerrariaBot/Builder.cs',
         'plugin/TerrariaBot/Builder.cs'
     )
     foreach ($path in $forbidden) {

@@ -229,17 +229,9 @@ internal static class NeedsDriver
             return;
         }
 
-        if (!FindNearbyTile(plr, TileID.WorkBenches, StationUseRadius) &&
-            HasItem(plr, ItemID.WorkBench))
-        {
-            string result = CraftHandler.PlaceWorkBench(dp);
-            if (result == "workbench-placed")
-                LogHybrid(name, "craft workbench: placed");
-            else
-                LogHybrid(name, $"craft workbench: {result}");
-            return;
-        }
-
+        // Do not place stations through server-side WorldGen. This runtime only
+        // uses the real Terraria client for placement/movement; continue with goals
+        // that do not require a missing workbench.
         if (FindNearestOre(plr, state.CurrentStage, out int oreX, out int oreY, out string oreTrade) &&
             TryQueueGather(name, plr, oreX, oreY, oreTrade, $"ore {oreTrade} ({oreX},{oreY})"))
             return;
