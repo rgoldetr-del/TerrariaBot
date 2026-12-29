@@ -33,10 +33,17 @@ internal static class GenuineClientManager
         internal int WorldSnapshots;
         internal int WorldDeltas;
         internal string? LatestTelemetryJson;
+        internal readonly object InputGate = new();
         internal long LastInputUtcTicks;
         internal AdapterInput LastInput;
         internal int LastAimTileX = int.MinValue;
         internal int LastAimTileY = int.MinValue;
+        internal bool InputSendRunning;
+        internal bool HasPendingInput;
+        internal AdapterInput PendingInput;
+        internal int PendingHotbar;
+        internal int? PendingAimTileX;
+        internal int? PendingAimTileY;
         internal long LastHotbarOrderSeq = -1;
         internal int LastHotbarSlot = -1;
         internal long LastReportedOrderSeq = -1;
@@ -46,7 +53,6 @@ internal static class GenuineClientManager
         internal bool ClimbJumpHeld;
         internal bool ClimbJumpAirborne;
         internal DateTime ClimbJumpStartedUtc;
-        internal int SendPending;
         internal List<Microsoft.Xna.Framework.Point>? Route;
         internal int RouteIndex;
         internal bool RoutePlanned;
@@ -346,23 +352,38 @@ internal static class GenuineClientManager
             return;
 
         DateTime now = DateTime.UtcNow;
-        if (now.Ticks - telemetryTicks > TimeSpan.FromSeconds(2).Ticks)
+        // Never steer from a stale client snapshot. Release keys and wait for the
+        // genuine Terraria simulation to report again.
+        if (now.Ticks - telemetryTicks > TimeSpan.FromMilliseconds(500).Ticks)
         {
             QueueInput(entry, pipe, default, 0, null, null, now);
             return;
         }
 
+        float clientX, clientY, clientVelocityX, clientVelocityY;
         try
         {
             using JsonDocument document = JsonDocument.Parse(telemetryJson);
             JsonElement root = document.RootElement;
-            string clientName = root.TryGetProperty("playerName", out JsonElement playerNameValue)
-                ? playerNameValue.GetString() ?? string.Empty
+            string clientName = root.TryGetProperty("playerName", out JsonElement nameValue)
+                ? nameValue.GetString() ?? string.Empty
                 : string.Empty;
             if (!string.Equals(clientName, entry.Name, StringComparison.OrdinalIgnoreCase) ||
                 !ReadBool(root, "inWorld") || !ReadBool(root, "playerActive") || ReadBool(root, "dead"))
             {
                 QueueInput(entry, pipe, default, 0, null, null, now);
+                return;
+            }
+
+            clientX = ReadFloat(root, "x");
+            clientY = ReadFloat(root, "y");
+            clientVelocityX = ReadFloat(root, "vx");
+            clientVelocityY = ReadFloat(root, "vy");
+            if (!float.IsFinite(clientX) || !float.IsFinite(clientY) ||
+                !float.IsFinite(clientVelocityX) || !float.IsFinite(clientVelocityY))
+            {
+                QueueInput(entry, pipe, default, 0, null, null, now);
+                Plugin.LogError($"[genuine-client] invalid motion telemetry name='{entry.Name}'; all managed keys released.");
                 return;
             }
         }
@@ -389,6 +410,12 @@ internal static class GenuineClientManager
             return;
         }
 
+        // The server Player remains authoritative for tiles, NPCs and account
+        // state. Position, velocity, grounding and braking come from the genuine
+        // client's own post-physics telemetry to avoid network-lag steering.
+        float clientCenterX = clientX + body.width * 0.5f;
+        float clientCenterY = clientY + body.height * 0.5f;
+
         BrainOrderEnvelope order = BrainHttp.CurrentOrder(entry.Name);
         if (order.ContractVersion != BrainContract.CurrentVersion ||
             order.Seq <= 0 ||
@@ -397,7 +424,7 @@ internal static class GenuineClientManager
         {
             QueueInput(entry, pipe, default, 0, null, null, now);
             if (order.Seq > 0 && order.HasTtl && order.TtlTicks <= 0)
-                ReportOrder(entry, order, "expired", "idle", true, body, now);
+                ReportOrder(entry, order, "expired", "idle", true, body, clientX, clientY, now);
             return;
         }
 
@@ -415,22 +442,30 @@ internal static class GenuineClientManager
             state = "idle";
             action = "resting";
         }
+        else if (order.Kind == "jump")
+        {
+            input = new AdapterInput(Jump: true);
+            state = "moving";
+            action = "jumping";
+        }
         else if (order.Kind is "goto" or "explore")
         {
             var target = new Microsoft.Xna.Framework.Point(order.X, order.Y);
-            float targetX = order.X * 16f + 8f;
-            float targetY = order.Y * 16f + 8f;
-            float dx = targetX - body.Center.X;
-            float dy = targetY - body.Center.Y;
+            float dx = order.X * 16f + 8f - clientCenterX;
+            float dy = order.Y * 16f + 8f - clientCenterY;
             done = Math.Abs(dx) <= 28f && Math.Abs(dy) <= 40f;
+
             AdapterInput routeInput = default;
             bool routeArrived = false;
             bool routeOk = done || TryFollowRoute(
-                entry, body, order.Kind, target, approach: false, horizontalStopDistance: 20f,
+                entry, body, clientX, clientY, clientVelocityX, clientVelocityY,
+                order.Kind, target, approach: false, horizontalStopDistance: 20f,
                 now, out routeInput, out routeArrived);
             done |= routeArrived;
             input = done ? default : routeOk ? routeInput : default;
-            state = done ? "done" : routeOk ? (input.Left || input.Right || input.Jump ? "moving" : "acting") : "blocked";
+            state = done ? "done" : routeOk
+                ? (input.Left || input.Right || input.Jump ? "moving" : "acting")
+                : "blocked";
             action = done ? "idle" : "walking";
         }
         else if (order.Kind is "fight" or "attack")
@@ -455,16 +490,18 @@ internal static class GenuineClientManager
                 }
                 else
                 {
-                    float dx = npc.Center.X - body.Center.X;
-                    float dy = npc.Center.Y - body.Center.Y;
+                    float dx = npc.Center.X - clientCenterX;
+                    float dy = npc.Center.Y - clientCenterY;
                     bool inRange = Math.Abs(dx) <= 420f && Math.Abs(dy) <= 280f;
                     AdapterInput routeInput = default;
                     bool routeOk = inRange || TryFollowRoute(
-                        entry, body, "fight", new Microsoft.Xna.Framework.Point(
+                        entry, body, clientX, clientY, clientVelocityX, clientVelocityY,
+                        "fight", new Microsoft.Xna.Framework.Point(
                             (int)Math.Floor(npc.Center.X / 16f),
                             (int)Math.Floor(npc.Center.Y / 16f)),
                         approach: false, horizontalStopDistance: 170f,
                         now, out routeInput, out _);
+
                     input = inRange ? default : routeOk ? routeInput : default;
                     input = input with { UseItem = inRange };
                     aimX = (int)Math.Floor(npc.Center.X / 16f);
@@ -499,14 +536,13 @@ internal static class GenuineClientManager
                 }
                 else
                 {
-                    float targetX = order.X * 16f + 8f;
-                    float targetY = order.Y * 16f + 8f;
-                    float dx = targetX - body.Center.X;
-                    float dy = targetY - body.Center.Y;
+                    float dx = order.X * 16f + 8f - clientCenterX;
+                    float dy = order.Y * 16f + 8f - clientCenterY;
                     bool inReach = Math.Abs(dx) <= 112f && Math.Abs(dy) <= 112f;
                     AdapterInput routeInput = default;
                     bool routeOk = inReach || TryFollowRoute(
-                        entry, body, "gather", new Microsoft.Xna.Framework.Point(order.X, order.Y),
+                        entry, body, clientX, clientY, clientVelocityX, clientVelocityY,
+                        "gather", new Microsoft.Xna.Framework.Point(order.X, order.Y),
                         approach: true, horizontalStopDistance: 88f,
                         now, out routeInput, out _);
                     input = inReach ? default : routeOk ? routeInput : default;
@@ -537,12 +573,16 @@ internal static class GenuineClientManager
 
         if (order.Seq != entry.LastReportedOrderSeq ||
             now.Ticks - entry.LastBrainReportUtcTicks >= TimeSpan.FromMilliseconds(250).Ticks)
-            ReportOrder(entry, order, state, action, done, body, now);
+            ReportOrder(entry, order, state, action, done, body, clientX, clientY, now);
     }
 
     private static bool TryFollowRoute(
         RuntimeEntry entry,
         Player player,
+        float clientX,
+        float clientY,
+        float clientVelocityX,
+        float clientVelocityY,
         string kind,
         Microsoft.Xna.Framework.Point target,
         bool approach,
@@ -553,6 +593,8 @@ internal static class GenuineClientManager
     {
         input = default;
         arrived = false;
+        float clientCenterX = clientX + player.width * 0.5f;
+        float clientCenterY = clientY + player.height * 0.5f;
 
         bool targetChanged = !entry.RoutePlanned ||
             !string.Equals(entry.RouteKind, kind, StringComparison.OrdinalIgnoreCase) ||
@@ -562,70 +604,56 @@ internal static class GenuineClientManager
         if (targetChanged)
         {
             entry.RouteReplans = 0;
-            PlanRoute(entry, player, kind, target, approach, now);
+            PlanRoute(entry, player, clientX, clientY, kind, target, approach, now);
         }
         else if (entry.Route == null &&
                  now.Ticks - entry.RouteLastPlanUtcTicks > TimeSpan.FromSeconds(2).Ticks)
         {
-            PlanRoute(entry, player, kind, target, approach, now);
+            PlanRoute(entry, player, clientX, clientY, kind, target, approach, now);
         }
 
         if (entry.Route == null)
-        {
-            // A failed route is cached briefly so A* is not re-run every server tick.
-            // Never fall back to steering directly through solid geometry.
             return false;
-        }
 
         if (entry.RouteIndex < entry.Route.Count)
         {
             Microsoft.Xna.Framework.Point waypoint = entry.Route[entry.RouteIndex];
-            float waypointX = waypoint.X * 16f + 8f;
-            float waypointY = waypoint.Y * 16f + 8f;
-            float dx = waypointX - player.Center.X;
-            float dy = waypointY - player.Center.Y;
+            float dx = waypoint.X * 16f + 8f - clientCenterX;
+            float dy = waypoint.Y * 16f + 8f - clientCenterY;
             if (dx * dx + dy * dy <= 20f * 20f)
             {
-                // Advance by at most one waypoint per server tick. Several nearby
-                // points can be within the acceptance radius; skipping all of them
-                // in one tick could cut a corner through a wall.
                 entry.RouteIndex++;
                 entry.RouteLastProgressUtcTicks = now.Ticks;
-                entry.RouteLastProgressX = player.Center.X;
-                entry.RouteLastProgressY = player.Center.Y;
+                entry.RouteLastProgressX = clientCenterX;
+                entry.RouteLastProgressY = clientCenterY;
             }
         }
 
         if (entry.RouteIndex >= entry.Route.Count)
         {
-            float targetX = entry.RouteGoal.X * 16f + 8f;
-            float targetY = entry.RouteGoal.Y * 16f + 8f;
-            float dx = targetX - player.Center.X;
-            float dy = targetY - player.Center.Y;
+            float dx = entry.RouteGoal.X * 16f + 8f - clientCenterX;
+            float dy = entry.RouteGoal.Y * 16f + 8f - clientCenterY;
             arrived = dx * dx + dy * dy <= 52f * 52f;
-            if (!arrived)
-            {
-                // We consumed the path but server-side movement did not reach its end.
-                // Replan from the player's real position after a short delay.
-                if (now.Ticks - entry.RouteLastPlanUtcTicks > TimeSpan.FromMilliseconds(700).Ticks)
-                    PlanRoute(entry, player, kind, target, approach, now);
-            }
+            if (!arrived &&
+                now.Ticks - entry.RouteLastPlanUtcTicks > TimeSpan.FromMilliseconds(700).Ticks)
+                PlanRoute(entry, player, clientX, clientY, kind, target, approach, now);
+
             if (entry.Route != null && entry.RouteIndex < entry.Route.Count)
             {
                 var next = entry.Route[entry.RouteIndex];
-                input = SteerToward(entry, player, next.X * 16f + 8f, next.Y * 16f + 8f,
-                    horizontalStopDistance, now);
+                input = SteerToward(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
+                    next.X * 16f + 8f, next.Y * 16f + 8f, horizontalStopDistance, now);
             }
             return entry.Route != null;
         }
 
-        float movedX = player.Center.X - entry.RouteLastProgressX;
-        float movedY = player.Center.Y - entry.RouteLastProgressY;
+        float movedX = clientCenterX - entry.RouteLastProgressX;
+        float movedY = clientCenterY - entry.RouteLastProgressY;
         if (movedX * movedX + movedY * movedY >= 12f * 12f)
         {
             entry.RouteLastProgressUtcTicks = now.Ticks;
-            entry.RouteLastProgressX = player.Center.X;
-            entry.RouteLastProgressY = player.Center.Y;
+            entry.RouteLastProgressX = clientCenterX;
+            entry.RouteLastProgressY = clientCenterY;
             entry.RouteReplans = 0;
         }
         else if (now.Ticks - entry.RouteLastProgressUtcTicks > TimeSpan.FromMilliseconds(2200).Ticks)
@@ -637,14 +665,14 @@ internal static class GenuineClientManager
                 return false;
             }
             entry.RouteReplans++;
-            PlanRoute(entry, player, kind, target, approach, now);
+            PlanRoute(entry, player, clientX, clientY, kind, target, approach, now);
         }
 
         if (entry.Route != null && entry.RouteIndex < entry.Route.Count)
         {
             var next = entry.Route[entry.RouteIndex];
-            input = SteerToward(entry, player, next.X * 16f + 8f, next.Y * 16f + 8f,
-                horizontalStopDistance, now);
+            input = SteerToward(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
+                next.X * 16f + 8f, next.Y * 16f + 8f, horizontalStopDistance, now);
         }
         return entry.Route != null;
     }
@@ -652,21 +680,25 @@ internal static class GenuineClientManager
     private static void PlanRoute(
         RuntimeEntry entry,
         Player player,
+        float clientX,
+        float clientY,
         string kind,
         Microsoft.Xna.Framework.Point target,
         bool approach,
         DateTime now)
     {
-        int startX = (int)Math.Floor(player.Center.X / 16f);
-        int startY = (int)Math.Floor(player.Center.Y / 16f);
+        float clientCenterX = clientX + player.width * 0.5f;
+        float clientCenterY = clientY + player.height * 0.5f;
+        int startX = (int)Math.Floor(clientCenterX / 16f);
+        int startY = (int)Math.Floor(clientCenterY / 16f);
         var start = new Microsoft.Xna.Framework.Point(startX, startY);
         List<Microsoft.Xna.Framework.Point>? path = approach
             ? FindApproachPath(player, start, target)
             : PathFinder.FindPath(player, start, target, allowDigging: false);
-
         List<Microsoft.Xna.Framework.Point>? compactedPath = path == null
             ? null
             : GenuineClientSteering.CompactRoute(start, path);
+
         entry.Route = compactedPath;
         entry.RouteIndex = 0;
         entry.RoutePlanned = true;
@@ -675,8 +707,8 @@ internal static class GenuineClientManager
         entry.RouteApproach = approach;
         entry.RouteLastPlanUtcTicks = now.Ticks;
         entry.RouteLastProgressUtcTicks = now.Ticks;
-        entry.RouteLastProgressX = player.Center.X;
-        entry.RouteLastProgressY = player.Center.Y;
+        entry.RouteLastProgressX = clientCenterX;
+        entry.RouteLastProgressY = clientCenterY;
         Plugin.Log(path == null
             ? $"[genuine-client] no walkable route name='{entry.Name}' kind='{kind}' from=({startX},{startY}) to=({target.X},{target.Y})"
             : $"[genuine-client] route planned name='{entry.Name}' kind='{kind}' points={path.Count} waypoints={compactedPath!.Count} from=({startX},{startY}) to=({target.X},{target.Y})");
@@ -715,17 +747,27 @@ internal static class GenuineClientManager
     }
 
     private static AdapterInput SteerToward(
-        RuntimeEntry entry, Player player, float targetX, float targetY,
-        float horizontalStopDistance, DateTime now)
+        RuntimeEntry entry,
+        Player player,
+        float clientX,
+        float clientY,
+        float clientVelocityX,
+        float clientVelocityY,
+        float targetX,
+        float targetY,
+        float horizontalStopDistance,
+        DateTime now)
     {
-        bool grounded = IsGrounded(player);
-        float dx = targetX - player.Center.X;
+        float clientCenterX = clientX + player.width * 0.5f;
+        float clientCenterY = clientY + player.height * 0.5f;
+        bool grounded = IsGrounded(player, clientX, clientY);
+        float dx = targetX - clientCenterX;
         float effectiveStopDistance = GenuineClientSteering.GetBrakingStopDistance(
-            horizontalStopDistance, dx, player.velocity.X);
+            horizontalStopDistance, dx, clientVelocityX);
         int direction = Math.Abs(dx) <= effectiveStopDistance ? 0 : dx > 0f ? 1 : -1;
-        bool obstacle = direction != 0 && HasObstacleAhead(player, direction);
+        bool obstacle = direction != 0 && HasObstacleAhead(player, clientX, clientY, direction);
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
-            player.Center.X, player.Center.Y, targetX, targetY, player.velocity.Y,
+            clientCenterX, clientCenterY, targetX, targetY, clientVelocityY,
             effectiveStopDistance, grounded, obstacle, now,
             new GenuineSteeringMemory(
                 entry.NextJumpUtc, entry.JumpPulseUntilUtc,
@@ -738,20 +780,20 @@ internal static class GenuineClientManager
         return plan.Input;
     }
 
-    private static bool IsGrounded(Player player)
+    private static bool IsGrounded(Player player, float clientX, float clientY)
     {
-        int feetY = (int)Math.Floor((player.position.Y + player.height + 1f) / 16f);
-        int leftX = (int)Math.Floor((player.position.X + 3f) / 16f);
-        int rightX = (int)Math.Floor((player.position.X + player.width - 3f) / 16f);
+        int feetY = (int)Math.Floor((clientY + player.height + 1f) / 16f);
+        int leftX = (int)Math.Floor((clientX + 3f) / 16f);
+        int rightX = (int)Math.Floor((clientX + player.width - 3f) / 16f);
         return IsSolidTile(leftX, feetY, true) || IsSolidTile(rightX, feetY, true);
     }
 
-    private static bool HasObstacleAhead(Player player, int direction)
+    private static bool HasObstacleAhead(Player player, float clientX, float clientY, int direction)
     {
-        float edgeX = player.Center.X + direction * (player.width * 0.5f + 2f);
+        float edgeX = clientX + (direction > 0 ? player.width + 2f : -2f);
         int tileX = (int)Math.Floor(edgeX / 16f);
-        int topY = (int)Math.Floor((player.position.Y + 6f) / 16f);
-        int bottomY = (int)Math.Floor((player.position.Y + player.height - 6f) / 16f);
+        int topY = (int)Math.Floor((clientY + 6f) / 16f);
+        int bottomY = (int)Math.Floor((clientY + player.height - 6f) / 16f);
         for (int y = topY; y <= bottomY; y++)
             if (IsSolidTile(tileX, y, false)) return true;
         return false;
@@ -790,46 +832,101 @@ internal static class GenuineClientManager
     private static bool ReadBool(JsonElement root, string name)
         => root.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.True;
 
+    private static float ReadFloat(JsonElement root, string name)
+        => root.TryGetProperty(name, out JsonElement value) &&
+           value.ValueKind == JsonValueKind.Number &&
+           value.TryGetSingle(out float number)
+            ? number
+            : float.NaN;
+
     private static bool QueueInput(RuntimeEntry entry, AdapterPipeClient pipe, AdapterInput input,
         int hotbar, int? aimX, int? aimY, DateTime now)
     {
-        bool changed = input != entry.LastInput ||
-            aimX.GetValueOrDefault(int.MinValue) != entry.LastAimTileX ||
-            aimY.GetValueOrDefault(int.MinValue) != entry.LastAimTileY;
-        if (!changed && hotbar == 0 &&
-            now.Ticks - entry.LastInputUtcTicks < TimeSpan.FromMilliseconds(180).Ticks)
-            return false;
-        if (Interlocked.CompareExchange(ref entry.SendPending, 1, 0) != 0)
-            return false;
+        bool startSender = false;
+        lock (entry.InputGate)
+        {
+            bool changed = input != entry.LastInput ||
+                aimX.GetValueOrDefault(int.MinValue) != entry.LastAimTileX ||
+                aimY.GetValueOrDefault(int.MinValue) != entry.LastAimTileY;
+            if (!changed && hotbar == 0 &&
+                now.Ticks - entry.LastInputUtcTicks < TimeSpan.FromMilliseconds(100).Ticks)
+                return false;
 
-        entry.LastInput = input;
-        entry.LastAimTileX = aimX.GetValueOrDefault(int.MinValue);
-        entry.LastAimTileY = aimY.GetValueOrDefault(int.MinValue);
-        entry.LastInputUtcTicks = now.Ticks;
-        _ = SendInputAsync(entry, pipe, input, hotbar, aimX, aimY);
+            entry.LastInput = input;
+            entry.LastAimTileX = aimX.GetValueOrDefault(int.MinValue);
+            entry.LastAimTileY = aimY.GetValueOrDefault(int.MinValue);
+            entry.LastInputUtcTicks = now.Ticks;
+
+            // Coalesce to the most recent desired key state while one pipe write is
+            // in flight. Unlike the former SendPending gate, no changed direction is dropped.
+            entry.PendingInput = input;
+            if (hotbar > 0) entry.PendingHotbar = hotbar;
+            entry.PendingAimTileX = aimX;
+            entry.PendingAimTileY = aimY;
+            entry.HasPendingInput = true;
+            if (!entry.InputSendRunning)
+            {
+                entry.InputSendRunning = true;
+                startSender = true;
+            }
+        }
+
+        if (startSender)
+            _ = FlushPendingInputsAsync(entry, pipe);
         return true;
     }
 
-    private static async Task SendInputAsync(RuntimeEntry entry, AdapterPipeClient pipe,
-        AdapterInput input, int hotbar, int? aimX, int? aimY)
+    private static async Task FlushPendingInputsAsync(RuntimeEntry entry, AdapterPipeClient pipe)
     {
-        try
+        while (true)
         {
-            await pipe.SendInputAsync(input, ttlMs: 350, hotbar: hotbar,
-                aimTileX: aimX, aimTileY: aimY).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            Plugin.LogError($"[genuine-client] input send failed name='{entry.Name}'.", ex);
-        }
-        finally
-        {
-            Interlocked.Exchange(ref entry.SendPending, 0);
+            AdapterInput input;
+            int hotbar;
+            int? aimX;
+            int? aimY;
+            lock (entry.InputGate)
+            {
+                if (!entry.HasPendingInput)
+                {
+                    entry.InputSendRunning = false;
+                    return;
+                }
+
+                input = entry.PendingInput;
+                hotbar = entry.PendingHotbar;
+                aimX = entry.PendingAimTileX;
+                aimY = entry.PendingAimTileY;
+                entry.HasPendingInput = false;
+                entry.PendingHotbar = 0;
+                entry.PendingAimTileX = null;
+                entry.PendingAimTileY = null;
+            }
+
+            if (!pipe.IsConnected)
+            {
+                lock (entry.InputGate)
+                {
+                    entry.HasPendingInput = false;
+                    entry.InputSendRunning = false;
+                }
+                return;
+            }
+
+            try
+            {
+                await pipe.SendInputAsync(input, ttlMs: 300, hotbar: hotbar,
+                    aimTileX: aimX, aimTileY: aimY).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Plugin.LogError($"[genuine-client] input send failed name='{entry.Name}'.", ex);
+            }
         }
     }
 
     private static void ReportOrder(RuntimeEntry entry, BrainOrderEnvelope order,
-        string state, string action, bool done, Player player, DateTime now)
+        string state, string action, bool done, Player player,
+        float clientX, float clientY, DateTime now)
     {
         var telemetry = new BrainTelemetryEnvelope(
             BrainContract.CurrentVersion,
@@ -840,8 +937,8 @@ internal static class GenuineClientManager
             done,
             new[]
             {
-                (int)Math.Floor(player.Center.X / 16f),
-                (int)Math.Floor(player.Center.Y / 16f)
+                (int)Math.Floor((clientX + player.width * 0.5f) / 16f),
+                (int)Math.Floor((clientY + player.height * 0.5f) / 16f)
             });
         BrainHttp.ReportExternalTelemetry(telemetry);
         entry.LastReportedOrderSeq = order.Seq;

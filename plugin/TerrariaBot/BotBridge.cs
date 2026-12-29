@@ -723,7 +723,7 @@ internal static class BotBridge
 
     // ===== Задача 5: проактивные цели =====
 
-    /// <summary>Вызывается из GoalDriver.Finish при завершении/провале автономной цели.</summary>
+    /// <summary>Вызывается, когда менеджер настоящего клиента сообщает о завершении/провале приказа.</summary>
     internal static void OnGoalFinished(string kind, string arg, string result)
     {
         _lastGoalEventTick = Plugin.Tick;
@@ -824,7 +824,8 @@ internal static class BotBridge
                 if (bot == null) return;
                 var plr = bot.TSPlayer?.TPlayer;
                 if (plr == null || plr.dead) return;
-                if (GoalDriver.IsActive(bot)) return;
+                string botName = bot.TSPlayer?.Name ?? "";
+                if (BrainHttp.CurrentOrder(botName).Seq > 0 && !BrainHttp.IsDone(botName)) return;
                 if (!HasRealPlayerOnline()) return;
                 var state = BotMemory.Get(bot.TSPlayer?.Name ?? "");
                 if (state.PendingQuestion != null) return;
@@ -889,7 +890,6 @@ internal static class BotBridge
             // Примечание.
             // FOLLOW удалён (задача 1); состояние DummyPlayer.Follow оставлено reserved для будущих целей.
             case "STOP":
-                GoalDriver.Clear(dummy);
                 PlanExecutor.Reset();
                 state.CurrentGoal = "";
                 state.GoalProgress = 0f;
@@ -897,11 +897,12 @@ internal static class BotBridge
                 dummy.HoldPosition = true;
                 dummy.NeedsAutoHold = false;
                 dummy.NeedsHoldUntil = 0;
-                dummy.JumpFrames = 0;
+                BrainHttp.SetOrder(botName, "rest", 0, 0, "manual-stop", 600);
                 Reply(dummy, "Стою.");
                 break;
             case "JUMP":
-                dummy.JumpFrames = 12;
+                dummy.HoldPosition = false;
+                BrainHttp.SetOrder(botName, "jump", 0, 0, "manual-jump", 8);
                 Reply(dummy, "Прыгаю!");
                 break;
             case "STATUS":
@@ -949,7 +950,8 @@ internal static class BotBridge
                 result = CraftHandler.Run(dummy, act.Arg);
                 break;
             case "BUILD":
-                result = Builder.Start(dummy, state, act.Arg);
+                result = "build-not-supported-by-genuine-client-navigation";
+                Reply(dummy, "Старый серверный строитель отключён: движение и действия выполняет настоящий клиент Terraria.");
                 break;
             case "GOTO":
                 result = HandleGoto(dummy, state, act.Arg);
@@ -1084,15 +1086,12 @@ internal static class BotBridge
         {
             case "retreat":
             case "afk":
-                GoalDriver.Clear(dummy);
                 state.CurrentGoal = "";
                 dummy.Follow = null;
                 dummy.HoldPosition = true;
                 dummy.NeedsAutoHold = false;
                 dummy.NeedsHoldUntil = 0;
-                dummy.JumpFrames = 0;
-                if (Config.HybridMode)
-                    BrainHttp.SetOrder(GetBotName(dummy), "rest", 0, 0, arg, 600);
+                BrainHttp.SetOrder(GetBotName(dummy), "rest", 0, 0, arg, 600);
                 Reply(dummy, arg == "retreat" ? "Отступаю." : "Жду.");
                 return $"rest-{arg}";
             case "heal":
@@ -1149,20 +1148,26 @@ internal static class BotBridge
 
     #endregion
 
-    #region Handlers: автономные цели GATHER / FIGHT / EXPLORE (GoalDriver)
+    #region Handlers: команды движения настоящего Terraria-клиента
 
     private static string HandleGather(DummyPlayer dummy, BotState state, string arg)
     {
         var name = GetBotName(dummy);
-        string? trade = GoalDriver.NormalizeTrade(arg);
+        string? trade = NeedsDriver.NormalizeGatherTrade(arg);
         if (trade == null)
         {
-            Reply(dummy, $"Не понял, что добывать '{arg}'. Могу: дерево, камень, медь, железо, серебро, золото.");
+            Reply(dummy, $"Не понял ресурс '{arg}'. Доступно: дерево, камень, медь, олово, железо, свинец, серебро, вольфрам, золото, платина.");
             return $"gather-unknown:{arg}";
         }
+        if (!NeedsDriver.TryQueueManualGather(dummy, trade))
+        {
+            Reply(dummy, $"Не могу начать добычу '{trade}': не нашёл подходящий блок или инструмент.");
+            return $"gather-unavailable:{trade}";
+        }
+
+        dummy.HoldPosition = false;
         state.CurrentGoal = $"gather:{trade}";
         state.GoalProgress = 0f;
-        GoalDriver.Set(dummy, "gather", trade);
         BotMemory.AddDiary(name, "goal", $"gather:{trade} (asked: {arg})");
         BotMemory.Save(name);
         Reply(dummy, $"Добываю: {trade}.");
@@ -1171,11 +1176,19 @@ internal static class BotBridge
 
     private static string HandleFight(DummyPlayer dummy, BotState state, string arg)
     {
-        var name = GetBotName(dummy);
         string target = string.IsNullOrWhiteSpace(arg) ? "nearest" : arg.Trim();
+        if (!NeedsDriver.TryQueueManualFight(dummy, target))
+        {
+            Reply(dummy, target == "boss"
+                ? "Рядом не найден доступный босс или нет подходящего оружия."
+                : "Не нашёл подходящего противника или оружия.");
+            return $"fight-unavailable:{target}";
+        }
+
+        var name = GetBotName(dummy);
+        dummy.HoldPosition = false;
         state.CurrentGoal = $"fight:{target}";
         state.GoalProgress = 0f;
-        GoalDriver.Set(dummy, "fight", target);
         BotMemory.AddDiary(name, "goal", $"fight:{target}");
         BotMemory.Save(name);
         Reply(dummy, target == "boss" ? "Иду на босса." : "Атакую.");
@@ -1184,22 +1197,25 @@ internal static class BotBridge
 
     private static string HandleGoto(DummyPlayer dummy, BotState state, string arg)
     {
-        var name = GetBotName(dummy);
-        var m = Regex.Match(arg ?? "", @"(-?\d+)\s*,\s*(-?\d+)");
-        if (!m.Success)
+        var match = Regex.Match(arg ?? "", @"(-?\d+)\s*,\s*(-?\d+)");
+        if (!match.Success ||
+            !int.TryParse(match.Groups[1].Value, out int gx) ||
+            !int.TryParse(match.Groups[2].Value, out int gy))
         {
             Reply(dummy, "Формат: GOTO x,y (координаты тайла).");
             return $"goto-bad-arg:{arg}";
         }
-        int gx = int.Parse(m.Groups[1].Value), gy = int.Parse(m.Groups[2].Value);
         if (!WorldGen.InWorld(gx, gy, 2))
         {
             Reply(dummy, $"Вне мира: ({gx},{gy}).");
             return "goto-out-of-world";
         }
+
+        string name = GetBotName(dummy);
+        dummy.HoldPosition = false;
+        BrainHttp.SetOrder(name, "goto", gx, gy, "chat-goto", 0);
         state.CurrentGoal = $"goto:{gx},{gy}";
         state.GoalProgress = 0f;
-        GoalDriver.Set(dummy, "goto", $"{gx},{gy}");
         BotMemory.AddDiary(name, "goal", $"goto ({gx},{gy})");
         BotMemory.Save(name);
         Reply(dummy, $"Иду к ({gx},{gy}).");
@@ -1208,110 +1224,116 @@ internal static class BotBridge
 
     private static string HandleExplore(DummyPlayer dummy, BotState state, string arg)
     {
-        var name = GetBotName(dummy);
-        string dir = string.IsNullOrWhiteSpace(arg) ? "cave" : arg.Trim().ToLowerInvariant();
-        state.CurrentGoal = $"explore:{dir}";
+        var player = dummy.TSPlayer?.TPlayer;
+        if (player == null) return "no-player";
+        string direction = string.IsNullOrWhiteSpace(arg) ? "cave" : arg.Trim().ToLowerInvariant();
+        int x = (int)(player.Center.X / 16f);
+        int y = (int)(player.Center.Y / 16f);
+        switch (direction)
+        {
+            case "east": x += 28; break;
+            case "west": x -= 28; break;
+            case "north":
+            case "sky": y -= 18; break;
+            case "south":
+            case "cave": y += 20; break;
+            case "underworld": y = Math.Max(y + 20, Main.UnderworldLayer - 12); break;
+            case "ocean": x = x < Main.maxTilesX / 2 ? 30 : Main.maxTilesX - 30; break;
+            case "dungeon": x = Main.dungeonX; y = Math.Max(y, (int)Main.worldSurface + 20); break;
+            default:
+                Reply(dummy, $"Направление '{direction}' пока не поддерживается навигацией клиента.");
+                return $"explore-unsupported:{direction}";
+        }
+
+        if (!WorldGen.InWorld(x, y, 3))
+        {
+            Reply(dummy, "Цель исследования находится за границей мира.");
+            return "explore-out-of-world";
+        }
+
+        string name = GetBotName(dummy);
+        dummy.HoldPosition = false;
+        BrainHttp.SetOrder(name, "explore", x, y, direction, 900);
+        state.CurrentGoal = $"explore:{direction}";
         state.GoalProgress = 0f;
-        GoalDriver.Set(dummy, "explore", dir);
-        BotMemory.AddDiary(name, "goal", $"explore:{dir}");
+        BotMemory.AddDiary(name, "goal", $"explore:{direction} -> ({x},{y})");
         BotMemory.Save(name);
-        Reply(dummy, $"Иду исследовать: {dir}.");
+        Reply(dummy, $"Исследую: {direction}.");
         return "goal-explore";
     }
 
-    #endregion
+
 
     #region Примечание
 
-    private static long _lastDigTick = -10000;
-    private const int DigCooldownTicks = 15;
-
-    /// <summary>Задача 3: DIG запускает копку с прогрессом (TileDigger), а не мгновенное удаление.</summary>
+    /// <summary>DIG asks the genuine Terraria client to use its own pickaxe.</summary>
     private static string Dig(DummyPlayer dummy, string arg)
     {
-        var pl = dummy.TSPlayer?.TPlayer;
-        if (pl == null) return "no-player";
-
-        long now = Plugin.Tick;
-        if (now - _lastDigTick < DigCooldownTicks)
-        {
-            Plugin.Log($"[dig] skip cooldown ({now - _lastDigTick} < {DigCooldownTicks} ticks)");
-            Reply(dummy, "Кулдаун копания, подожди.");
-            return "dig-cooldown";
-        }
+        var player = dummy.TSPlayer?.TPlayer;
+        if (player == null) return "no-player";
 
         string mode = (arg ?? "").Trim().ToLowerInvariant();
-        int tx = 0, ty = 0;
-        bool resolved = false;
-
+        int tx;
+        int ty;
         if (mode == "down")
         {
-            int cx = (int)(pl.Center.X / 16f);
-            int startY = (int)((pl.position.Y + pl.height) / 16f);
-            for (int dy = 0; dy <= 3; dy++)
+            tx = (int)(player.Center.X / 16f);
+            ty = (int)((player.position.Y + player.height) / 16f);
+            for (int dy = 0; dy <= 3 && WorldGen.InWorld(tx, ty + dy, 1); dy++)
             {
-                int y = startY + dy;
-                if (!WorldGen.InWorld(cx, y, 1)) break;
-                var t = Main.tile[cx, y];
-                if (t != null && t.active()) { tx = cx; ty = y; resolved = true; break; }
+                var tile = Main.tile[tx, ty + dy];
+                if (tile != null && tile.active()) { ty += dy; break; }
             }
-            if (!resolved) { tx = cx; ty = startY; }
-            resolved = true;
         }
         else if (mode == "front" || mode.Length == 0)
         {
-            int cx = (int)(pl.Center.X / 16f);
-            int cy = (int)(pl.Center.Y / 16f);
-            int dir = pl.direction >= 0 ? 1 : -1;
-            resolved = true;
-            tx = cx + dir; ty = cy;
+            int cx = (int)(player.Center.X / 16f);
+            int cy = (int)(player.Center.Y / 16f);
+            int direction = player.direction >= 0 ? 1 : -1;
+            tx = cx + direction;
+            ty = cy;
             for (int dx = 1; dx <= 3; dx++)
             {
-                int x = cx + dir * dx;
+                int x = cx + direction * dx;
                 if (!WorldGen.InWorld(x, cy, 1)) break;
-                var t = Main.tile[x, cy];
-                if (t != null && t.active()) { tx = x; ty = cy; break; }
+                var tile = Main.tile[x, cy];
+                if (tile != null && tile.active()) { tx = x; break; }
             }
         }
         else
         {
-            var m = Regex.Match(mode, @"^(-?\d+)\s*,\s*(-?\d+)$");
-            if (m.Success && int.TryParse(m.Groups[1].Value, out tx) && int.TryParse(m.Groups[2].Value, out ty))
+            var match = Regex.Match(mode, @"^(-?\d+)\s*,\s*(-?\d+)$");
+            if (!match.Success ||
+                !int.TryParse(match.Groups[1].Value, out tx) ||
+                !int.TryParse(match.Groups[2].Value, out ty))
             {
-                resolved = true;
-            }
-            else
-            {
-                Plugin.Log($"[dig] invalid arg '{arg}' (expected down|front|x,y)");
                 Reply(dummy, "Формат: down, front или x,y.");
                 return "dig-bad-arg";
             }
         }
 
-        if (!resolved) { Plugin.Log($"[dig] target not resolved for arg '{arg}'"); return "dig-unresolved"; }
-
-        if (tx < 0 || ty < 0 || tx >= Main.maxTilesX || ty >= Main.maxTilesY || !WorldGen.InWorld(tx, ty, 1))
+        if (!WorldGen.InWorld(tx, ty, 2))
         {
-            Plugin.Log($"[dig] out of bounds ({tx},{ty})");
             Reply(dummy, $"Вне границ мира: ({tx},{ty}).");
             return "dig-out-of-bounds";
         }
-
-        var tile = Main.tile[tx, ty];
-        if (tile == null || !tile.active())
+        var target = Main.tile[tx, ty];
+        if (target == null || !target.active())
         {
-            Plugin.Log($"[dig] {dummy.TSPlayer?.Name} arg='{arg}' tile=({tx},{ty}) already empty");
             Reply(dummy, $"Тут уже пусто: ({tx},{ty}).");
             return "dig-empty";
         }
 
-        if (!TileDigger.Start(dummy, pl, tx, ty, out string err))
+        string tool = NeedsDriver.GatherOrderArg(player, "stone");
+        if (string.IsNullOrWhiteSpace(tool))
         {
-            Reply(dummy, TileDigger.ErrorReply(err));
-            return $"dig-failed:{err}";
+            Reply(dummy, "Нет кирки в горячей панели.");
+            return "dig-no-pick";
         }
-        _lastDigTick = now;
-        Reply(dummy, $"Копаю ({tx},{ty})...");
+
+        dummy.HoldPosition = false;
+        BrainHttp.SetOrder(GetBotName(dummy), "mine", tx, ty, tool, 900);
+        Reply(dummy, $"Клиент копает ({tx},{ty})...");
         return "dig-started";
     }
 

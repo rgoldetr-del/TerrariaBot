@@ -90,25 +90,28 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     private static void ReloadConfig(ReloadEventArgs args)
     {
         int runningBrainPort = Config.BrainPort;
-        bool runningHybridMode = Config.HybridMode;
+        string runningLauncherPath = Config.GenuineClientLauncherPath;
+        string runningGameDirectory = Config.GenuineClientGameDirectory;
 
         LoadConfig();
 
-        // Эти значения определяют endpoint и способ входа BotClient. Их изменение
-        // на лету оставило бы уже запущенные процессы на старом URL/режиме.
         bool restartRequired = Config.BrainPort != runningBrainPort ||
-                               Config.HybridMode != runningHybridMode;
+                               !string.Equals(Config.GenuineClientLauncherPath, runningLauncherPath, StringComparison.OrdinalIgnoreCase) ||
+                               !string.Equals(Config.GenuineClientGameDirectory, runningGameDirectory, StringComparison.OrdinalIgnoreCase);
         if (restartRequired)
         {
             Config.BrainPort = runningBrainPort;
-            Config.HybridMode = runningHybridMode;
+            Config.GenuineClientLauncherPath = runningLauncherPath;
+            Config.GenuineClientGameDirectory = runningGameDirectory;
+            Config.UseGenuineClient = true;
+            Config.HybridMode = true;
             try { Config.Write(); }
             catch (Exception ex) { LogError("failed to restore restart-only config values", ex); }
 
             args.Player.SendMessage(
-                $"[{PluginName}] BrainPort и HybridMode применяются только после полного перезапуска сервера; прежние значения восстановлены.",
+                $"[{PluginName}] BrainPort и пути настоящего клиента применяются только после полного перезапуска сервера; прежние значения восстановлены.",
                 255, 190, 90);
-            Log($"[config] restart-only change rejected: BrainPort={runningBrainPort}, HybridMode={runningHybridMode}");
+            Log($"[config] restart-only change rejected: BrainPort={runningBrainPort}");
             return;
         }
 
@@ -307,27 +310,24 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             }
         }
 
-        // Примечание.
+        // DummyPlayer is only the server-side identity/state wrapper.
+        // It never integrates movement. Real input and physical simulation happen
+        // exclusively inside the genuine Terraria.exe process.
         for (int i = 0; i < Fakes.Length; i++)
         {
             var dp = Fakes[i];
-            if (dp == null || !dp.Active || !dp.IsPlaying || dp.TSPlayer == null || !dp.TSPlayer.Active) continue;
-
-            if (Config.HybridMode)
-            {
-                try
-                {
-                    NeedsDriver.HybridTick(dp);
-                    dp.SyncExternalHealth();
-                }
-                catch (Exception ex) { NeedsDriver.LogHybridFailure(dp, ex); }
+            if (dp == null || !dp.Active || !dp.IsPlaying || dp.TSPlayer == null || !dp.TSPlayer.Active)
                 continue;
+
+            try
+            {
+                NeedsDriver.HybridTick(dp);
+                dp.SyncExternalHealth();
             }
-            continue;
+            catch (Exception ex) { NeedsDriver.LogHybridFailure(dp, ex); }
         }
 
-        if (Config.UseGenuineClient)
-            GenuineClientManager.Drive();
+        GenuineClientManager.Drive();
     }
     #endregion
 

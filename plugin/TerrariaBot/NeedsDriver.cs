@@ -30,6 +30,81 @@ internal static class NeedsDriver
 
     private enum ActResult { Ready, Started, Failed }
 
+    internal static string? NormalizeGatherTrade(string? arg)
+    {
+        string value = (arg ?? "").Trim().ToLowerInvariant();
+        if (value.Length == 0) return null;
+        if (value.Contains("дерев") || value is "древесина" or "wood" or "tree" or "trees") return "wood";
+        if (value.Contains("камен") || value is "stone" or "rock") return "stone";
+        if (value.Contains("мед") || value is "copper" or "copper ore") return "copper";
+        if (value.Contains("олов") || value is "tin" or "tin ore") return "tin";
+        if (value.Contains("желез") || value is "iron" or "iron ore") return "iron";
+        if (value.Contains("свин") || value is "lead" or "lead ore") return "lead";
+        if (value.Contains("серебр") || value is "silver" or "silver ore") return "silver";
+        if (value.Contains("вольфрам") || value is "tungsten" or "tungsten ore") return "tungsten";
+        if (value.Contains("золот") || value is "gold" or "gold ore") return "gold";
+        if (value.Contains("платин") || value is "platinum" or "platinum ore") return "platinum";
+        return null;
+    }
+
+    internal static bool TryQueueManualGather(DummyPlayer dp, string requestedTrade)
+    {
+        Player? player = dp.TSPlayer?.TPlayer;
+        if (player == null) return false;
+        string? trade = NormalizeGatherTrade(requestedTrade);
+        if (trade == null) return false;
+
+        int tileType = trade switch
+        {
+            "wood" => TileID.Trees,
+            "stone" => TileID.Stone,
+            "copper" => TileID.Copper,
+            "tin" => TileID.Tin,
+            "iron" => TileID.Iron,
+            "lead" => TileID.Lead,
+            "silver" => TileID.Silver,
+            "tungsten" => TileID.Tungsten,
+            "gold" => TileID.Gold,
+            "platinum" => TileID.Platinum,
+            _ => -1,
+        };
+        if (tileType < 0 || !FindNearestTile(player, tileType, out int x, out int y))
+            return false;
+
+        string arg = GatherOrderArg(player, trade);
+        if (string.IsNullOrWhiteSpace(arg)) return false;
+        dp.HoldPosition = false;
+        BrainHttp.SetOrder(dp.Name, "gather", x, y, arg, 900);
+        return true;
+    }
+
+    internal static bool TryQueueManualFight(DummyPlayer dp, string requestedTarget)
+    {
+        Player? player = dp.TSPlayer?.TPlayer;
+        if (player == null || Main.npc == null) return false;
+        string target = (requestedTarget ?? "nearest").Trim();
+        bool bossOnly = target.Equals("boss", StringComparison.OrdinalIgnoreCase);
+        bool byType = int.TryParse(target, out int npcType);
+
+        NPC? enemy = Main.npc
+            .Where(n => n != null && n.active && !n.friendly && !n.townNPC && n.life > 0 &&
+                        n.type != NPCID.TargetDummy && n.catchItem <= 0)
+            .Where(n => bossOnly ? n.boss :
+                        byType ? n.type == npcType :
+                        target.Length == 0 || target.Equals("nearest", StringComparison.OrdinalIgnoreCase) ||
+                        n.FullName.Contains(target, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(n => Vector2.DistanceSquared(n.Center, player.Center))
+            .FirstOrDefault();
+        if (enemy == null) return false;
+
+        string arg = BuildFightOrderArg(player, enemy);
+        if (string.IsNullOrWhiteSpace(arg)) return false;
+        dp.HoldPosition = false;
+        BrainHttp.SetOrder(dp.Name, "fight",
+            (int)(enemy.Center.X / 16f), (int)(enemy.Center.Y / 16f), arg, 900);
+        return true;
+    }
+
     /// <summary>Гибридная выдача приказывает телу: без WorldGen и серверного движения.</summary>
     internal static void HybridTick(DummyPlayer dp)
     {
@@ -41,6 +116,17 @@ internal static class NeedsDriver
         var plr = dp.TSPlayer.TPlayer;
         string name = dp.TSPlayer.Name;
         var state = BotMemory.Get(name);
+
+        // Explicit client orders take precedence over autonomous needs, enemy
+        // selection and night roaming. They are never replaced every 30 ticks.
+        var activeOrder = BrainHttp.CurrentOrder(name);
+        if (activeOrder.Seq > 0 && !BrainHttp.IsDone(name) &&
+            (activeOrder.Kind is "goto" or "explore" or "gather" or "mine" or "fight" or "jump"))
+        {
+            if (activeOrder.Kind is "explore" or "gather" or "mine" or "fight")
+                BrainHttp.SetOrder(name, activeOrder.Kind, activeOrder.X, activeOrder.Y, activeOrder.Arg, 900);
+            return;
+        }
 
         // Ночной режим держит именно этого бота на месте до рассвета или ухода с поверхности.
         if (dp.NeedsAutoHold)
@@ -59,6 +145,13 @@ internal static class NeedsDriver
                     LogHybrid(name, "rest night: TTL refreshed");
                 return;
             }
+        }
+
+        // A manual stop/afk is a rest order for the genuine client, not a simulated body hold.
+        if (dp.HoldPosition && !dp.NeedsAutoHold)
+        {
+            BrainHttp.SetOrder(name, "rest", 0, 0, "manual-hold", 600);
+            return;
         }
 
         if (plr.statLifeMax2 > 0 && plr.statLife < plr.statLifeMax2 * LowHpFraction)
@@ -201,7 +294,7 @@ internal static class NeedsDriver
         return true;
     }
 
-    private static string GatherOrderArg(Player plr, string trade)
+    internal static string GatherOrderArg(Player plr, string trade)
     {
         bool useAxe = string.Equals(trade, "wood", StringComparison.OrdinalIgnoreCase);
         int power = 0;
@@ -209,7 +302,7 @@ internal static class NeedsDriver
         int selectedSlot = useAxe ? 2 : 1; // Начальный набор: кирка в 1, топор в 2.
         if (plr.inventory != null)
         {
-            // SelectedItem в PlayerControls адресует только hotbar 0..9.
+            // SelectedItem addresses only hotbar slots 0..9.
             for (int slot = 0; slot < plr.inventory.Length && slot < 10; slot++)
             {
                 var item = plr.inventory[slot];
@@ -224,7 +317,7 @@ internal static class NeedsDriver
         return power > 0 ? $"{trade}|{power}|{animation}|{selectedSlot}" : "";
     }
 
-    private static string BuildFightOrderArg(Player plr, NPC enemy)
+    internal static string BuildFightOrderArg(Player plr, NPC enemy)
     {
         Item? weapon = null;
         int weaponSlot = 0;
@@ -454,62 +547,6 @@ internal static class NeedsDriver
         TileID.Anvils => Anvil,
         _ => null,
     };
-
-    /// <summary>Вызывается из Plugin.OnGameUpdate при простое (не чаще раза в 30 тиков).</summary>
-    internal static void Tick(DummyPlayer dp)
-    {
-        try
-        {
-            if (!IsPrimary(dp)) return;
-
-            // Временное удержание (ночь/отступление) снимается само по таймеру.
-            if (dp.NeedsAutoHold)
-            {
-                if (Plugin.Tick >= dp.NeedsHoldUntil)
-                {
-                    dp.HoldPosition = false;
-                    dp.NeedsAutoHold = false;
-                    dp.NeedsHoldUntil = 0;
-                }
-                else return;
-            }
-
-            if (dp.HoldPosition) return;
-            if (Plugin.Tick < dp.NeedsNextTick) return;
-
-            var plr = dp.TSPlayer?.TPlayer;
-            if (plr == null || plr.dead) return;
-            if (GoalDriver.IsActive(dp) || PlanExecutor.Busy)
-            {
-                dp.NeedsNextTick = Plugin.Tick + 10;
-                return;
-            }
-            if (TileDigger.Active(dp))
-            {
-                // Не меняем инструмент/цель, пока идёт ручная копка.
-                dp.NeedsNextTick = Plugin.Tick + 10;
-                return;
-            }
-
-            dp.NeedsNextTick = Plugin.Tick + EvalIntervalTicks;
-            bool acted = Evaluate(dp, plr);
-            if (acted)
-            {
-                dp.NeedsPendingEvent = false;
-                try { BotBridge.OnDeterministicGoalStarted(); }
-                catch (Exception ex) { Plugin.LogError("[needs] event reset failed", ex); }
-            }
-            else
-            {
-                FlushPendingEvent(dp);
-            }
-        }
-        catch (Exception ex)
-        {
-            Plugin.LogError("[needs] tick failed", ex);
-            dp.NeedsNextTick = Plugin.Tick + EvalIntervalTicks;
-        }
-    }
 
     /// <summary>Запомнить результат завершённой цели для анти-зацикливания.</summary>
     internal static void OnGoalFinished(DummyPlayer dp, string kind, string arg, string result)

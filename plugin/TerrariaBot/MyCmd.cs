@@ -100,7 +100,7 @@ internal class MyCmd
                     var d = Fakes[i];
                     if (d == null) continue;
                     var tp = d.TSPlayer?.TPlayer;
-                    Plugin.Log($"status slot={i} name='{d.TSPlayer?.Name}' active={d.Active} playing={d.IsPlaying} hold={d.HoldPosition} follow='{d.Follow?.Name}' pos={(tp != null ? $"({tp.position.X:0},{tp.position.Y:0})" : "?")} jumpFrames={d.JumpFrames}");
+                    Plugin.Log($"status slot={i} name='{d.TSPlayer?.Name}' active={d.Active} playing={d.IsPlaying} hold={d.HoldPosition} follow='{d.Follow?.Name}' pos={(tp != null ? $"({tp.position.X:0},{tp.position.Y:0})" : "?")}");
                 }
                 break;
             default: Help(plr); break;
@@ -119,7 +119,7 @@ internal class MyCmd
         {
             if (!CreateOne())
             {
-                SendMess(plr, "Не удалось создать бота. Проверьте свободные слоты и BotClient.");
+                SendMess(plr, "Не удалось создать бота. Проверьте свободные слоты и настоящий клиент Terraria.");
                 return;
             }
             SendMess(plr, "yichuangjianyigexinjiaren");
@@ -186,8 +186,15 @@ internal class MyCmd
                 return;
             }
 
-            fake.GameLoop("127.0.0.1", Netplay.ListenPort, TShock.Config.Settings.ServerPassword);
-            SendMess(plr, $"yizhonglianjiaren #{index}");
+            fake.UseExternalBody();
+            HybridBodies.Add(fake);
+            if (!BotCmd.StartBody(fake.Name))
+            {
+                HybridBodies.Remove(fake.Name);
+                SendMess(plr, $"Не удалось запустить настоящий клиент Terraria для '{fake.Name}'.");
+                return;
+            }
+            SendMess(plr, $"Запускаю настоящий клиент для бота #{index} ({fake.Name})...");
             return;
         }
 
@@ -214,7 +221,7 @@ internal class MyCmd
 
             if (!AddDummy(info))
             {
-                SendMess(plr, $"Не удалось запустить бота '{name}'. Проверьте BotClient и свободные слоты.");
+                SendMess(plr, $"Не удалось запустить бота '{name}'. Проверьте путь к настоящему клиенту Terraria и свободные слоты.");
                 return;
             }
             SendMess(plr, $"{name} zhengzailianjie...");
@@ -510,42 +517,15 @@ internal class MyCmd
             RoleLocked = f.RoleLocked,
             RoleTier = f.RoleLocked ? f.RoleTier : -1,
         };
-        if (Config.HybridMode)
+        dp.UseExternalBody();
+        HybridBodies.Add(dp);
+        if (!BotCmd.StartBody(dp.Name))
         {
-            dp.UseExternalBody();
-            HybridBodies.Add(dp);
-            if (!BotCmd.StartBody(dp.Name))
-            {
-                HybridBodies.Remove(dp.Name);
-                try { dp.Close(); } catch { }
-                return false;
-            }
-            return true;
-        }
-
-        // Регистрируем обработчики до запуска сетевого цикла, чтобы не потерять
-        // быстрые LoadPlayer/StartPlaying пакеты при подключении.
-        dp.On<StartPlaying>(_ =>
-        {
-            StartingKit.Apply(dp);
-        });
-
-        dp.On<LoadPlayer>(p =>
-        {
-            Fakes[p.PlayerSlot] = dp;
-        });
-
-        try
-        {
-            dp.GameLoop("127.0.0.1", Netplay.ListenPort, TShock.Config.Settings.ServerPassword);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.LogError($"[fake] unable to start dummy '{dp.Name}'", ex);
+            HybridBodies.Remove(dp.Name);
             try { dp.Close(); } catch { }
             return false;
         }
+        return true;
     }
     #endregion
 

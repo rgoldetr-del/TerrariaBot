@@ -50,7 +50,7 @@ internal class Configuration
     [JsonProperty("HybridMode", Order = 81)]
     public bool HybridMode { get; set; } = true;
     [JsonProperty("UseGenuineClient", Order = 82)]
-    public bool UseGenuineClient { get; set; } = false;
+    public bool UseGenuineClient { get; set; } = true;
     [JsonProperty("GenuineClientLauncherPath", Order = 83)]
     public string GenuineClientLauncherPath { get; set; } = "";
     [JsonProperty("GenuineClientGameDirectory", Order = 84)]
@@ -190,13 +190,15 @@ internal class Configuration
     {
         bool changed = false;
 
-        // Genuine Terraria input execution depends on the hybrid brain/order driver.
-        // Do not silently start the old BotClient path when the operator enables it.
-        if (UseGenuineClient && !HybridMode)
+        // The only supported runtime is a genuine Terraria desktop client.
+        // Keep legacy JSON keys for migration compatibility, but never permit the
+        // old BotClient simulator or non-client body to be selected by config.
+        if (!UseGenuineClient || !HybridMode)
         {
+            UseGenuineClient = true;
             HybridMode = true;
             changed = true;
-            TShock.Log.ConsoleInfo($"[{PluginName}] UseGenuineClient requires HybridMode; HybridMode was enabled automatically");
+            TShock.Log.ConsoleInfo($"[{PluginName}] migrated to genuine Terraria client mode; legacy simulated BotClient mode is disabled");
         }
 
         int ClampInt(int value, int min, int max, string key)

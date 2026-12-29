@@ -1,76 +1,60 @@
 # TerrariaBot
 
-Игровой бот для Terraria 1.4.6.2 (TShock 6.2.2 / Terraria API 2.1), оформленный как
-TShock-плагин. Проект является форком **FakePlayer** и распространяется под лицензией
-**GPLv3** (см. `LICENSE` и `plugin/TerrariaBot/LICENSE`).
+Бот для Terraria 1.4.6.2 / TShock. Плагин принимает решения, планирует действия и управляет **настоящим графическим клиентом Terraria.exe**. Движение и игровая физика выполняются только самой Terraria.
 
 ## Архитектура
 
-Основной режим: гибридный. Плагин принимает решения и хранит память,
-а отдельный `BotClient` является реальным клиентом, выполняющим физику и пакетные
-действия. По умолчанию `"HybridMode": true`; серверный игровой цикл не управляет
-движением и боем тел. HTTP-мост направляет приказы через `/order`.
-Откат до гибридного режима выполняется через git revert соответствующего релизного коммита.
+~~~text
+Чат / события мира
+       |
+       v
+TShock plugin + NeedsDriver
+       |  цель / приказ
+       v
+GenuineClientManager
+       |  реальные клавиши через Named Pipe
+       v
+ClientAdapter внутри процесса Terraria.exe
+       |
+       v
+Terraria PlayerInput -> физика / коллизии / прыжки / урон / отбрасывание
+       |
+       v
+TShock server (авторитетный мир, NPC, инвентарь, авторизация)
+~~~
 
-Бот — это **детерминированный исполнитель**, а локальная LLM (Qwen 3B через llama.cpp)
-выступает только **диспетчером** чата и выбора целей. LLM не обязательна для поведения
-бота: при выключенной LLM бот продолжает работать за счёт детерминированного слоя.
-Обычный графический `Terraria.exe` для работы бота не нужен: он подключается к серверу
-через отдельный `BotClient.dll`.
+- **Terraria.exe** — единственный исполнитель движения. Плагин не задаёт игроку position/velocity, не рассчитывает физику и не посылает самописные PlayerControls.
+- **ClientAdapter** получает клавиши Left, Right, Jump, UseItem и применяет их в игровом тике. Телеметрия x/y/vx/vy читается из реального локального игрока.
+- **GenuineClientManager** преобразует приказ бота в ввод клавиш. При планировании использует настоящую телеметрию клиента, а не запаздывающую серверную копию позиции.
+- **PathFinder** — только A* по тайлам карты. Он не перемещает игрока и не подменяет физику.
+- **TShock** остаётся авторитетом для NPC, тайлов, аккаунтов, инвентаря и серверного состояния.
 
-```
-чат игрока / события мира
-        │
-        ▼
-  LLM-диспетчер (опционально) ──► BotAction / план (fn + arg)
-        │
-        ▼
-  PlanExecutor / GoalDriver / NeedsDriver
-        │
-        ├── PathFinder + PathExecutor  (поиск пути и движение)
-        ├── TileDigger / Builder       (копка и стройка)
-        ├── CombatActions / WorldActions (команды телу)
-        └── CraftHandler / ChestHandler / ItemHandler
-        │
-        ▼
-  TrClient (пакеты протокола) ◄──► TShock-сервер
-```
+Старые исполняющие реализации BotClient, TrClient, GoalDriver, PathExecutor, TileDigger и серверный Builder удалены. Fallback на самодельное тело или сетевую имитацию движения отсутствует. В конфигурации UseGenuineClient и HybridMode автоматически мигрируют в true.
 
-- **Детерминированный слой**: цели `GATHER`, `FIGHT`, `EXPLORE`, `GOTO`, `BUILD`,
-  `DIG`, крафт и лечение выполняются кодом по состоянию мира.
-- **LLM-слой**: разбирает сообщения чата и предлагает следующую цель; при ошибке или
-  недоступности модели срабатывает детерминированный fallback.
-- **Память и стадии**: `BotMemory` хранит дневник, доверие и запомненные места,
-  `StageManager` отслеживает стадию прогресса (дерево → медь → железо → хардмод).
+## Сборка
 
-## Быстрый старт
+Нужен .NET 9 SDK и подготовленная сборка TShock 1.4.6.2.
 
-Требования: .NET 9 SDK, Windows PowerShell, подготовленный каталог TShock 1.4.6
-(см. `docs/RUNBOOK.md`).
-
-Сборка плагина против локальных DLL TShock (каталог сервера не хранится в Git):
-
-```powershell
+~~~powershell
 .\scripts\build-plugin.ps1 -TShockRoot "D:\путь\к\TShock\bin\Release\net9.0"
-```
+~~~
 
-При необходимости можно передать точные пути через параметры `-TShockApiDll` и
-`-TerrariaServerDll`. Подробности — в [docs/RUNBOOK.md](docs/RUNBOOK.md).
+Или передай точные DLL через параметры -TShockApiDll и -TerrariaServerDll. Подробности — в docs/RUNBOOK.md и docs/CLIENT_ADAPTER_TESTING.md.
 
-Деплой — копирование `plugin\TerrariaBot\bin\Release\net9.0\TerrariaBot.dll` в
-`ServerPlugins\` сервера TShock. Подробные пути, запуск сервера, локальная LLM,
-команды `bt` и smoke-тесты описаны в [docs/RUNBOOK.md](docs/RUNBOOK.md).
+Runtime клиента скачивается как артефакт TerrariaBot-ClientRuntime из GitHub Actions. Артефакт содержит ClientLauncher.exe и ClientAdapter.dll, но не содержит Terraria.exe и игровых ресурсов. Нужна отдельная записываемая копия установленной Terraria 1.4.6.2.
 
-## Структура
+## Команды
 
-| Путь | Назначение |
-|---|---|
-| `plugin/TerrariaBot/` | исходники плагина (C#, net9.0) |
-| `plugin/TerrariaBot/lib/` | обязательные DLL для сборки (TrProtocol, FixShock) |
-| `scripts/` | вспомогательные и smoke-скрипты (`llm-smoke.py`, `bot-smoke.py`, `wiki-smoke.py`) |
-| `docs/` | `RUNBOOK.md` и отчёты |
+/bot add запускает настоящего клиента. Для тестирования навигации доступны приказы GOTO, EXPLORE, FIGHT, GATHER, DIG, JUMP, STOP. Пока одновременно поддерживается один настоящий клиент.
 
-## Лицензия
+## Репозиторий
 
-GPLv3. Исходная идея и код-основа — FakePlayer; изменения распространяются на тех же
-условиях. Полный текст лицензии — в файле `LICENSE`.
+- plugin/TerrariaBot/ — TShock-плагин.
+- client/ClientAdapter/ — ввод/телеметрия внутри настоящего клиента Terraria.
+- client/ClientLauncher/ — запуск настоящего Terraria.exe с адаптером.
+- shared/ — IPC и контракты.
+- tools/ — автономные protocol/navigation harness.
+- scripts/ — сборка и локальные проверки.
+- docs/ — runbook и инструкция тестирования.
+
+Лицензия: GPLv3 (см. LICENSE).

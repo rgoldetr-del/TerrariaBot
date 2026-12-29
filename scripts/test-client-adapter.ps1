@@ -73,6 +73,11 @@ Invoke-Checked -FilePath $dotnet -Arguments @(
     "--configuration", "Release", "--no-build", "--", "--selftest"
 )
 
+& (Join-Path $PSScriptRoot "test-genuine-client-architecture.ps1")
+if ($LASTEXITCODE -ne 0) {
+    throw "Genuine-client architecture check failed with exit code $LASTEXITCODE"
+}
+
 $launcher = Join-Path $repoRoot "client/ClientLauncher/bin/Release/net48/ClientLauncher.exe"
 $harness = Join-Path $repoRoot "tools/AdapterPipeHarness/bin/Release/net9.0/AdapterPipeHarness.dll"
 $runtimeHarness = Join-Path $repoRoot "tools/ClientRuntimePipeHarness/bin/Release/net9.0/ClientRuntimePipeHarness.dll"

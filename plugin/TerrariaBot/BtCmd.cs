@@ -195,7 +195,7 @@ internal static class BtCmd
             fake != null && fake.Active && fake.IsPlaying && fake.TSPlayer?.Active == true);
         if (!hasActiveBot)
         {
-            Reply(args, "no active bot yet; wait until BotClient joins the world");
+            Reply(args, "no active bot yet; wait until the genuine Terraria client logs in");
             return;
         }
 

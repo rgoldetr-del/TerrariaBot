@@ -1,6 +1,4 @@
 using TShockAPI;
-using System.Diagnostics;
-using System.Text;
 using static FakePlayer.Plugin;
 
 namespace FakePlayer;
@@ -13,7 +11,6 @@ internal static class BotCmd
 {
     public const string cmd = "bot";
     public const string Perm = "fake.admin";
-    private static readonly Dictionary<string, Process> BodyProcesses = new(StringComparer.OrdinalIgnoreCase);
 
     internal static void MainCmd(CommandArgs args)
     {
@@ -26,7 +23,7 @@ internal static class BotCmd
             {
                 int count = 1;
                 if (args.Parameters.Count > 1 && int.TryParse(args.Parameters[1], out int n))
-                    count = Math.Clamp(n, 1, 4);
+                    count = Math.Clamp(n, 1, 1);
                 int okCount = 0;
                 for (int i = 0; i < count; i++)
                 {
@@ -135,9 +132,7 @@ internal static class BotCmd
                     }
                     foreach (var info in all.OrderBy(f => f.Name, StringComparer.Ordinal))
                         Reply(args, FormatCreds(info));
-                    Reply(args, Config.UseGenuineClient
-                        ? "launch: /bot add starts the genuine Terraria client; configure ClientLauncher/game-copy paths in the plugin config."
-                        : "launch: BotClient --name \"<name>\" --password \"<password>\" --brain-url http://127.0.0.1:7778");
+                    Reply(args, "launch: /bot add starts the genuine Terraria client; configure ClientLauncher and writable game-copy paths in the plugin config.");
                     break;
                 }
                 var found = DummyInfo.LoadAll()
@@ -160,11 +155,13 @@ internal static class BotCmd
     private static string FormatCreds(FInfo f)
         => $"creds: name=\"{f.Name}\" password=\"{f.Password}\" uuid=\"{f.UUID}\" team={f.Team}";
 
+    /// <summary>Start only a real Terraria.exe controlled by ClientAdapter.</summary>
     internal static bool StartBody(string name)
     {
         try
         {
-            if (IsBodyRunning(name)) return true;
+            if (GenuineClientManager.IsRunning(name))
+                return true;
 
             var info = DummyInfo.Load(name);
             if (info == null)
@@ -172,128 +169,23 @@ internal static class BotCmd
                 Plugin.Log($"[bot] account profile not found for '{name}'");
                 return false;
             }
-            if (Config.UseGenuineClient)
-                return GenuineClientManager.Start(name, info);
 
-            string? dll = FindBotClient();
-            if (dll == null)
-            {
-                Plugin.Log($"[bot] тело не найдено для '{name}', BotClient.dll отсутствует");
-                return false;
-            }
-            // Подключаем BotClient к тому же endpoint, на котором реально слушает Terraria.
-            // Пароль сервера и пароль аккаунта имеют разное назначение и не взаимозаменяемы.
-            var psi = new ProcessStartInfo
-            {
-                FileName = "dotnet",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-            };
-            psi.ArgumentList.Add(dll);
-            psi.ArgumentList.Add("--host");
-            psi.ArgumentList.Add("127.0.0.1");
-            psi.ArgumentList.Add("--port");
-            psi.ArgumentList.Add(Terraria.Netplay.ListenPort.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            psi.ArgumentList.Add("--name");
-            psi.ArgumentList.Add(name);
-            psi.ArgumentList.Add("--password");
-            psi.ArgumentList.Add(info.Password ?? "");
-            psi.ArgumentList.Add("--uuid");
-            psi.ArgumentList.Add(info.UUID);
-            psi.ArgumentList.Add("--brain-url");
-            psi.ArgumentList.Add($"http://127.0.0.1:{Config.BrainPort}");
-
-            string serverPassword = TShock.Config.Settings.ServerPassword ?? "";
-            if (!string.IsNullOrEmpty(serverPassword))
-            {
-                psi.ArgumentList.Add("--server-password");
-                psi.ArgumentList.Add(serverPassword);
-            }
-            
-            
-            var process = new Process { StartInfo = psi };
-            process.OutputDataReceived += (_, eventArgs) =>
-                ForwardBodyLog(name, eventArgs.Data, isError: false);
-            process.ErrorDataReceived += (_, eventArgs) =>
-                ForwardBodyLog(name, eventArgs.Data, isError: true);
-
-            if (!process.Start())
-            {
-                process.Dispose();
-                Plugin.Log($"[bot] Process.Start returned false for '{name}'");
-                return false;
-            }
-
-            BodyProcesses[name] = process;
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-            Plugin.Log($"[bot] process started name='{name}' pid={process.Id} dll='{dll}' stdout/stderr capture=on");
-            return true;
+            return GenuineClientManager.Start(name, info);
         }
         catch (Exception ex)
         {
-            Plugin.LogError($"[bot] process start failed name='{name}'", ex);
+            Plugin.LogError($"[bot] genuine Terraria client start failed name='{name}'", ex);
             return false;
         }
     }
 
-    private static void ForwardBodyLog(string name, string? message, bool isError)
-    {
-        if (string.IsNullOrWhiteSpace(message)) return;
-
-        if (isError)
-        {
-            Plugin.LogError($"[body:{name}] {message}");
-            return;
-        }
-
-        // Keep normal world-section and telemetry chatter out of the server log,
-        // but expose the network/combat lifecycle needed to diagnose hybrid bodies.
-        bool important =
-            message.Contains("[combat]", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("[net]", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("[spawn]", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("[ошибка]", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("критическая ошибка", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("подключение установлено", StringComparison.OrdinalIgnoreCase);
-
-        if (important)
-            Plugin.Log($"[body:{name}] {message}");
-    }
-
-    /// <summary>Обслужить жизненный цикл внешних клиентов и отсоединить завершившиеся тела.</summary>
+    /// <summary>Update lifecycle of genuine Terraria client processes.</summary>
     internal static void UpdateBodies()
     {
         foreach (string name in GenuineClientManager.Update())
         {
             HybridBodies.Remove(name);
             BrainHttp.RemoveBot(name);
-            int fakeIndex = Array.FindIndex(Fakes, fake =>
-                fake != null && fake.External &&
-                string.Equals(fake.Name, name, StringComparison.OrdinalIgnoreCase));
-            if (fakeIndex >= 0 && Fakes[fakeIndex] is DummyPlayer dummy)
-            {
-                try { dummy.Close(); } catch { }
-                Fakes[fakeIndex] = null;
-            }
-        }
-
-        foreach (var (name, process) in BodyProcesses.ToArray())
-        {
-            bool exited;
-            try { exited = process.HasExited; }
-            catch { exited = true; }
-            if (!exited) continue;
-
-            try { process.Dispose(); } catch { }
-            BodyProcesses.Remove(name);
-            HybridBodies.Remove(name);
-            BrainHttp.RemoveBot(name);
-
             int index = Array.FindIndex(Fakes, fake =>
                 fake != null && fake.External &&
                 string.Equals(fake.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -302,83 +194,19 @@ internal static class BotCmd
                 try { dummy.Close(); } catch { }
                 Fakes[index] = null;
             }
-
-            Plugin.LogError($"[body] BotClient process for '{name}' exited; hybrid player detached");
         }
     }
 
-    internal static bool IsBodyRunning(string name)
-    {
-        if (GenuineClientManager.IsRunning(name)) return true;
-        if (!BodyProcesses.TryGetValue(name, out var process)) return false;
-        try
-        {
-            if (!process.HasExited) return true;
-        }
-        catch { }
-        try { process.Dispose(); } catch { }
-        BodyProcesses.Remove(name);
-        return false;
-    }
+    internal static bool IsBodyRunning(string name) => GenuineClientManager.IsRunning(name);
 
     internal static bool StopBodyFor(string name)
     {
-        bool stopped = StopBody(name);
-        if (!stopped)
-            BrainHttp.RemoveBot(name);
+        bool stopped = GenuineClientManager.Stop(name);
+        BrainHttp.RemoveBot(name);
         return stopped;
     }
 
-    private static string? FindBotClient()
-    {
-        var roots = new[] { Environment.CurrentDirectory, AppContext.BaseDirectory }
-            .Distinct(StringComparer.OrdinalIgnoreCase);
-        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string root in roots)
-        {
-            var directory = new DirectoryInfo(root);
-            while (directory != null)
-            {
-                string[] candidates =
-                [
-                    Path.Combine(directory.FullName, "BotClient.dll"),
-                    Path.Combine(directory.FullName, "client", "BotClient", "bin", "Release", "net9.0", "BotClient.dll"),
-                ];
-                foreach (string candidate in candidates)
-                {
-                    string fullPath = Path.GetFullPath(candidate);
-                    if (visited.Add(fullPath) && File.Exists(fullPath)) return fullPath;
-                }
-                directory = directory.Parent;
-            }
-        }
-        return null;
-    }
-
-    private static bool StopBody(string name)
-    {
-        if (GenuineClientManager.Stop(name))
-        {
-            BrainHttp.RemoveBot(name);
-            return true;
-        }
-        if (!BodyProcesses.TryGetValue(name, out var process)) return false;
-        try
-        {
-            if (!process.HasExited) process.Kill(entireProcessTree: true);
-            process.Dispose();
-        }
-        catch (Exception ex) { Plugin.LogError($"[bot] process stop failed name='{name}'", ex); }
-        BodyProcesses.Remove(name);
-        BrainHttp.RemoveBot(name);
-        return true;
-    }
-
-    internal static void StopAllBodies()
-    {
-        GenuineClientManager.StopAll();
-        foreach (string name in BodyProcesses.Keys.ToArray()) StopBody(name);
-    }
+    internal static void StopAllBodies() => GenuineClientManager.StopAll();
 
     private static void Reply(CommandArgs args, string text)
     {

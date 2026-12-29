@@ -8,7 +8,7 @@ using TerrariaBot.Contracts;
 
 namespace FakePlayer;
 
-/// <summary>Локальный HTTP-контракт между серверным мозгом и отдельными BotClient.</summary>
+/// <summary>Внутренний контракт между серверным мозгом и менеджером настоящего Terraria-клиента.</summary>
 internal static class BrainHttp
 {
     private sealed record BrainOrder(

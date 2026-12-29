@@ -21,6 +21,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Assert genuine Terraria client is the only movement runtime
+        shell: pwsh
+        run: '& scripts/test-genuine-client-architecture.ps1'
+
       - name: Validate PowerShell launch scripts
         shell: pwsh
         run: |
@@ -195,12 +199,6 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 9.0.x
-
-      - name: Build BotClient
-        run: dotnet build client/BotClient/BotClient.csproj --configuration Release
-
-      - name: Run BotClient selftest
-        run: dotnet run --project client/BotClient/BotClient.csproj --configuration Release --no-build -- --selftest
 
       - name: Setup Python
         uses: actions/setup-python@v5
