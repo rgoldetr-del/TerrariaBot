@@ -53,7 +53,7 @@ namespace Terraria
         public bool active { get; set; }
         public int life { get; set; }
         public int type { get; set; }
-        public Vector Center { get; } = new();
+        public Vector2 Center { get; } = new(0, 0);
     }
 
     internal sealed class Player
