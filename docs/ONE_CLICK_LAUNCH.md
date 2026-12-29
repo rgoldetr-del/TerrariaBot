@@ -22,7 +22,7 @@
 
 ## Команда боту
 
-Поле «Тестовая команда боту через чат» отправляет `bt ask <текст>` через консоль TShock от имени первого подключённого обычного игрока. Игрок должен быть в мире; так команда проходит через тот же whitelist, cooldown и чат/LLM bridge, что и обычная реплика, при этом бот не произносит собственную команду вслух. Примеры:
+Поле «Тестовая команда боту через чат» отправляет `bt ask <текст>` через REST-команду TShock от имени первого подключённого обычного игрока. Игрок должен быть в мире; так команда проходит через тот же whitelist, cooldown и чат/LLM bridge, что и обычная реплика, при этом бот не произносит собственную команду вслух. Примеры:
 
     бот добудь дерево
     бот копай вниз
@@ -47,7 +47,7 @@
     dotnet build client\BotClient\BotClient.csproj -c Release
     .\scripts\build-plugin.ps1 -TShockRoot "vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0"
 
-Плагин должен лежать в `vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0\ServerPlugins\TerrariaBot.dll`, BotClient — в `client\BotClient\bin\Release\net9.0\BotClient.dll`. Для окна клиента также нужны `local\Terraria1462Bot\Terraria.exe`, `local\adapter-bot.json` и собранный `client\ClientLauncher\bin\Release\net48\ClientLauncher.exe`.
+Плагин должен лежать в `vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0\ServerPlugins\TerrariaBot.dll`, BotClient — в `client\BotClient\bin\Release\net9.0\BotClient.dll`.
 
 Обычный клиент Terraria больше не запускается из панели. Для проверки чата от имени человека его можно отдельно открыть через Steam и подключить к `127.0.0.1:7777`. Это персонаж игрока, а не бот. Игровой бот создаётся командой `bot add` и работает через `BotClient.dll`; обычный `Terraria.exe` ему не нужен.
 

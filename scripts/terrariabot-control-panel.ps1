@@ -604,18 +604,20 @@ function Stop-TShock {
         Start-Sleep -Milliseconds 750
     }
 
+    if ((Test-ProcessRunning $targetProcess) -and
+        ($null -eq $response -or -not (Test-TShockRestSuccess $response))) {
+        Add-PanelLog 'REST API TShock не подтвердил остановку. Сервер оставлен работать; принудительное завершение запрещено.'
+        return $false
+    }
+
     try {
         if (-not $targetProcess.WaitForExit(30000)) {
-            if ($null -eq $response -or $response.StatusCode -eq 0) {
-                Add-PanelLog 'REST API TShock не ответил на запрос остановки. Сервер оставлен работать; принудительное завершение запрещено.'
-            } else {
-                Add-PanelLog 'TShock не завершился после REST-запроса. Сервер оставлен работать; принудительное завершение запрещено.'
-            }
+            Add-PanelLog 'TShock не завершился после REST-запроса. Сервер оставлен работать; принудительное завершение запрещено.'
             return $false
         }
     }
     catch {
-        Add-PanelLog "Не удалось дождаться завершения TShock PID=$processId: $($_.Exception.Message)"
+        Add-PanelLog "Не удалось дождаться завершения TShock PID=${processId}: $($_.Exception.Message)"
         return $false
     }
 
@@ -921,7 +923,7 @@ $sendButton.Add_Click({
     Invoke-PanelSafely -Operation 'Send bot command' -Action {
     $message = $script:ChatInput.Text.Trim()
     if ([string]::IsNullOrWhiteSpace($message)) { return }
-    if (-not $script:BotCheck.Checked -or -not (Test-ProcessRunning $script:ServerProcess)) {
+    if (-not $script:BotCheck.Checked -or -not (Get-ActiveTShockRestSettings)) {
         [System.Windows.Forms.MessageBox]::Show($script:Form, 'Сначала запусти TShock и игрового бота.', 'Бот не запущен', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
         return
     }
