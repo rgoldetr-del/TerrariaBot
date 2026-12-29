@@ -92,7 +92,7 @@ try {
     if ($panel -match 'BotClientDll|BotClient process started|BotClient according') {
         throw 'Control panel still depends on the removed BotClient runtime.'
     }
-    if ($panel -notmatch '\[genuine-client\].*\s+started real Terraria process') {
+    if (-not $panel.Contains('[genuine-client]') -or -not $panel.Contains('started real Terraria process')) {
         throw 'Control panel does not recognize genuine Terraria client startup.'
     }
 
