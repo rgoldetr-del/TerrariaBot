@@ -24,23 +24,30 @@ Terraria.exe — единственный исполнитель движени�
 
 Старые BotClient, TrClient, GoalDriver, PathExecutor, TileDigger и серверный Builder удалены. Fallback на самодельную физику отсутствует. UseGenuineClient и HybridMode сохраняются для совместимости старых конфигов, но принудительно устанавливаются в true.
 
-## Сборка плагина
+## Сборка и установка плагина с адаптером
 
-В PowerShell из корня проекта, используя DLL именно твоей сборки TShock:
+Нужен .NET 9 SDK, Git и локальная сборка TShock 1.4.6.2. Перед установкой штатно останови TShock и закрой активный клиент бота. Из корня репозитория выполни одну команду:
 
 ~~~powershell
-$wd = (Resolve-Path ".\vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0").Path
-$api = Join-Path $wd "ServerPlugins\TShockAPI.dll"
-$terraria = Join-Path $wd "bin\TerrariaServer.dll"
-
-if (-not (Test-Path $api)) { throw "Missing $api" }
-if (-not (Test-Path $terraria)) { throw "Missing $terraria" }
-
-.\scripts\build-plugin.ps1 -TShockApiDll $api -TerrariaServerDll $terraria
-Copy-Item ".\plugin\TerrariaBot\bin\Release\net9.0\TerrariaBot.dll" (Join-Path $wd "ServerPlugins\TerrariaBot.dll") -Force
+.\scripts\update-build-deploy.ps1
 ~~~
 
-Не используй DLL из obj/ref, тестовых проектов или другой версии Terraria/TShock.
+Скрипт:
+
+1. Проверяет, что отслеживаемые файлы Git не изменены, переключается на `main` и выполняет `git pull --ff-only origin main`.
+2. Находит `TShockAPI.dll` и `TerrariaServer.dll` в локальном каталоге `vendor/TShock-1.4.6`.
+3. Читает `GenuineClientLauncherPath` из `peizhiwenjian.json`, чтобы найти реальный каталог `ClientLauncher.exe` и `ClientAdapter.dll`.
+4. Собирает плагин против точных DLL твоей сборки TShock и отдельно собирает ClientAdapter (.NET Framework 4.8, x86).
+5. Сохраняет предыдущие DLL в `local/deploy-backups/<дата-время>` и заменяет `TerrariaBot.dll` в `ServerPlugins` и `ClientAdapter.dll` рядом с `ClientLauncher.exe`.
+
+При нестандартном расположении TShock передай `-TShockRoot`; если конфиг плагина хранится вне каталога TShock, передай `-PluginConfigPath`. Например:
+
+~~~powershell
+.\scripts\update-build-deploy.ps1 -TShockRoot "D:\TShock\bin\Release\net9.0"
+.\scripts\update-build-deploy.ps1 -PluginConfigPath "D:\TShock\tshock\TerrariaBot\peizhiwenjian.json"
+~~~
+
+Не используй DLL из `obj/ref`, тестовых проектов или другой версии Terraria/TShock. Для отдельных сборочных проверок без Git pull можно выполнить `.scripts\update-build-deploy.ps1 -SkipGitPull`.
 
 ## Автоматические проверки
 

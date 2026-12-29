@@ -1,0 +1,342 @@
+[CmdletBinding()]
+param(
+    [string]$TShockRoot = $env:TSHOCK_ROOT,
+    [string]$PluginConfigPath,
+    [string]$TShockApiDll,
+    [string]$TerrariaServerDll,
+    [ValidateSet("Debug", "Release")]
+    [string]$Configuration = "Release",
+    [switch]$SkipGitPull,
+    [switch]$SkipBackup
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$git = Get-Command git -ErrorAction Stop
+$dotnet = Get-Command dotnet -ErrorAction Stop
+$timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
+
+function Write-Stage {
+    param([Parameter(Mandatory = $true)][string]$Message)
+    Write-Host ""
+    Write-Host ("=== " + $Message + " ===") -ForegroundColor Cyan
+}
+
+function Invoke-GitChecked {
+    param([Parameter(Mandatory = $true)][string[]]$Arguments)
+    & $git.Source -C $repoRoot @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "git $($Arguments -join ' ') завершился с кодом $LASTEXITCODE."
+    }
+}
+
+function Resolve-RequiredDll {
+    param(
+        [string]$ExplicitPath,
+        [string]$Root,
+        [string]$FileName,
+        [string[]]$PreferredPaths
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitPath)) {
+        $candidate = $ExplicitPath
+        if (-not [IO.Path]::IsPathRooted($candidate)) {
+            $candidate = Join-Path $repoRoot $candidate
+        }
+        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            throw "$FileName не найден: $candidate"
+        }
+        $resolved = (Resolve-Path -LiteralPath $candidate).Path
+        if ([IO.Path]::GetFileName($resolved) -ine $FileName) {
+            throw "Ожидался файл $FileName, получен: $resolved"
+        }
+        return $resolved
+    }
+
+    foreach ($relativePath in $PreferredPaths) {
+        $candidate = Join-Path $Root $relativePath
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            return (Resolve-Path -LiteralPath $candidate).Path
+        }
+    }
+
+    $matches = @(Get-ChildItem -LiteralPath $Root -Filter $FileName -File -Recurse -ErrorAction SilentlyContinue)
+    if ($matches.Count -eq 1) {
+        return $matches[0].FullName
+    }
+    if ($matches.Count -gt 1) {
+        $found = ($matches | ForEach-Object { "  $($_.FullName)" }) -join [Environment]::NewLine
+        throw ("Найдено несколько файлов " + $FileName + ". Передай точный путь параметром." + [Environment]::NewLine + $found)
+    }
+
+    throw "Не найден $FileName в '$Root'. Проверь TShockRoot или передай точный путь."
+}
+
+function Read-PluginConfig {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Конфиг плагина не найден: $Path"
+    }
+
+    try {
+        $json = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+        $config = $json | ConvertFrom-Json
+    }
+    catch {
+        throw "Не удалось прочитать JSON конфигурации '$Path': $($_.Exception.Message)"
+    }
+
+    $launcherProperty = $config.PSObject.Properties |
+        Where-Object { $_.Name -ieq "GenuineClientLauncherPath" } |
+        Select-Object -First 1
+    if ($null -eq $launcherProperty -or [string]::IsNullOrWhiteSpace([string]$launcherProperty.Value)) {
+        throw "В '$Path' не заполнен GenuineClientLauncherPath. Укажи путь к ClientLauncher.exe в конфиге плагина."
+    }
+
+    $launcher = [string]$launcherProperty.Value
+    if (-not [IO.Path]::IsPathRooted($launcher)) {
+        $launcher = Join-Path (Split-Path -Parent $Path) $launcher
+    }
+    $launcher = [IO.Path]::GetFullPath($launcher)
+
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+        throw "ClientLauncher.exe из GenuineClientLauncherPath не найден: $launcher"
+    }
+    if ([IO.Path]::GetFileName($launcher) -ine "ClientLauncher.exe") {
+        throw "GenuineClientLauncherPath должен указывать на ClientLauncher.exe, сейчас: $launcher"
+    }
+
+    return [pscustomobject]@{
+        ConfigPath = (Resolve-Path -LiteralPath $Path).Path
+        LauncherPath = $launcher
+        RuntimeDirectory = (Split-Path -Parent $launcher)
+    }
+}
+
+function Find-PluginConfig {
+    param(
+        [string]$ExplicitPath,
+        [string]$Root
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitPath)) {
+        $candidate = $ExplicitPath
+        if (-not [IO.Path]::IsPathRooted($candidate)) {
+            $candidate = Join-Path $repoRoot $candidate
+        }
+        return Read-PluginConfig -Path ([IO.Path]::GetFullPath($candidate))
+    }
+
+    $expected = Join-Path $Root "tshock\TerrariaBot\peizhiwenjian.json"
+    if (Test-Path -LiteralPath $expected -PathType Leaf) {
+        return Read-PluginConfig -Path $expected
+    }
+
+    $found = @(Get-ChildItem -LiteralPath $Root -Filter "peizhiwenjian.json" -File -Recurse -ErrorAction SilentlyContinue)
+    $valid = @()
+    foreach ($file in $found) {
+        try {
+            $valid += Read-PluginConfig -Path $file.FullName
+        }
+        catch {
+            # Ignore unrelated or incomplete configs. Use -PluginConfigPath if the
+            # server keeps its save directory outside TShockRoot.
+        }
+    }
+
+    if ($valid.Count -eq 1) {
+        return $valid[0]
+    }
+    if ($valid.Count -gt 1) {
+        $foundPaths = ($valid | ForEach-Object { "  $($_.ConfigPath) -> $($_.LauncherPath)" }) -join [Environment]::NewLine
+        throw ("Найдено несколько конфигов TerrariaBot. Передай -PluginConfigPath:" + [Environment]::NewLine + $foundPaths)
+    }
+
+    throw @"
+Не удалось найти конфиг плагина peizhiwenjian.json с заполненным GenuineClientLauncherPath.
+Проверялся каталог: $Root
+Ожидаемый путь: $expected
+
+Запусти TShock с плагином хотя бы один раз и укажи абсолютный GenuineClientLauncherPath.
+Если каталог сохранений находится отдельно, передай -PluginConfigPath с полным путём к peizhiwenjian.json.
+"@
+}
+
+Push-Location $repoRoot
+try {
+    Write-Stage "1/6: обновление main"
+
+    if (-not $SkipGitPull) {
+        $topLevel = (& $git.Source -C $repoRoot rev-parse --show-toplevel)
+        if ($LASTEXITCODE -ne 0) {
+            throw "Каталог не является Git-репозиторием: $repoRoot"
+        }
+        if ([IO.Path]::GetFullPath($topLevel.Trim()) -ne [IO.Path]::GetFullPath($repoRoot)) {
+            throw "Git root не совпадает с каталогом проекта: $topLevel"
+        }
+
+        $dirty = @(& $git.Source -C $repoRoot status --porcelain --untracked-files=no)
+        if ($LASTEXITCODE -ne 0) {
+            throw "Не удалось проверить состояние Git."
+        }
+        if ($dirty.Count -gt 0) {
+            throw ("Есть изменённые отслеживаемые файлы. Сохрани или закоммить их перед обновлением:" + [Environment]::NewLine + ($dirty -join [Environment]::NewLine))
+        }
+
+        $branch = (& $git.Source -C $repoRoot branch --show-current)
+        if ($LASTEXITCODE -ne 0) {
+            throw "Не удалось определить текущую Git-ветку."
+        }
+        if ($branch.Trim() -ne "main") {
+            Invoke-GitChecked -Arguments @("switch", "main")
+        }
+
+        Invoke-GitChecked -Arguments @("pull", "--ff-only", "origin", "main")
+    }
+    else {
+        Write-Warning "Git pull пропущен по параметру -SkipGitPull."
+    }
+
+    $commit = (& $git.Source -C $repoRoot rev-parse --short HEAD).Trim()
+    if ($LASTEXITCODE -ne 0) {
+        throw "Не удалось прочитать текущий Git commit."
+    }
+    Write-Host "Исходники: main @ $commit"
+
+    Write-Stage "2/6: поиск локальной сборки TShock"
+
+    if ([string]::IsNullOrWhiteSpace($TShockRoot)) {
+        $TShockRoot = Join-Path $repoRoot "vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0"
+    }
+    if (-not [IO.Path]::IsPathRooted($TShockRoot)) {
+        $TShockRoot = Join-Path $repoRoot $TShockRoot
+    }
+    if (-not (Test-Path -LiteralPath $TShockRoot -PathType Container)) {
+        throw "Каталог TShock не найден: $TShockRoot. Передай -TShockRoot или задай TSHOCK_ROOT."
+    }
+    $TShockRoot = (Resolve-Path -LiteralPath $TShockRoot).Path
+
+    $apiPath = Resolve-RequiredDll -ExplicitPath $TShockApiDll -Root $TShockRoot -FileName "TShockAPI.dll" -PreferredPaths @("ServerPlugins\TShockAPI.dll", "TShockAPI.dll")
+    $terrariaPath = Resolve-RequiredDll -ExplicitPath $TerrariaServerDll -Root $TShockRoot -FileName "TerrariaServer.dll" -PreferredPaths @("bin\TerrariaServer.dll", "TerrariaServer.dll")
+
+    Write-Host "TShock root:    $TShockRoot"
+    Write-Host "TShockAPI:      $apiPath"
+    Write-Host "TerrariaServer: $terrariaPath"
+
+    Write-Stage "3/6: определение каталога настоящего клиента"
+
+    $clientConfig = Find-PluginConfig -ExplicitPath $PluginConfigPath -Root $TShockRoot
+    $runtimeDirectory = $clientConfig.RuntimeDirectory
+    Write-Host "Plugin config:  $($clientConfig.ConfigPath)"
+    Write-Host "ClientLauncher: $($clientConfig.LauncherPath)"
+    Write-Host "Runtime dir:    $runtimeDirectory"
+
+    $serverProcesses = @(Get-Process -Name "TShock.Server" -ErrorAction SilentlyContinue)
+    if ($serverProcesses.Count -gt 0) {
+        $ids = ($serverProcesses | ForEach-Object { $_.Id }) -join ", "
+        throw "TShock.Server ещё запущен (PID: $ids). Штатно останови сервер перед заменой DLL и повтори скрипт."
+    }
+
+    Write-Stage "4/6: сборка плагина и ClientAdapter"
+
+    $pluginBuildScript = Join-Path $repoRoot "scripts\build-plugin.ps1"
+    if (-not (Test-Path -LiteralPath $pluginBuildScript -PathType Leaf)) {
+        throw "Не найден скрипт сборки плагина: $pluginBuildScript"
+    }
+
+    & $pluginBuildScript -TShockApiDll $apiPath -TerrariaServerDll $terrariaPath -Configuration $Configuration
+    if ($LASTEXITCODE -ne 0) {
+        throw "Сборка TerrariaBot завершилась с кодом $LASTEXITCODE."
+    }
+
+    & $dotnet.Source build (Join-Path $repoRoot "client\ClientAdapter\ClientAdapter.csproj") --configuration $Configuration
+    if ($LASTEXITCODE -ne 0) {
+        throw "Сборка ClientAdapter завершилась с кодом $LASTEXITCODE."
+    }
+
+    $pluginOutput = Join-Path $repoRoot "plugin\TerrariaBot\bin\$Configuration\net9.0\TerrariaBot.dll"
+    $adapterOutput = Join-Path $repoRoot "client\ClientAdapter\bin\$Configuration\net48\ClientAdapter.dll"
+    foreach ($file in @($pluginOutput, $adapterOutput)) {
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+            throw "После сборки не найден выходной файл: $file"
+        }
+    }
+
+    $serverPluginsDirectory = Join-Path $TShockRoot "ServerPlugins"
+    if (Test-Path -LiteralPath $serverPluginsDirectory -PathType Container) {
+        $pluginDestination = Join-Path $serverPluginsDirectory "TerrariaBot.dll"
+    }
+    elseif ((Split-Path -Leaf (Split-Path -Parent $apiPath)) -ieq "ServerPlugins") {
+        $pluginDestination = Join-Path (Split-Path -Parent $apiPath) "TerrariaBot.dll"
+    }
+    else {
+        throw "Не найден каталог ServerPlugins рядом с TShock: $serverPluginsDirectory"
+    }
+
+    $adapterDestination = Join-Path $runtimeDirectory "ClientAdapter.dll"
+
+    Write-Stage "5/6: резервная копия и установка DLL"
+
+    $samePlugin = [IO.Path]::GetFullPath($pluginOutput) -ieq [IO.Path]::GetFullPath($pluginDestination)
+    $sameAdapter = [IO.Path]::GetFullPath($adapterOutput) -ieq [IO.Path]::GetFullPath($adapterDestination)
+
+    $backupDirectory = Join-Path $repoRoot "local\deploy-backups\$timestamp"
+    $filesToBackup = @()
+    if (-not $SkipBackup) {
+        if ((Test-Path -LiteralPath $pluginDestination -PathType Leaf) -and -not $samePlugin) {
+            $filesToBackup += $pluginDestination
+        }
+        if ((Test-Path -LiteralPath $adapterDestination -PathType Leaf) -and -not $sameAdapter) {
+            $filesToBackup += $adapterDestination
+        }
+
+        if ($filesToBackup.Count -gt 0) {
+            New-Item -ItemType Directory -Path $backupDirectory -Force | Out-Null
+            foreach ($oldFile in $filesToBackup) {
+                Copy-Item -LiteralPath $oldFile -Destination (Join-Path $backupDirectory ([IO.Path]::GetFileName($oldFile))) -Force
+            }
+            Write-Host "Резервные копии: $backupDirectory"
+        }
+    }
+    else {
+        Write-Warning "Резервное копирование пропущено по параметру -SkipBackup."
+    }
+
+    if ($samePlugin) {
+        Write-Host "TerrariaBot.dll уже находится в каталоге назначения; копирование не требуется."
+    }
+    else {
+        Copy-Item -LiteralPath $pluginOutput -Destination $pluginDestination -Force
+    }
+
+    if ($sameAdapter) {
+        Write-Host "ClientAdapter.dll уже находится в каталоге назначения; копирование не требуется."
+    }
+    else {
+        Copy-Item -LiteralPath $adapterOutput -Destination $adapterDestination -Force
+    }
+
+    foreach ($file in @($pluginDestination, $adapterDestination)) {
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+            throw "Установка не завершена: файл назначения отсутствует: $file"
+        }
+    }
+
+    Write-Stage "6/6: установка завершена"
+
+    Write-Host "Git:           main @ $commit"
+    Write-Host "Plugin DLL:    $pluginDestination"
+    Write-Host "Adapter DLL:   $adapterDestination"
+    if (-not $SkipBackup -and $filesToBackup.Count -gt 0) {
+        Write-Host "Backup:        $backupDirectory"
+    }
+
+    Write-Host ""
+    Write-Host "Готово. Запусти TShock и полностью перезапусти панель управления." -ForegroundColor Green
+}
+finally {
+    Pop-Location
+}

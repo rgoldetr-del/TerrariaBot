@@ -31,15 +31,24 @@ TShock server (авторитетный мир, NPC, инвентарь, авт�
 
 Старые исполняющие реализации BotClient, TrClient, GoalDriver, PathExecutor, TileDigger и серверный Builder удалены. Fallback на самодельное тело или сетевую имитацию движения отсутствует. В конфигурации UseGenuineClient и HybridMode автоматически мигрируют в true.
 
-## Сборка
+## Сборка и установка локально
 
-Нужен .NET 9 SDK и подготовленная сборка TShock 1.4.6.2.
+Нужен .NET 9 SDK, Git и подготовленная сборка TShock 1.4.6.2. Перед установкой штатно останови TShock. Из корня репозитория запусти одну команду:
 
 ~~~powershell
-.\scripts\build-plugin.ps1 -TShockRoot "D:\путь\к\TShock\bin\Release\net9.0"
+.\scripts\update-build-deploy.ps1
 ~~~
 
-Или передай точные DLL через параметры -TShockApiDll и -TerrariaServerDll. Подробности — в docs/RUNBOOK.md и docs/CLIENT_ADAPTER_TESTING.md.
+Скрипт переключится на `main` (если рабочие отслеживаемые файлы не изменены), выполнит `git pull --ff-only origin main`, найдёт локальные DLL TShock, прочитает `GenuineClientLauncherPath` из `peizhiwenjian.json`, соберёт плагин и ClientAdapter, сохранит резервные копии старых DLL в `local/deploy-backups` и установит обе DLL. Путь к runtime вручную вводить не нужно.
+
+Для нестандартных каталогов доступны параметры:
+
+~~~powershell
+.\scripts\update-build-deploy.ps1 -TShockRoot "D:\TShock\bin\Release\net9.0"
+.\scripts\update-build-deploy.ps1 -PluginConfigPath "D:\TShock\tshock\TerrariaBot\peizhiwenjian.json"
+~~~
+
+Подробности и ручная сборка — в docs/RUNBOOK.md и docs/CLIENT_ADAPTER_TESTING.md.
 
 Runtime клиента скачивается как артефакт TerrariaBot-ClientRuntime из GitHub Actions. Артефакт содержит ClientLauncher.exe и ClientAdapter.dll, но не содержит Terraria.exe и игровых ресурсов. Нужна отдельная записываемая копия установленной Terraria 1.4.6.2.
 
