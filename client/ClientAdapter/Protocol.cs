@@ -32,6 +32,9 @@ namespace TerrariaBot.ClientAdapter
         [DataMember(Name = "characterName")] public string CharacterName { get; set; }
         [DataMember(Name = "accountPassword")] public string AccountPassword { get; set; }
         [DataMember(Name = "createCharacter")] public bool CreateCharacter { get; set; }
+        [DataMember(Name = "recreateCharacterOnFirstLaunch")] public bool RecreateCharacterOnFirstLaunch { get; set; }
+        [DataMember(Name = "characterInitializationMarkerPath")] public string CharacterInitializationMarkerPath { get; set; }
+        [DataMember(Name = "characterBackupDirectory")] public string CharacterBackupDirectory { get; set; }
         [DataMember(Name = "commandTtlMs")] public int CommandTtlMs { get; set; }
         [DataMember(Name = "telemetryEveryTicks")] public int TelemetryEveryTicks { get; set; }
         [DataMember(Name = "autoJoinEnabled")] public bool AutoJoinEnabled { get; set; }

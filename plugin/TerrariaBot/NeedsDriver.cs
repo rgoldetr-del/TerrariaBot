@@ -246,9 +246,19 @@ internal static class NeedsDriver
             return;
 
         int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
-        int wx = cx + (Main.rand.Next(24) - 12), wy = cy + (Main.rand.Next(12) - 6);
-        if (BrainHttp.SetOrder(name, "explore", wx, wy, state.CurrentStage, 900))
-            LogHybrid(name, $"explore ({wx},{wy})");
+        int direction = Main.rand.Next(2) == 0 ? -1 : 1;
+        int preferredX = cx + direction * Main.rand.Next(8, 19);
+        var start = new Point(cx, cy);
+        if (PathFinder.TryFindReachableGoal(plr, start, new Point(preferredX, cy), out Point reachable))
+        {
+            if (BrainHttp.SetOrder(name, "explore", reachable.X, reachable.Y, state.CurrentStage, 900))
+                LogHybrid(name, $"explore reachable ground ({reachable.X},{reachable.Y})");
+        }
+        else
+        {
+            if (BrainHttp.SetOrder(name, "rest", 0, 0, "no-reachable-explore-ground", 300))
+                LogHybrid(name, $"explore paused: no reachable supported ground near ({preferredX},{cy})");
+        }
     }
 
     private static void LogHybrid(string name, string message)

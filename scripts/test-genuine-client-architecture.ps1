@@ -112,7 +112,45 @@ try {
         throw 'Control panel still has a client startup timeout.'
     }
 
-    Write-Host 'Genuine-client architecture check passed: no legacy simulated movement runtime remains.'
+    $gameRefs = Get-Content 'client/ClientAdapter/GameRefs.cs' -Raw
+    if ($gameRefs -notmatch 'Terraria\.GameContent\.UI\.States\.UICharacterCreation' -or
+        $gameRefs -notmatch 'FinishCreatingCharacter' -or
+        $gameRefs -notmatch 'File\.Copy\(source, destination, false\)') {
+        throw 'Bot characters must be initialized by Terraria UICharacterCreation with a backup of the old local file.'
+    }
+    if ($gameRefs -match 'SetDefaults\(3507|SetDefaults\(3509|SetDefaults\(3506') {
+        throw 'ClientAdapter must not inject starter items directly; Terraria owns character creation.'
+    }
+
+    $adapterProtocol = Get-Content 'client/ClientAdapter/Protocol.cs' -Raw
+    foreach ($required in @('recreateCharacterOnFirstLaunch', 'characterInitializationMarkerPath', 'characterBackupDirectory')) {
+        if (-not $adapterProtocol.Contains($required)) {
+            throw "Adapter character initialization configuration is missing: $required"
+        }
+    }
+
+    $manager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
+    if ($manager -notmatch 'recreateCharacterOnFirstLaunch\s*=\s*true' -or
+        $manager -notmatch 'characterInitializationMarkerPath') {
+        throw 'GenuineClientManager does not request a one-time bot character reset.'
+    }
+
+    $pathFinder = Get-Content 'plugin/TerrariaBot/PathFinder.cs' -Raw
+    $needs = Get-Content 'plugin/TerrariaBot/NeedsDriver.cs' -Raw
+    if ($pathFinder -notmatch 'TryFindReachableGoal' -or
+        $needs -notmatch 'PathFinder\.TryFindReachableGoal') {
+        throw 'Autonomous exploration must choose a destination with a confirmed walkable route.'
+    }
+    if ($needs -match 'Main\.rand\.Next\(12\)\s*-\s*6') {
+        throw 'Autonomous exploration must not choose an arbitrary airborne Y coordinate.'
+    }
+
+    $hybrid = Get-Content 'plugin/TerrariaBot/HybridBodies.cs' -Raw
+    if ($hybrid -notmatch 'Main\.ServerSideCharacter' -or $hybrid -notmatch 'serverInventory=') {
+        throw 'Body binding must log authoritative inventory slots and TShock SSC state.'
+    }
+
+    Write-Host 'Genuine-client architecture check passed: vanilla character creation, server inventory diagnostics, and reachable exploration are enforced.'
 }
 finally {
     Pop-Location

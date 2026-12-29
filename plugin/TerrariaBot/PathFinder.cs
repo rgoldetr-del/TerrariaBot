@@ -128,6 +128,60 @@ internal static class PathFinder
         return null;
     }
 
+    /// <summary>
+    /// Finds a nearby supported destination that the real player can actually reach.
+    /// Candidate checks are cheap; only a small number are passed through A*.
+    /// </summary>
+    internal static bool TryFindReachableGoal(Player player, Point start, Point preferred, out Point goal)
+    {
+        goal = start;
+        if (player == null || !WorldGen.InWorld(start.X, start.Y, 2))
+            return false;
+
+        var candidates = new List<Point>();
+        for (int dx = -3; dx <= 3; dx++)
+        {
+            for (int dy = -3; dy <= 3; dy++)
+            {
+                Point candidate = new(preferred.X + dx, start.Y + dy);
+                if (!WorldGen.InWorld(candidate.X, candidate.Y, 2))
+                    continue;
+                if (Math.Abs(candidate.X - start.X) < 3)
+                    continue;
+                if (CellCost(candidate.X, candidate.Y, allowDigging: false) >= CostImpassable)
+                    continue;
+                if (!HasSupport(player, candidate.X, candidate.Y))
+                    continue;
+                candidates.Add(candidate);
+            }
+        }
+
+        candidates.Sort((left, right) =>
+        {
+            int leftScore = Math.Abs(left.X - preferred.X) * 4 +
+                            Math.Abs(left.Y - start.Y) * 12;
+            int rightScore = Math.Abs(right.X - preferred.X) * 4 +
+                             Math.Abs(right.Y - start.Y) * 12;
+            return leftScore.CompareTo(rightScore);
+        });
+
+        int attempts = 0;
+        foreach (Point candidate in candidates)
+        {
+            if (attempts++ >= 8)
+                break;
+
+            List<Point>? path = FindPath(player, start, candidate, allowDigging: false);
+            if (path == null || path.Count == 0)
+                continue;
+
+            goal = candidate;
+            return true;
+        }
+
+        return false;
+    }
+
     private static bool TryRelax(Player player, int cx, int cy, int dx, int dy, int extraCost, bool diagonal, bool falling,
         bool allowDigging, int minX, int minY, int maxX, int maxY, int w, int h,
         int[,] g, bool[,] closed, int[,] cameX, int[,] cameY,

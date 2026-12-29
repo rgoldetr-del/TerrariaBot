@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 
 namespace TerrariaBot.ClientAdapter
@@ -160,6 +161,11 @@ namespace TerrariaBot.ClientAdapter
         private readonly MethodInfo _playerFileDataCreateAndSave;
         private readonly PropertyInfo _playerFileDataNameProperty;
         private readonly FieldInfo _playerFileDataNameField;
+        private readonly PropertyInfo _playerFileDataPathProperty;
+        private readonly PropertyInfo _playerFileDataIsCloudSaveProperty;
+        private readonly PropertyInfo _playerFileDataPlayerProperty;
+        private readonly ConstructorInfo _uiCharacterCreationConstructor;
+        private readonly MethodInfo _uiFinishCreatingCharacter;
 
         // Client-side chat command API used for TShock account login.
         private readonly ConstructorInfo _chatMessageConstructor;
@@ -263,10 +269,31 @@ namespace TerrariaBot.ClientAdapter
             _playerFileDataCreateAndSave = RequireMethod(_playerFileDataType, "CreateAndSave", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _playerFileDataNameProperty = _playerFileDataType.GetProperty("Name", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerFileDataNameField = _playerFileDataType.GetField("Name", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerFileDataPathProperty = _playerFileDataType.GetProperty("Path", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerFileDataIsCloudSaveProperty = _playerFileDataType.GetProperty("IsCloudSave", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerFileDataPlayerProperty = _playerFileDataType.GetProperty("Player", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             if (_playerFileDataNameProperty == null && _playerFileDataNameField == null)
             {
                 throw new MissingMemberException("Terraria.IO.PlayerFileData", "Name");
             }
+
+            // Use the actual vanilla creation screen: its FinishCreatingCharacter
+            // method initializes difficulty, starter inventory, and saves the player.
+            // Keep these lookups optional so an API change is reported during preparation
+            // without preventing the adapter IPC from coming online.
+            Type characterCreationType = gameAssembly.GetType("Terraria.GameContent.UI.States.UICharacterCreation", false);
+            _uiCharacterCreationConstructor = characterCreationType == null
+                ? null
+                : characterCreationType.GetConstructor(
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                    null,
+                    new[] { _playerType },
+                    null);
+            _uiFinishCreatingCharacter = characterCreationType == null
+                ? null
+                : characterCreationType.GetMethod(
+                    "FinishCreatingCharacter",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
 
             // Optional, late-bound API: a failure here must not prevent the genuine
             // Terraria client from starting. Runtime compatibility is verified by the
@@ -525,11 +552,165 @@ namespace TerrariaBot.ClientAdapter
 
         public bool CreateCharacter(string characterName)
         {
-            var player = Activator.CreateInstance(_playerType);
-            _playerName.SetValue(player, characterName);
-            _playerFileDataCreateAndSave.Invoke(null, new[] { player });
+            string details;
+            return PrepareCharacter(characterName, false, null, out details);
+        }
+
+        /// <summary>
+        /// Creates a character through Terraria's own UICharacterCreation flow.
+        /// When resetExisting is true, the prior local file is copied to a backup
+        /// before the vanilla save overwrites it. Steam/cloud characters are never
+        /// modified automatically.
+        /// </summary>
+        public bool PrepareCharacter(string characterName, bool resetExisting, string backupRoot, out string details)
+        {
+            details = "character preparation failed";
+            if (string.IsNullOrWhiteSpace(characterName))
+            {
+                details = "empty_character_name";
+                return false;
+            }
+
             _mainLoadPlayers.Invoke(null, null);
-            return FindCharacter(characterName) != null;
+            object existing = FindCharacter(characterName);
+            if (existing != null && !resetExisting)
+            {
+                object existingPlayer = _playerFileDataPlayerProperty == null
+                    ? null
+                    : _playerFileDataPlayerProperty.GetValue(existing, null);
+                details = "reused_existing_character inventory=[" + DescribeInventory(existingPlayer) + "]";
+                return true;
+            }
+
+            string backupDirectory = null;
+            if (existing != null && resetExisting)
+            {
+                if (_playerFileDataIsCloudSaveProperty == null || _playerFileDataPathProperty == null)
+                {
+                    details = "cannot_safely_inspect_existing_character_file";
+                    return false;
+                }
+
+                bool cloudSave = Convert.ToBoolean(_playerFileDataIsCloudSaveProperty.GetValue(existing, null));
+                if (cloudSave)
+                {
+                    details = "cloud_save_detected; refusing_to_overwrite_character";
+                    return false;
+                }
+
+                string currentPath = _playerFileDataPathProperty.GetValue(existing, null) as string;
+                if (string.IsNullOrWhiteSpace(currentPath) || !File.Exists(currentPath))
+                {
+                    details = "existing_local_character_file_missing; refusing_to_overwrite";
+                    return false;
+                }
+                if (string.IsNullOrWhiteSpace(backupRoot))
+                {
+                    details = "character_backup_directory_not_configured";
+                    return false;
+                }
+
+                string safeName = characterName
+                    .Replace(Path.DirectorySeparatorChar, '_')
+                    .Replace(Path.AltDirectorySeparatorChar, '_');
+                backupDirectory = Path.Combine(
+                    backupRoot,
+                    safeName + "-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff", System.Globalization.CultureInfo.InvariantCulture));
+                Directory.CreateDirectory(backupDirectory);
+
+                string[] filesToBackup = new[]
+                {
+                    currentPath,
+                    currentPath + ".bak",
+                    Path.ChangeExtension(currentPath, ".plr.bak")
+                };
+                for (int i = 0; i < filesToBackup.Length; i++)
+                {
+                    string source = filesToBackup[i];
+                    if (string.IsNullOrWhiteSpace(source) || !File.Exists(source))
+                        continue;
+                    string destination = Path.Combine(backupDirectory, Path.GetFileName(source));
+                    if (!File.Exists(destination))
+                        File.Copy(source, destination, false);
+                }
+            }
+
+            if (_uiCharacterCreationConstructor == null || _uiFinishCreatingCharacter == null)
+            {
+                details = "vanilla_UICharacterCreation_API_unavailable; no_character_file_was_written";
+                return false;
+            }
+
+            object player = Activator.CreateInstance(_playerType);
+            _playerName.SetValue(player, characterName);
+            object creationScreen = _uiCharacterCreationConstructor.Invoke(new[] { player });
+            _uiFinishCreatingCharacter.Invoke(creationScreen, null);
+            _mainLoadPlayers.Invoke(null, null);
+
+            object createdFile = FindCharacter(characterName);
+            if (createdFile == null)
+            {
+                details = "vanilla_character_creation_returned_without_saved_player";
+                return false;
+            }
+
+            object savedPlayer = _playerFileDataPlayerProperty == null
+                ? player
+                : (_playerFileDataPlayerProperty.GetValue(createdFile, null) ?? player);
+            string inventory = DescribeInventory(savedPlayer);
+            if (!HasStartingInventory(savedPlayer))
+            {
+                details = "vanilla_creation_saved_but_first_three_inventory_slots_are_empty inventory=[" +
+                          inventory + "] backup=" + (backupDirectory ?? "none");
+                return false;
+            }
+
+            details = "created_with_vanilla_UI inventory=[" + inventory + "] backup=" +
+                      (backupDirectory ?? "none");
+            return true;
+        }
+
+        private string DescribeInventory(object player)
+        {
+            if (player == null)
+                return "player_unavailable";
+
+            Array inventory = _playerInventoryArray.GetValue(player) as Array;
+            if (inventory == null)
+                return "inventory_unavailable";
+
+            int count = Math.Min(6, inventory.Length);
+            string[] slots = new string[count];
+            for (int i = 0; i < count; i++)
+            {
+                object item = inventory.GetValue(i);
+                int type = item == null ? 0 : ReadItemInt(_itemTypeField, item, 0);
+                int stack = item == null ? 0 : ReadItemInt(_itemStackField, item, type > 0 ? 1 : 0);
+                slots[i] = i + ":" + type + "x" + stack;
+            }
+            return string.Join(",", slots);
+        }
+
+        private bool HasStartingInventory(object player)
+        {
+            if (player == null)
+                return false;
+
+            Array inventory = _playerInventoryArray.GetValue(player) as Array;
+            if (inventory == null || inventory.Length < 3)
+                return false;
+
+            for (int i = 0; i < 3; i++)
+            {
+                object item = inventory.GetValue(i);
+                if (item == null)
+                    return false;
+                int type = ReadItemInt(_itemTypeField, item, 0);
+                int stack = ReadItemInt(_itemStackField, item, type > 0 ? 1 : 0);
+                if (type <= 0 || stack <= 0)
+                    return false;
+            }
+            return true;
         }
 
         public string AutoJoin(string host, int port, string characterName)

@@ -189,6 +189,12 @@ internal static class GenuineClientManager
                     characterName = name,
                     accountPassword = info.Password,
                     createCharacter = true,
+                    recreateCharacterOnFirstLaunch = true,
+                    characterInitializationMarkerPath = Path.Combine(
+                        runtimeRoot,
+                        "characters",
+                        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(name))) + ".initialized"),
+                    characterBackupDirectory = Path.Combine(runtimeRoot, "character-backups"),
                     commandTtlMs = 750,
                     telemetryEveryTicks = 5,
                     autoJoinEnabled = true

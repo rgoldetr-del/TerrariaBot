@@ -7,6 +7,9 @@
   "characterName": "BotTest",
   "accountPassword": "",
   "createCharacter": false,
+  "recreateCharacterOnFirstLaunch": false,
+  "characterInitializationMarkerPath": "",
+  "characterBackupDirectory": "",
   "commandTtlMs": 750,
   "telemetryEveryTicks": 5,
   "autoJoinEnabled": false

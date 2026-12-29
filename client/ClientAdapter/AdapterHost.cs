@@ -86,6 +86,7 @@ namespace TerrariaBot.ClientAdapter
                       " autoJoinEnabled=" + _config.AutoJoinEnabled +
                       " host=" + _config.AutoJoinHost + " port=" + _config.AutoJoinPort +
                       " character=" + _config.CharacterName + " createCharacter=" + _config.CreateCharacter +
+                      " recreateCharacterOnFirstLaunch=" + _config.RecreateCharacterOnFirstLaunch +
                       " accountPasswordConfigured=" + !string.IsNullOrEmpty(_config.AccountPassword) +
                       " ttlMs=" + _config.CommandTtlMs + " telemetryEveryTicks=" + _config.TelemetryEveryTicks);
 
@@ -137,6 +138,14 @@ namespace TerrariaBot.ClientAdapter
             if (string.IsNullOrEmpty(config.LogPath))
             {
                 config.LogPath = Path.Combine(Path.GetTempPath(), "terrariabot-adapter.log");
+            }
+            if (config.CharacterInitializationMarkerPath == null)
+            {
+                config.CharacterInitializationMarkerPath = string.Empty;
+            }
+            if (config.CharacterBackupDirectory == null)
+            {
+                config.CharacterBackupDirectory = string.Empty;
             }
             if (config.CommandTtlMs <= 0)
             {
@@ -329,13 +338,71 @@ namespace TerrariaBot.ClientAdapter
 
             if (!_characterPrepared)
             {
-                _characterPrepared = true;
-                bool exists = _game.CharacterExists(_config.CharacterName);
-                Log.Write("character_check name=" + _config.CharacterName + " exists=" + exists);
-                if (!exists && _config.CreateCharacter)
+                try
                 {
-                    bool created = _game.CreateCharacter(_config.CharacterName);
-                    Log.Write("character_create name=" + _config.CharacterName + " ok=" + created);
+                    bool exists = _game.CharacterExists(_config.CharacterName);
+                    bool markerExists = !string.IsNullOrWhiteSpace(_config.CharacterInitializationMarkerPath) &&
+                                        File.Exists(_config.CharacterInitializationMarkerPath);
+                    bool resetExisting = _config.RecreateCharacterOnFirstLaunch && !markerExists;
+                    Log.Write("character_check name=" + _config.CharacterName +
+                              " exists=" + exists +
+                              " resetExisting=" + resetExisting +
+                              " initializationMarkerExists=" + markerExists);
+
+                    string details;
+                    if (exists || _config.CreateCharacter)
+                    {
+                        bool ready = _game.PrepareCharacter(
+                            _config.CharacterName,
+                            resetExisting,
+                            _config.CharacterBackupDirectory,
+                            out details);
+                        Log.Write("character_prepare name=" + _config.CharacterName +
+                                  " ok=" + ready + " " + details);
+                        if (!ready)
+                        {
+                            _bootstrapDone = true;
+                            Log.Write("autojoin_aborted character_preparation_failed");
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        _bootstrapDone = true;
+                        Log.Write("autojoin_aborted character_missing_and_creation_disabled");
+                        return;
+                    }
+
+                    if (resetExisting)
+                    {
+                        if (string.IsNullOrWhiteSpace(_config.CharacterInitializationMarkerPath))
+                            throw new InvalidOperationException("Character initialization marker path is not configured.");
+
+                        string markerDirectory = Path.GetDirectoryName(_config.CharacterInitializationMarkerPath);
+                        if (string.IsNullOrWhiteSpace(markerDirectory))
+                            throw new InvalidOperationException("Character initialization marker directory is invalid.");
+                        Directory.CreateDirectory(markerDirectory);
+
+                        string markerTemp = _config.CharacterInitializationMarkerPath + ".tmp";
+                        File.WriteAllText(
+                            markerTemp,
+                            "Created through Terraria UICharacterCreation for " + _config.CharacterName +
+                            " at " + DateTime.UtcNow.ToString("o"),
+                            new System.Text.UTF8Encoding(false));
+                        if (File.Exists(_config.CharacterInitializationMarkerPath))
+                            File.Delete(_config.CharacterInitializationMarkerPath);
+                        File.Move(markerTemp, _config.CharacterInitializationMarkerPath);
+                        Log.Write("character_initialization_marker_written path=" +
+                                  _config.CharacterInitializationMarkerPath);
+                    }
+
+                    _characterPrepared = true;
+                }
+                catch (Exception ex)
+                {
+                    _bootstrapDone = true;
+                    Log.Write("character_prepare_exception " + ex);
+                    return;
                 }
             }
 

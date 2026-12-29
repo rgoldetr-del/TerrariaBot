@@ -1,3 +1,5 @@
+using System.Linq;
+using Terraria;
 using TShockAPI;
 
 namespace FakePlayer;
@@ -44,7 +46,17 @@ internal static class HybridBodies
                 Plugin.Fakes[player.Index] = dp;
 
                 Waiting.Remove(name);
-                Plugin.Log($"[body] {name}: мозг подключён к телу, слот {player.Index}");
+
+                var inventory = player.TPlayer == null ? null : player.TPlayer.inventory;
+                string inventorySlots = inventory == null
+                    ? "unavailable"
+                    : string.Join(",", Enumerable.Range(0, Math.Min(6, inventory.Length)).Select(i =>
+                    {
+                        var item = inventory[i];
+                        return i + ":" + (item == null ? 0 : item.type) + "x" +
+                               (item == null ? 0 : item.stack);
+                    }));
+                Plugin.Log($"[body] {name}: мозг подключён к телу, слот {player.Index}; SSC={Main.ServerSideCharacter}; serverInventory=[{inventorySlots}]");
                 continue;
             }
 
