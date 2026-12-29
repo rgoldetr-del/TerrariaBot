@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Terraria;
 using TerrariaBot.ClientRuntime;
+using TerrariaBot.Contracts;
 using TShockAPI;
 using static FakePlayer.Plugin;
 
@@ -10,7 +12,7 @@ namespace FakePlayer;
 /// <summary>
 /// Starts one genuine Terraria desktop client for the external-body path.
 /// It deliberately does not simulate movement or physics. The adapter pipe is
-/// kept open so the next layer can drive the real client's input and observe it.
+/// kept open so order execution can drive real keys and read client telemetry.
 /// </summary>
 internal static class GenuineClientManager
 {
@@ -27,6 +29,17 @@ internal static class GenuineClientManager
         internal long LastTelemetryUtcTicks;
         internal int WorldSnapshots;
         internal int WorldDeltas;
+        internal string? LatestTelemetryJson;
+        internal long LastInputUtcTicks;
+        internal AdapterInput LastInput;
+        internal int LastAimTileX = int.MinValue;
+        internal int LastAimTileY = int.MinValue;
+        internal long LastHotbarOrderSeq = -1;
+        internal long LastReportedOrderSeq = -1;
+        internal long LastBrainReportUtcTicks;
+        internal DateTime JumpPulseUntilUtc;
+        internal DateTime NextJumpUtc;
+        internal int SendPending;
     }
 
     private static readonly object Gate = new();
@@ -51,6 +64,13 @@ internal static class GenuineClientManager
         if (!string.IsNullOrWhiteSpace(TShock.Config.Settings.ServerPassword))
         {
             Plugin.LogError("[genuine-client] server password is configured, but the genuine-client adapter currently supports TShock account /login only; refusing to start with an incomplete join flow.");
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(Config.GenuineClientLauncherPath) ||
+            string.IsNullOrWhiteSpace(Config.GenuineClientGameDirectory))
+        {
+            Plugin.LogError("[genuine-client] set GenuineClientLauncherPath and GenuineClientGameDirectory in the plugin config.");
             return false;
         }
 
@@ -88,13 +108,6 @@ internal static class GenuineClientManager
         if (string.IsNullOrEmpty(info.Password))
         {
             Plugin.LogError($"[genuine-client] account password is empty for '{name}'.");
-            return false;
-        }
-
-        if (string.IsNullOrWhiteSpace(Config.GenuineClientLauncherPath) ||
-            string.IsNullOrWhiteSpace(Config.GenuineClientGameDirectory))
-        {
-            Plugin.LogError("[genuine-client] set GenuineClientLauncherPath and GenuineClientGameDirectory in the plugin config.");
             return false;
         }
 
@@ -240,7 +253,10 @@ internal static class GenuineClientManager
                         lock (Gate)
                         {
                             if (frame.Kind == AdapterPipeProtocol.Telemetry)
+                            {
                                 entry.LastTelemetryUtcTicks = DateTime.UtcNow.Ticks;
+                                entry.LatestTelemetryJson = frame.Payload.GetRawText();
+                            }
                             else if (frame.Kind == AdapterPipeProtocol.WorldSnapshot)
                                 entry.WorldSnapshots++;
                             else if (frame.Kind == AdapterPipeProtocol.WorldDelta)
@@ -268,6 +284,333 @@ internal static class GenuineClientManager
                 entry.ConnectFailure = ex;
             Plugin.LogError($"[genuine-client] IPC connection failed name='{entry.Name}' pipe='{entry.PipeName}'.", ex);
         }
+    }
+
+    /// <summary>
+    /// Sends AI decisions to the genuine client. Terraria itself resolves movement,
+    /// collisions, damage and knockback; this method only selects real input keys.
+    /// </summary>
+    internal static void Drive()
+    {
+        RuntimeEntry[] entries;
+        lock (Gate) entries = Entries.Values.ToArray();
+        foreach (RuntimeEntry entry in entries)
+            DriveEntry(entry);
+    }
+
+    private static void DriveEntry(RuntimeEntry entry)
+    {
+        AdapterPipeClient? pipe;
+        string? telemetryJson;
+        long telemetryTicks;
+        lock (Gate)
+        {
+            if (!Entries.TryGetValue(entry.Name, out RuntimeEntry? current) ||
+                !ReferenceEquals(current, entry))
+                return;
+            pipe = entry.Pipe;
+            telemetryJson = entry.LatestTelemetryJson;
+            telemetryTicks = entry.LastTelemetryUtcTicks;
+        }
+
+        if (pipe == null || !pipe.IsConnected || string.IsNullOrWhiteSpace(telemetryJson))
+            return;
+
+        DateTime now = DateTime.UtcNow;
+        if (now.Ticks - telemetryTicks > TimeSpan.FromSeconds(2).Ticks)
+        {
+            QueueInput(entry, pipe, default, 0, null, null, now);
+            return;
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(telemetryJson);
+            JsonElement root = document.RootElement;
+            string clientName = root.TryGetProperty("playerName", out JsonElement playerNameValue)
+                ? playerNameValue.GetString() ?? string.Empty
+                : string.Empty;
+            if (!string.Equals(clientName, entry.Name, StringComparison.OrdinalIgnoreCase) ||
+                !ReadBool(root, "inWorld") || !ReadBool(root, "playerActive") || ReadBool(root, "dead"))
+            {
+                QueueInput(entry, pipe, default, 0, null, null, now);
+                return;
+            }
+        }
+        catch (JsonException ex)
+        {
+            Plugin.LogError($"[genuine-client] invalid telemetry name='{entry.Name}'.", ex);
+            QueueInput(entry, pipe, default, 0, null, null, now);
+            return;
+        }
+
+        TSPlayer? serverPlayer = TShock.Players.FirstOrDefault(p =>
+            p != null && p.Active && p.IsLoggedIn &&
+            string.Equals(p.Name, entry.Name, StringComparison.OrdinalIgnoreCase));
+        Player? body = serverPlayer?.TPlayer;
+        if (body == null || !body.active || body.dead)
+        {
+            QueueInput(entry, pipe, default, 0, null, null, now);
+            return;
+        }
+
+        BrainOrderEnvelope order = BrainHttp.CurrentOrder(entry.Name);
+        if (order.ContractVersion != BrainContract.CurrentVersion ||
+            order.Seq <= 0 ||
+            string.Equals(order.Kind, "idle", StringComparison.OrdinalIgnoreCase) ||
+            (order.HasTtl && order.TtlTicks <= 0))
+        {
+            QueueInput(entry, pipe, default, 0, null, null, now);
+            if (order.Seq > 0 && order.HasTtl && order.TtlTicks <= 0)
+                ReportOrder(entry, order, "expired", "idle", true, body, now);
+            return;
+        }
+
+        AdapterInput input;
+        int? aimX = null;
+        int? aimY = null;
+        int hotbar = 0;
+        string state;
+        string action;
+        bool done = false;
+
+        if (order.Kind == "rest")
+        {
+            input = default;
+            state = "idle";
+            action = "resting";
+        }
+        else if (order.Kind is "goto" or "explore")
+        {
+            float targetX = order.X * 16f + 8f;
+            float targetY = order.Y * 16f + 8f;
+            float dx = targetX - body.Center.X;
+            float dy = targetY - body.Center.Y;
+            done = Math.Abs(dx) <= 28f && Math.Abs(dy) <= 40f;
+            input = done ? default : SteerToward(entry, body, targetX, targetY, 20f, now);
+            state = done ? "done" : input.Left || input.Right || input.Jump ? "moving" : "acting";
+            action = done ? "idle" : "walking";
+        }
+        else if (order.Kind is "fight" or "attack")
+        {
+            if (!TryReadFightTarget(order.Arg, out int npcSlot, out int npcType, out int weaponSlot) ||
+                Main.npc == null || npcSlot < 0 || npcSlot >= Main.npc.Length)
+            {
+                input = default;
+                state = "failed";
+                action = "idle";
+                done = true;
+            }
+            else
+            {
+                NPC npc = Main.npc[npcSlot];
+                if (npc == null || !npc.active || npc.life <= 0 || npc.type != npcType)
+                {
+                    input = default;
+                    state = "done";
+                    action = "idle";
+                    done = true;
+                }
+                else
+                {
+                    float dx = npc.Center.X - body.Center.X;
+                    float dy = npc.Center.Y - body.Center.Y;
+                    bool inRange = Math.Abs(dx) <= 420f && Math.Abs(dy) <= 280f;
+                    input = SteerToward(entry, body, npc.Center.X, npc.Center.Y, 170f, now);
+                    input = input with { UseItem = inRange };
+                    aimX = (int)Math.Floor(npc.Center.X / 16f);
+                    aimY = (int)Math.Floor(npc.Center.Y / 16f);
+                    if (entry.LastHotbarOrderSeq != order.Seq)
+                        hotbar = weaponSlot + 1;
+                    state = inRange ? "acting" : "moving";
+                    action = inRange ? "fighting" : "walking";
+                }
+            }
+        }
+        else if (order.Kind is "mine" or "gather")
+        {
+            if (!TryReadGatherTool(order.Arg, out int toolSlot) ||
+                !WorldGen.InWorld(order.X, order.Y, 2))
+            {
+                input = default;
+                state = "failed";
+                action = "idle";
+                done = true;
+            }
+            else
+            {
+                Tile? tile = Main.tile[order.X, order.Y];
+                if (tile == null || !tile.active())
+                {
+                    input = default;
+                    state = "done";
+                    action = "idle";
+                    done = true;
+                }
+                else
+                {
+                    float targetX = order.X * 16f + 8f;
+                    float targetY = order.Y * 16f + 8f;
+                    float dx = targetX - body.Center.X;
+                    float dy = targetY - body.Center.Y;
+                    bool inReach = Math.Abs(dx) <= 112f && Math.Abs(dy) <= 112f;
+                    input = SteerToward(entry, body, targetX, targetY, 88f, now);
+                    input = input with { UseItem = inReach };
+                    aimX = order.X;
+                    aimY = order.Y;
+                    if (entry.LastHotbarOrderSeq != order.Seq)
+                        hotbar = toolSlot + 1;
+                    state = inReach ? "acting" : "moving";
+                    action = inReach ? "mining" : "walking";
+                }
+            }
+        }
+        else
+        {
+            input = default;
+            state = "failed";
+            action = "idle";
+            done = true;
+        }
+
+        if (QueueInput(entry, pipe, input, hotbar, aimX, aimY, now) && hotbar > 0)
+            entry.LastHotbarOrderSeq = order.Seq;
+
+        if (order.Seq != entry.LastReportedOrderSeq ||
+            now.Ticks - entry.LastBrainReportUtcTicks >= TimeSpan.FromMilliseconds(250).Ticks)
+            ReportOrder(entry, order, state, action, done, body, now);
+    }
+
+    private static AdapterInput SteerToward(
+        RuntimeEntry entry, Player player, float targetX, float targetY,
+        float horizontalStopDistance, DateTime now)
+    {
+        float dx = targetX - player.Center.X;
+        float dy = targetY - player.Center.Y;
+        int direction = Math.Abs(dx) <= horizontalStopDistance ? 0 : dx > 0f ? 1 : -1;
+        bool grounded = IsGrounded(player);
+        bool obstacle = direction != 0 && HasObstacleAhead(player, direction);
+        if (grounded && (obstacle || dy < -32f) && now >= entry.NextJumpUtc)
+        {
+            // Short Jump pulse; the real client decides whether a jump is possible.
+            entry.JumpPulseUntilUtc = now.AddMilliseconds(110);
+            entry.NextJumpUtc = now.AddMilliseconds(650);
+        }
+
+        return new AdapterInput(
+            Left: direction < 0,
+            Right: direction > 0,
+            Jump: now < entry.JumpPulseUntilUtc);
+    }
+
+    private static bool IsGrounded(Player player)
+    {
+        int feetY = (int)Math.Floor((player.position.Y + player.height + 1f) / 16f);
+        int leftX = (int)Math.Floor((player.position.X + 3f) / 16f);
+        int rightX = (int)Math.Floor((player.position.X + player.width - 3f) / 16f);
+        return IsSolidTile(leftX, feetY, true) || IsSolidTile(rightX, feetY, true);
+    }
+
+    private static bool HasObstacleAhead(Player player, int direction)
+    {
+        float edgeX = player.Center.X + direction * (player.width * 0.5f + 2f);
+        int tileX = (int)Math.Floor(edgeX / 16f);
+        int topY = (int)Math.Floor((player.position.Y + 6f) / 16f);
+        int bottomY = (int)Math.Floor((player.position.Y + player.height - 6f) / 16f);
+        for (int y = topY; y <= bottomY; y++)
+            if (IsSolidTile(tileX, y, false)) return true;
+        return false;
+    }
+
+    private static bool IsSolidTile(int x, int y, bool includePlatforms)
+    {
+        if (!WorldGen.InWorld(x, y, 2) || Main.tile == null) return false;
+        Tile? tile = Main.tile[x, y];
+        if (tile == null || !tile.active()) return false;
+        int type = tile.type;
+        if (type < Main.tileSolid.Length && Main.tileSolid[type]) return true;
+        return includePlatforms && type < Main.tileSolidTop.Length && Main.tileSolidTop[type];
+    }
+
+    private static bool TryReadFightTarget(string arg, out int npcSlot, out int npcType, out int weaponSlot)
+    {
+        npcSlot = npcType = weaponSlot = 0;
+        string[] parts = (arg ?? string.Empty).Split(',');
+        return parts.Length >= 11 &&
+               int.TryParse(parts[0], out npcSlot) &&
+               int.TryParse(parts[1], out npcType) &&
+               int.TryParse(parts[2], out weaponSlot) && weaponSlot is >= 0 and <= 9;
+    }
+
+    private static bool TryReadGatherTool(string arg, out int toolSlot)
+    {
+        toolSlot = 0;
+        string[] parts = (arg ?? string.Empty).Split('|');
+        return parts.Length >= 4 &&
+               byte.TryParse(parts[1], out byte power) && power > 0 &&
+               int.TryParse(parts[2], out int animation) && animation is >= 1 and <= 300 &&
+               int.TryParse(parts[3], out toolSlot) && toolSlot is >= 0 and <= 9;
+    }
+
+    private static bool ReadBool(JsonElement root, string name)
+        => root.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.True;
+
+    private static bool QueueInput(RuntimeEntry entry, AdapterPipeClient pipe, AdapterInput input,
+        int hotbar, int? aimX, int? aimY, DateTime now)
+    {
+        bool changed = input != entry.LastInput ||
+            aimX.GetValueOrDefault(int.MinValue) != entry.LastAimTileX ||
+            aimY.GetValueOrDefault(int.MinValue) != entry.LastAimTileY;
+        if (!changed && hotbar == 0 &&
+            now.Ticks - entry.LastInputUtcTicks < TimeSpan.FromMilliseconds(180).Ticks)
+            return false;
+        if (Interlocked.CompareExchange(ref entry.SendPending, 1, 0) != 0)
+            return false;
+
+        entry.LastInput = input;
+        entry.LastAimTileX = aimX.GetValueOrDefault(int.MinValue);
+        entry.LastAimTileY = aimY.GetValueOrDefault(int.MinValue);
+        entry.LastInputUtcTicks = now.Ticks;
+        _ = SendInputAsync(entry, pipe, input, hotbar, aimX, aimY);
+        return true;
+    }
+
+    private static async Task SendInputAsync(RuntimeEntry entry, AdapterPipeClient pipe,
+        AdapterInput input, int hotbar, int? aimX, int? aimY)
+    {
+        try
+        {
+            await pipe.SendInputAsync(input, ttlMs: 350, hotbar: hotbar,
+                aimTileX: aimX, aimTileY: aimY).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogError($"[genuine-client] input send failed name='{entry.Name}'.", ex);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref entry.SendPending, 0);
+        }
+    }
+
+    private static void ReportOrder(RuntimeEntry entry, BrainOrderEnvelope order,
+        string state, string action, bool done, Player player, DateTime now)
+    {
+        var telemetry = new BrainTelemetryEnvelope(
+            BrainContract.CurrentVersion,
+            entry.Name,
+            order.Seq,
+            state,
+            action,
+            done,
+            new[]
+            {
+                (int)Math.Floor(player.Center.X / 16f),
+                (int)Math.Floor(player.Center.Y / 16f)
+            });
+        BrainHttp.ReportExternalTelemetry(telemetry);
+        entry.LastReportedOrderSeq = order.Seq;
+        entry.LastBrainReportUtcTicks = now.Ticks;
     }
 
     /// <summary>Returns names of clients that exited or failed to establish IPC.</summary>

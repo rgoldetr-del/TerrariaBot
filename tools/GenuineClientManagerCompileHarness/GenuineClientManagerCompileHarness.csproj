@@ -9,5 +9,6 @@
   <ItemGroup>
     <Compile Include="../../plugin/TerrariaBot/GenuineClientManager.cs" Link="Plugin/GenuineClientManager.cs" />
     <Compile Include="../../shared/ClientAdapterPipeClient.cs" Link="Shared/ClientAdapterPipeClient.cs" />
+    <Compile Include="../../shared/BrainContracts.cs" Link="Shared/BrainContracts.cs" />
   </ItemGroup>
 </Project>

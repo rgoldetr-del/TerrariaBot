@@ -322,6 +322,9 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             }
             continue;
         }
+
+        if (Config.UseGenuineClient)
+            GenuineClientManager.Drive();
     }
     #endregion
 

@@ -142,6 +142,37 @@ internal static class BrainHttp
         }
     }
 
+    internal static BrainOrderEnvelope CurrentOrder(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return new BrainOrderEnvelope(BrainContract.CurrentVersion, 0, "idle", 0, 0, "", false, 0);
+        Orders.TryGetValue(name, out var order);
+        order ??= new BrainOrder(0, "idle", 0, 0, "", 0);
+        bool hasTtl = order.ExpiresAtTick > 0;
+        int remaining = hasTtl ? (int)Math.Clamp(order.ExpiresAtTick - Plugin.Tick, 0, int.MaxValue) : 0;
+        return new BrainOrderEnvelope(BrainContract.CurrentVersion, order.Seq, order.Kind,
+            order.X, order.Y, order.Arg, hasTtl, remaining);
+    }
+
+    internal static bool ReportExternalTelemetry(BrainTelemetryEnvelope telemetry)
+    {
+        if (telemetry == null ||
+            telemetry.ContractVersion != BrainContract.CurrentVersion ||
+            string.IsNullOrWhiteSpace(telemetry.Name) ||
+            telemetry.Name.Length > MaxBotNameLength ||
+            telemetry.Seq <= 0 ||
+            string.IsNullOrWhiteSpace(telemetry.State) ||
+            telemetry.State.Length > 32 ||
+            string.IsNullOrWhiteSpace(telemetry.Action) ||
+            telemetry.Action.Length > 32 ||
+            telemetry.PosTile is not { Length: 2 })
+            return false;
+        if (!Orders.TryGetValue(telemetry.Name, out var current) || current.Seq != telemetry.Seq)
+            return false;
+        Telemetry[telemetry.Name] = JsonSerializer.Serialize(telemetry);
+        return true;
+    }
+
     internal static bool IsDone(string name)
     {
         return Orders.TryGetValue(name, out var order) && IsDone(name, order);
