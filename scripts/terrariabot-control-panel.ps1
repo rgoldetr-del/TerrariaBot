@@ -187,6 +187,13 @@ function Read-NewLogLines {
                     $script:StopBotWhenStarted = $false
                     Set-CheckState $script:BotCheck $false
                 }
+                $bodyExit = [regex]::Match($line, "\[body\]\s+BotClient process for '([^']+)' exited")
+                if ($bodyExit.Success -and $script:BotName -and
+                    [string]::Equals($bodyExit.Groups[1].Value, $script:BotName, [StringComparison]::OrdinalIgnoreCase)) {
+                    Add-PanelLog "BotClient process exited for $($script:BotName)."
+                    $script:BotName = $null
+                    Set-CheckState $script:BotCheck $false
+                }
             }
         }
         $Position.Value = $stream.Position
