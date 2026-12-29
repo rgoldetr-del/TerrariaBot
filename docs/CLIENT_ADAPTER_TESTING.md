@@ -79,7 +79,14 @@ if ($LASTEXITCODE -ge 8) { throw "Robocopy failed: $LASTEXITCODE" }
 
 Каталог local/ исключён из Git. Не копируй в репозиторий сохранения, Steam-файлы или секреты. Если копия уже существует и содержит изменения, сначала сделай резервную копию.
 
-Проверь, что в копии есть Terraria.exe и соседние игровые DLL.
+Проверь, что в копии есть Terraria.exe, соседние игровые DLL и графический ресурс, который Terraria загружает при старте:
+
+~~~powershell
+$pixelShader = Join-Path $gameCopy 'Content\PixelShader.xnb'
+if (-not (Test-Path $pixelShader)) {
+    throw "В копии отсутствует $pixelShader. Повтори robocopy из Steam-каталога Terraria."
+}
+~~~
 
 ## 5. Подготовить конфигурацию адаптера
 
@@ -103,7 +110,9 @@ $config = (Resolve-Path .\local\adapter-bot.json).Path
 .\client\ClientLauncher\bin\Release\net48\ClientLauncher.exe --game $gameCopy --config $config
 ~~~
 
-Launcher загружает копию Terraria.exe как сборку в процесс ClientLauncher.exe. Адаптер не обращается к статическим событиям Terraria.Main сразу: он ждёт загрузки встроенной зависимости Newtonsoft.Json в ходе штатного запуска Terraria, затем подписывается на OnEngineLoad и только после него подключает события игровых тиков. Это важно, потому что сама Terraria сначала инициализирует Program.SavePath и лишь затем создаёт Terraria.Main.
+При первом запуске Launcher автоматически копирует ClientLauncher.exe и ClientAdapter.dll в local/Terraria1462Bot и повторно запускается из каталога копии. Это нужно, чтобы XNA искала Content\\PixelShader.xnb относительно каталога игры, а не каталога сборки лаунчера. Каталог Steam не изменяется.
+
+В launcher.log должны быть runningFromGameDirectory=True и content_asset PixelShader exists=True. Далее адаптер не обращается к статическим событиям Terraria.Main сразу: он ждёт загрузки встроенной зависимости Newtonsoft.Json в ходе штатного запуска Terraria, затем подписывается на OnEngineLoad и только после него подключает события игровых тиков. Это важно, потому что сама Terraria сначала инициализирует Program.SavePath и лишь затем создаёт Terraria.Main.
 
 В adapter.log при успешной установке хуков должны появиться строки:
 - waiting_for_game_dependency name=Newtonsoft.Json;
