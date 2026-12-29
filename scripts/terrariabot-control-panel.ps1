@@ -65,6 +65,39 @@ function Test-ProcessRunning {
     try { return -not $Process.HasExited } catch { return $false }
 }
 
+function Attach-GameProcess {
+    param([int]$ProcessId)
+    if ($ProcessId -le 0) { return $false }
+    try {
+        $candidate = [System.Diagnostics.Process]::GetProcessById($ProcessId)
+        $expectedPath = [System.IO.Path]::GetFullPath((Join-Path $script:GameCopy 'ClientLauncher.exe'))
+        $actualPath = [System.IO.Path]::GetFullPath($candidate.MainModule.FileName)
+        if (-not [string]::Equals($actualPath, $expectedPath, [StringComparison]::OrdinalIgnoreCase)) {
+            $candidate.Dispose()
+            return $false
+        }
+        if ($script:GameProcess) { $script:GameProcess.Dispose() }
+        $script:GameProcess = $candidate
+        Add-PanelLog "Game window process detected, PID=$ProcessId."
+        return $true
+    }
+    catch { return $false }
+}
+
+function Update-GameProcessFromPidFile {
+    if (Test-ProcessRunning $script:GameProcess) { return }
+    $pidPath = $script:AdapterConfig + '.game.pid'
+    if (-not (Test-Path -LiteralPath $pidPath -PathType Leaf)) { return }
+    try {
+        $pidText = (Get-Content -LiteralPath $pidPath -Raw -ErrorAction Stop).Trim()
+        $processId = 0
+        if ([int]::TryParse($pidText, [ref]$processId)) {
+            [void](Attach-GameProcess $processId)
+        }
+    }
+    catch { }
+}
+
 function Quote-ProcessArgument {
     param([string]$Value)
     return '"' + $Value.Replace('"', '\"') + '"'
@@ -128,11 +161,7 @@ function Read-NewLogLines {
                 $childMatch = [regex]::Match($line, 'game_directory_launcher_started pid=(\d+)')
                 if ($childMatch.Success) {
                     $childPid = [int]$childMatch.Groups[1].Value
-                    try {
-                        if ($script:GameProcess) { $script:GameProcess.Dispose() }
-                        $script:GameProcess = [System.Diagnostics.Process]::GetProcessById($childPid)
-                        Add-PanelLog "Game window process detected, PID=$childPid."
-                    } catch {
+                    if (-not (Attach-GameProcess $childPid)) {
                         Add-PanelLog "Could not attach to game process PID=$childPid."
                     }
                 }
@@ -388,6 +417,8 @@ function Start-GameClient {
     $height = [int]$script:HeightInput.Value
     $script:GameProcess = $null
     $script:LauncherLogPosition = 0
+    $pidFile = $script:AdapterConfig + '.game.pid'
+    if (Test-Path -LiteralPath $pidFile) { Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue }
     $launcherLog = $script:AdapterConfig + '.launcher.log'
     if (Test-Path -LiteralPath $launcherLog) {
         Remove-Item -LiteralPath $launcherLog -Force -ErrorAction SilentlyContinue
@@ -418,16 +449,8 @@ function Stop-GameClient {
     # Read the PID once here as well, in case the user disables the toggle before
     # the next one-second UI timer tick.
     if (-not (Test-ProcessRunning $script:GameProcess)) {
-        $launcherLog = $script:AdapterConfig + '.launcher.log'
         for ($attempt = 0; $attempt -lt 12 -and (Test-ProcessRunning $script:ClientProcess); $attempt++) {
-            if (Test-Path -LiteralPath $launcherLog -PathType Leaf) {
-                $match = Select-String -LiteralPath $launcherLog -Pattern 'game_directory_launcher_started pid=(\d+)' -AllMatches -ErrorAction SilentlyContinue |
-                    Select-Object -Last 1
-                if ($match -and $match.Matches.Count -gt 0) {
-                    $last = $match.Matches[$match.Matches.Count - 1]
-                    try { $script:GameProcess = [System.Diagnostics.Process]::GetProcessById([int]$last.Groups[1].Value) } catch { }
-                }
-            }
+            Update-GameProcessFromPidFile
             if (Test-ProcessRunning $script:GameProcess) { break }
             Start-Sleep -Milliseconds 250
         }
@@ -656,6 +679,7 @@ $timer.Add_Tick({
     Read-NewLogLines -Path $script:ServerLogPath -Position ([ref]$script:ServerLogPosition) -Prefix '[TShock]'
     Read-NewLogLines -Path $script:LlmLogPath -Position ([ref]$script:LlmLogPosition) -Prefix '[LLM]'
     Read-NewLogLines -Path ($script:AdapterConfig + '.launcher.log') -Position ([ref]$script:LauncherLogPosition) -Prefix '[ClientLauncher]'
+    Update-GameProcessFromPidFile
 
     if ($script:ServerProcess -and $script:ServerProcess.HasExited) {
         Add-PanelLog "TShock завершился с кодом $($script:ServerProcess.ExitCode)."

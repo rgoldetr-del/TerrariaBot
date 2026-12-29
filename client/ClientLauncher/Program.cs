@@ -100,6 +100,7 @@ namespace TerrariaBot.ClientLauncher
             if (!isRelaunch)
             {
                 try { File.WriteAllText(_launchLogPath, string.Empty, new UTF8Encoding(false)); } catch { }
+                try { File.Delete(configPath + ".game.pid"); } catch { }
             }
 
             string exePath = Path.Combine(gameDir, "Terraria.exe");
@@ -287,9 +288,37 @@ namespace TerrariaBot.ClientLauncher
                         throw new InvalidOperationException("Process.Start returned null for staged launcher.");
                     }
 
+                    string pidPath = configPath + ".game.pid";
+                    try
+                    {
+                        File.WriteAllText(
+                            pidPath,
+                            child.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            new UTF8Encoding(false));
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("warning: could not write game PID file: " + ex);
+                    }
+
                     Log("game_directory_launcher_started pid=" + child.Id);
                     child.WaitForExit();
                     Log("game_directory_launcher_exit code=" + child.ExitCode);
+
+                    try
+                    {
+                        if (File.Exists(pidPath))
+                        {
+                            string savedPid = File.ReadAllText(pidPath).Trim();
+                            if (savedPid == child.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                                File.Delete(pidPath);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("warning: could not remove game PID file: " + ex);
+                    }
+
                     return child.ExitCode;
                 }
             }
