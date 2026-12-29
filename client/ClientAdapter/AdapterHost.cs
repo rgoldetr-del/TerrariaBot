@@ -57,7 +57,22 @@ namespace TerrariaBot.ClientAdapter
             if (gameAssembly == null) throw new ArgumentNullException("gameAssembly");
             if (string.IsNullOrEmpty(configPath)) throw new ArgumentNullException("configPath");
 
-            _config = LoadConfig(configPath);
+            string attemptId = Path.GetFileName(Path.GetDirectoryName(configPath));
+            string bootstrapLogPath = Path.Combine(
+                Path.GetTempPath(), "TerrariaBot-" + attemptId + ".adapter-bootstrap.log");
+            Log.Init(bootstrapLogPath);
+            Log.Write("adapter_bootstrap_entered configExists=" + File.Exists(configPath) +
+                      " processId=" + Process.GetCurrentProcess().Id +
+                      " is64BitProcess=" + Environment.Is64BitProcess);
+            try
+            {
+                _config = LoadConfig(configPath);
+            }
+            catch (Exception ex)
+            {
+                Log.Write("adapter_config_load_failed " + ex);
+                throw;
+            }
             ApplyDefaults(_config);
             _sessionId = _config.SessionId;
 

@@ -24,6 +24,7 @@ namespace TerrariaBot.ClientLauncher
 
         private static readonly object LogGate = new object();
         private static string _launchLogPath;
+        private static string _fallbackLaunchLogPath;
         private static Assembly _gameAssembly;
 
         [STAThread]
@@ -98,6 +99,9 @@ namespace TerrariaBot.ClientLauncher
             gameDir = Path.GetFullPath(gameDir);
             configPath = Path.GetFullPath(configPath);
             _launchLogPath = configPath + ".launcher.log";
+            string attemptId = Path.GetFileName(Path.GetDirectoryName(configPath));
+            _fallbackLaunchLogPath = Path.Combine(
+                Path.GetTempPath(), "TerrariaBot-" + attemptId + ".launcher.log");
             bool isRelaunch = string.Equals(
                 Environment.GetEnvironmentVariable("TERRARIABOT_LAUNCHER_RELAUNCHED"),
                 "1",
@@ -105,6 +109,7 @@ namespace TerrariaBot.ClientLauncher
             if (!isRelaunch)
             {
                 try { File.WriteAllText(_launchLogPath, string.Empty, new UTF8Encoding(false)); } catch { }
+                try { File.WriteAllText(_fallbackLaunchLogPath, string.Empty, new UTF8Encoding(false)); } catch { }
                 try { File.Delete(configPath + ".game.pid"); } catch { }
             }
 
@@ -585,6 +590,16 @@ namespace TerrariaBot.ClientLauncher
                     if (!string.IsNullOrEmpty(_launchLogPath))
                     {
                         File.AppendAllText(_launchLogPath, line + Environment.NewLine, new UTF8Encoding(false));
+                    }
+                }
+                catch
+                {
+                }
+                try
+                {
+                    if (!string.IsNullOrEmpty(_fallbackLaunchLogPath))
+                    {
+                        File.AppendAllText(_fallbackLaunchLogPath, line + Environment.NewLine, new UTF8Encoding(false));
                     }
                 }
                 catch

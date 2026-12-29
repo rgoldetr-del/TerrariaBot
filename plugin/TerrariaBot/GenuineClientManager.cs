@@ -22,7 +22,9 @@ internal static class GenuineClientManager
         internal required string ConfigPath { get; init; }
         internal required string DiagnosticsLogPath { get; init; }
         internal required string LauncherLogPath { get; init; }
+        internal required string LauncherFallbackLogPath { get; init; }
         internal required string AdapterLogPath { get; init; }
+        internal required string AdapterBootstrapLogPath { get; init; }
         internal required string PipeName { get; init; }
         internal required Process Process { get; init; }
         internal required CancellationTokenSource ConnectCancellation { get; init; }
@@ -161,6 +163,9 @@ internal static class GenuineClientManager
             string logPath = Path.Combine(instanceDirectory, "adapter.log");
             string diagnosticsLogPath = Path.Combine(instanceDirectory, "manager.log");
             string launcherLogPath = configPath + ".launcher.log";
+            string attemptId = Path.GetFileName(instanceDirectory);
+            string launcherFallbackLogPath = Path.Combine(Path.GetTempPath(), "TerrariaBot-" + attemptId + ".launcher.log");
+            string adapterBootstrapLogPath = Path.Combine(Path.GetTempPath(), "TerrariaBot-" + attemptId + ".adapter-bootstrap.log");
             string pipeName = "TerrariaBot.Adapter." + Guid.NewGuid().ToString("N");
             string sessionId = Guid.NewGuid().ToString("N");
             Process? startedProcess = null;
@@ -169,7 +174,7 @@ internal static class GenuineClientManager
             {
                 Directory.CreateDirectory(instanceDirectory);
                 WriteRuntimeDiagnostic(diagnosticsLogPath,
-                    $"start_requested name='{name}' launcherExists={File.Exists(launcherPath)} adapterExists={File.Exists(adapterPath)} gameExeExists={File.Exists(Path.Combine(gameDirectory, "Terraria.exe"))} pixelShaderExists={File.Exists(Path.Combine(gameDirectory, "Content", "PixelShader.xnb"))} launcher='{launcherPath}' gameDirectory='{gameDirectory}'");
+                    $"start_requested name='{name}' launcherExists={File.Exists(launcherPath)} adapterExists={File.Exists(adapterPath)} gameExeExists={File.Exists(Path.Combine(gameDirectory, "Terraria.exe"))} pixelShaderExists={File.Exists(Path.Combine(gameDirectory, "Content", "PixelShader.xnb"))} launcher='{launcherPath}' gameDirectory='{gameDirectory}' fallbackLauncherLog='{launcherFallbackLogPath}' adapterBootstrapLog='{adapterBootstrapLogPath}'");
                 var adapterConfig = new
                 {
                     sessionId,
@@ -217,7 +222,7 @@ internal static class GenuineClientManager
                     try { exitCode = process.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture); }
                     catch (Exception ex) { exitCode = "unavailable:" + ex.GetType().Name; }
                     WriteRuntimeDiagnostic(diagnosticsLogPath,
-                        $"launcher_process_exited exitCode={exitCode} launcherLog={DescribeFile(launcherLogPath)} adapterLog={DescribeFile(logPath)} gamePidFile={DescribeFile(configPath + ".game.pid")}");
+                        $"launcher_process_exited exitCode={exitCode} launcherLog={DescribeFile(launcherLogPath)} launcherFallbackLog={DescribeFile(launcherFallbackLogPath)} adapterLog={DescribeFile(logPath)} adapterBootstrapLog={DescribeFile(adapterBootstrapLogPath)} gamePidFile={DescribeFile(configPath + ".game.pid")}");
                 };
                 startedProcess = process;
                 process.OutputDataReceived += (_, e) =>
@@ -249,7 +254,9 @@ internal static class GenuineClientManager
                     ConfigPath = configPath,
                     DiagnosticsLogPath = diagnosticsLogPath,
                     LauncherLogPath = launcherLogPath,
+                    LauncherFallbackLogPath = launcherFallbackLogPath,
                     AdapterLogPath = logPath,
+                    AdapterBootstrapLogPath = adapterBootstrapLogPath,
                     PipeName = pipeName,
                     Process = process,
                     ConnectCancellation = new CancellationTokenSource()
@@ -1008,7 +1015,7 @@ internal static class GenuineClientManager
                 catch (Exception ex) { exitCode = "unavailable:" + ex.GetType().Name; }
             }
             WriteRuntimeDiagnostic(entry.DiagnosticsLogPath,
-                $"manager_detach processWasAlive={wasAlive} exitCode={exitCode} launcherLog={DescribeFile(entry.LauncherLogPath)} adapterLog={DescribeFile(entry.AdapterLogPath)} gamePidFile={DescribeFile(entry.ConfigPath + ".game.pid")}");
+                $"manager_detach processWasAlive={wasAlive} exitCode={exitCode} launcherLog={DescribeFile(entry.LauncherLogPath)} launcherFallbackLog={DescribeFile(entry.LauncherFallbackLogPath)} adapterLog={DescribeFile(entry.AdapterLogPath)} adapterBootstrapLog={DescribeFile(entry.AdapterBootstrapLogPath)} gamePidFile={DescribeFile(entry.ConfigPath + ".game.pid")}");
             StopEntry(entry, stopProcess: wasAlive);
             names.Add(entry.Name);
             long connectedTicks = Volatile.Read(ref entry.IpcConnectedUtcTicks);
