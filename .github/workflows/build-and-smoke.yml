@@ -39,6 +39,20 @@ jobs:
             }
           }
 
+          $panel = Get-Content 'scripts/terrariabot-control-panel.ps1' -Raw
+          foreach ($required in @("'-rest-enabled'", "'-rest-port'", "'-rest-token'", "'/v2/server/off'", "'/v3/server/rawcmd'")) {
+            if (-not $panel.Contains($required)) { throw "Control panel is missing REST integration marker: $required" }
+          }
+          foreach ($removed in @('ClientCheck', 'Start-GameClient', 'Stop-GameClient', 'ClientLauncher', 'WidthInput', 'HeightInput')) {
+            if ($panel.Contains($removed)) { throw "Normal Terraria client UI remains in control panel: $removed" }
+          }
+          $stopStart = $panel.IndexOf('function Stop-TShock {')
+          $stopEnd = $panel.IndexOf('function Test-LlmHealth {', $stopStart)
+          if ($stopStart -lt 0 -or $stopEnd -lt 0) { throw 'Could not locate Stop-TShock for safety validation.' }
+          if ($panel.Substring($stopStart, $stopEnd - $stopStart) -match '\.Kill\s*\(') {
+            throw 'Stop-TShock must never force-kill the server process.'
+          }
+
       - name: Compile control panel process log callback
         shell: pwsh
         run: |

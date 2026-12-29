@@ -112,7 +112,7 @@ dotnet build client\BotClient\BotClient.csproj -c Release
 Если мир был ранее закрыт аварийно, при старте в логе будет:
 `TShock was improperly shut down. Please use the exit command in the future to prevent this.`
 
-Остановка — **только** командой `exit` (в консоли или через REST rawcmd `/exit`).
+Остановка — штатной командой `exit` в консоли либо через REST API. Панель запускает TShock с временными параметрами `-rest-enabled true -rest-port 7878 -rest-token <случайный-токен>` и выключает его запросом `/v2/server/off?confirm=true&nosave=false`; `nosave=false` требует сохранить мир. Токен генерируется при каждом запуске панели, не сохраняется в конфиге и не записывается в журналы. Экземпляр, запущенный без этих REST-параметров, нельзя штатно остановить через REST панели.
 
 ## Локальная LLM (llama.cpp)
 

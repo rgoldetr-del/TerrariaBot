@@ -12,9 +12,6 @@ $script:ServerExe = Join-Path $script:ServerRoot 'TShock.Server.exe'
 $script:WorldFile = Join-Path $script:ServerRoot 'worlds\TerrariaBotTest.wld'
 $script:PluginDll = Join-Path $script:ServerRoot 'ServerPlugins\TerrariaBot.dll'
 $script:BotClientDll = Join-Path $script:ProjectRoot 'client\BotClient\bin\Release\net9.0\BotClient.dll'
-$script:GameCopy = Join-Path $script:ProjectRoot 'local\Terraria1462Bot'
-$script:AdapterConfig = Join-Path $script:ProjectRoot 'local\adapter-bot.json'
-$script:ClientLauncher = Join-Path $script:ProjectRoot 'client\ClientLauncher\bin\Release\net48\ClientLauncher.exe'
 $script:LlamaExe = Join-Path $script:ProjectRoot 'vendor\llama.cpp\cuda\llama-server.exe'
 $script:LlamaModel = Join-Path $script:ProjectRoot 'models\qwen2.5-3b-instruct-q4_k_m.gguf'
 $script:ServerLogPath = Join-Path $env:TEMP 'TerrariaBot-control-server.log'
@@ -24,12 +21,13 @@ $script:PanelSessionId = [guid]::NewGuid().ToString('N')
 $script:ProcessLogSinkAvailable = $false
 
 $script:ServerProcess = $null
+$script:ServerRestToken = $null
+$script:ServerRestPort = 7878
 $script:ExternalServerProcess = $null
 $script:ExternalServerVerified = $false
+$script:ExternalServerRestToken = $null
+$script:ExternalServerRestPort = 7878
 $script:LlmProcess = $null
-$script:ClientProcess = $null
-$script:GameProcess = $null
-$script:LauncherLogPosition = [long]0
 $script:BotName = $null
 $script:BotPending = $false
 $script:BotPendingAt = [DateTime]::MinValue
@@ -139,37 +137,126 @@ function Test-ProcessRunning {
     try { return -not $Process.HasExited } catch { return $false }
 }
 
-function Attach-GameProcess {
-    param([int]$ProcessId)
-    if ($ProcessId -le 0) { return $false }
+function New-TShockRestToken {
+    $bytes = New-Object byte[] 32
+    $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $generator.GetBytes($bytes) }
+    finally { $generator.Dispose() }
+    return [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
+}
+
+function Test-TShockRestPortAvailable {
+    param([int]$Port)
+    $listener = $null
     try {
-        $candidate = [System.Diagnostics.Process]::GetProcessById($ProcessId)
-        $expectedPath = [System.IO.Path]::GetFullPath((Join-Path $script:GameCopy 'ClientLauncher.exe'))
-        $actualPath = [System.IO.Path]::GetFullPath($candidate.MainModule.FileName)
-        if (-not [string]::Equals($actualPath, $expectedPath, [StringComparison]::OrdinalIgnoreCase)) {
-            $candidate.Dispose()
-            return $false
-        }
-        if ($script:GameProcess) { $script:GameProcess.Dispose() }
-        $script:GameProcess = $candidate
-        Add-PanelLog "Game window process detected, PID=$ProcessId."
+        $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Any, $Port)
+        $listener.Start()
         return $true
     }
     catch { return $false }
+    finally { if ($listener) { try { $listener.Stop() } catch { } } }
 }
 
-function Update-GameProcessFromPidFile {
-    if (Test-ProcessRunning $script:GameProcess) { return }
-    $pidPath = $script:AdapterConfig + '.game.pid'
-    if (-not (Test-Path -LiteralPath $pidPath -PathType Leaf)) { return }
-    try {
-        $pidText = (Get-Content -LiteralPath $pidPath -Raw -ErrorAction Stop).Trim()
-        $processId = 0
-        if ([int]::TryParse($pidText, [ref]$processId)) {
-            [void](Attach-GameProcess $processId)
+function Get-ActiveTShockRestSettings {
+    if ((Test-ProcessRunning $script:ServerProcess) -and $script:ServerRestToken) {
+        return [pscustomobject]@{
+            Process = $script:ServerProcess
+            Token = $script:ServerRestToken
+            Port = [int]$script:ServerRestPort
+            External = $false
         }
     }
-    catch { }
+    if ((Test-ProcessRunning $script:ExternalServerProcess) -and
+        $script:ExternalServerVerified -and $script:ExternalServerRestToken) {
+        return [pscustomobject]@{
+            Process = $script:ExternalServerProcess
+            Token = $script:ExternalServerRestToken
+            Port = [int]$script:ExternalServerRestPort
+            External = $true
+        }
+    }
+    return $null
+}
+
+function Invoke-TShockRestRequest {
+    param(
+        [string]$Endpoint,
+        [hashtable]$Parameters = @{},
+        [string]$Token,
+        [int]$Port = 7878,
+        [int]$TimeoutMilliseconds = 10000
+    )
+    if ([string]::IsNullOrWhiteSpace($Token)) {
+        return [pscustomobject]@{ StatusCode = 0; Body = ''; Error = 'REST token is not available.' }
+    }
+
+    $query = @('token=' + [System.Uri]::EscapeDataString($Token))
+    foreach ($key in $Parameters.Keys) {
+        $value = [string]$Parameters[$key]
+        $query += ([System.Uri]::EscapeDataString([string]$key) + '=' + [System.Uri]::EscapeDataString($value))
+    }
+    $uri = 'http://127.0.0.1:' + $Port + $Endpoint + '?' + ($query -join '&')
+    $request = [System.Net.HttpWebRequest]::Create($uri)
+    $request.Method = 'GET'
+    $request.Timeout = $TimeoutMilliseconds
+    $request.ReadWriteTimeout = $TimeoutMilliseconds
+    $request.KeepAlive = $false
+    $request.Proxy = $null
+
+    $response = $null
+    $stream = $null
+    $reader = $null
+    $statusCode = 0
+    $body = ''
+    $errorMessage = $null
+    try {
+        $response = [System.Net.HttpWebResponse]$request.GetResponse()
+        $statusCode = [int]$response.StatusCode
+        $stream = $response.GetResponseStream()
+        if ($stream) {
+            $reader = New-Object System.IO.StreamReader($stream)
+            $body = $reader.ReadToEnd()
+        }
+    }
+    catch [System.Net.WebException] {
+        $errorMessage = $_.Exception.Message
+        if ($_.Exception.Response) {
+            $response = [System.Net.HttpWebResponse]$_.Exception.Response
+            $statusCode = [int]$response.StatusCode
+            $stream = $response.GetResponseStream()
+            if ($stream) {
+                $reader = New-Object System.IO.StreamReader($stream)
+                $body = $reader.ReadToEnd()
+            }
+        }
+    }
+    catch {
+        $errorMessage = $_.Exception.Message
+    }
+    finally {
+        if ($reader) { $reader.Dispose() }
+        elseif ($stream) { $stream.Dispose() }
+        if ($response) { $response.Close() }
+    }
+
+    return [pscustomobject]@{ StatusCode = $statusCode; Body = $body; Error = $errorMessage }
+}
+
+function Test-TShockRestSuccess {
+    param($Response)
+    if ($null -eq $Response -or $Response.StatusCode -lt 200 -or $Response.StatusCode -ge 300) {
+        return $false
+    }
+    if ([string]::IsNullOrWhiteSpace($Response.Body)) { return $true }
+    try {
+        $payload = ConvertFrom-Json -InputObject $Response.Body -ErrorAction Stop
+        if ($payload.error) { return $false }
+        if ($null -ne $payload.status -and [string]$payload.status -ne '200') { return $false }
+    }
+    catch {
+        if ($Response.Body -match '"error"\s*:') { return $false }
+    }
+    return $true
 }
 
 function Quote-ProcessArgument {
@@ -182,8 +269,7 @@ function Start-CapturedProcess {
         [string]$FilePath,
         [string]$Arguments,
         [string]$WorkingDirectory,
-        [string]$LogPath,
-        [switch]$RedirectInput
+        [string]$LogPath
     )
     if (Test-Path -LiteralPath $LogPath) { Remove-Item -LiteralPath $LogPath -Force }
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -194,7 +280,7 @@ function Start-CapturedProcess {
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
-    $psi.RedirectStandardInput = [bool]$RedirectInput
+    $psi.RedirectStandardInput = $false
 
     $process = New-Object System.Diagnostics.Process
     $process.StartInfo = $psi
@@ -240,15 +326,6 @@ function Read-NewLogLines {
         while ($null -ne ($line = $reader.ReadLine())) {
             if ($line.Length -eq 0) { continue }
             Add-PanelLog "$Prefix $line"
-            if ($Prefix -eq '[ClientLauncher]') {
-                $childMatch = [regex]::Match($line, 'game_directory_launcher_started pid=(\d+)')
-                if ($childMatch.Success) {
-                    $childPid = [int]$childMatch.Groups[1].Value
-                    if (-not (Attach-GameProcess $childPid)) {
-                        Add-PanelLog "Could not attach to game process PID=$childPid."
-                    }
-                }
-            }
             if ($Prefix -eq '[TShock]') {
                 if ($line -match '\[TerrariaBot\]\s*tick=1\b') {
                     $script:ServerReady = $true
@@ -292,20 +369,23 @@ function Read-NewLogLines {
 
 function Send-ServerCommand {
     param([string]$Command)
-    if (-not (Test-ProcessRunning $script:ServerProcess)) {
-        Add-PanelLog 'Команда не отправлена: TShock не запущен этой панелью.'
+    $settings = Get-ActiveTShockRestSettings
+    if (-not $settings) {
+        Add-PanelLog 'Команда не отправлена: для этого экземпляра TShock нет проверенного REST-токена. Перезапусти сервер переключателем панели.'
         return $false
     }
-    try {
-        $script:ServerProcess.StandardInput.WriteLine($Command)
-        $script:ServerProcess.StandardInput.Flush()
-        Add-PanelLog "> $Command"
-        return $true
-    }
-    catch {
-        Add-PanelLog "Не удалось отправить команду серверу: $($_.Exception.Message)"
+    $rawCommand = $Command.Trim()
+    if ([string]::IsNullOrWhiteSpace($rawCommand)) { return $false }
+    if (-not $rawCommand.StartsWith('/')) { $rawCommand = '/' + $rawCommand }
+
+    $response = Invoke-TShockRestRequest -Endpoint '/v3/server/rawcmd' -Parameters @{ cmd = $rawCommand } -Token $settings.Token -Port $settings.Port
+    if (-not (Test-TShockRestSuccess $response)) {
+        $details = if ($response.Body) { $response.Body } else { $response.Error }
+        Add-PanelLog "TShock REST-команда отклонена (HTTP $($response.StatusCode)): $details"
         return $false
     }
+    Add-PanelLog "> $rawCommand"
+    return $true
 }
 
 function Get-ExternalTShockProcess {
@@ -313,6 +393,8 @@ function Get-ExternalTShockProcess {
     if (Test-ProcessRunning $script:ExternalServerProcess) { return $script:ExternalServerProcess }
     $script:ExternalServerProcess = $null
     $script:ExternalServerVerified = $false
+    $script:ExternalServerRestToken = $null
+    $script:ExternalServerRestPort = 7878
 
     try {
         $expectedPath = [System.IO.Path]::GetFullPath($script:ServerExe)
@@ -328,7 +410,23 @@ function Get-ExternalTShockProcess {
             if ($pathMatches -and $argsMatch) {
                 $script:ExternalServerProcess = [System.Diagnostics.Process]::GetProcessById([int]$candidate.ProcessId)
                 $script:ExternalServerVerified = $true
-                Add-PanelLog "Найден TShock этого проекта из предыдущего запуска панели, PID=$($candidate.ProcessId). Управление остановкой восстановлено."
+
+                $tokenMatch = [regex]::Match($commandLine, '(?i)(?:--rest-token|-rest-token)\s+(?:"(?<quoted>[^"]+)"|(?<plain>[^\s]+))')
+                if ($tokenMatch.Success) {
+                    if ($tokenMatch.Groups['quoted'].Success) {
+                        $script:ExternalServerRestToken = $tokenMatch.Groups['quoted'].Value
+                    } else {
+                        $script:ExternalServerRestToken = $tokenMatch.Groups['plain'].Value
+                    }
+                }
+                $portMatch = [regex]::Match($commandLine, '(?i)(?:--rest-port|-rest-port)\s+"?(?<port>\d+)"?')
+                if ($portMatch.Success) { $script:ExternalServerRestPort = [int]$portMatch.Groups['port'].Value }
+
+                if ($script:ExternalServerRestToken) {
+                    Add-PanelLog "Найден TShock этого проекта из предыдущего запуска панели, PID=$($candidate.ProcessId). REST-управление восстановлено."
+                } else {
+                    Add-PanelLog "Найден старый TShock этого проекта, PID=$($candidate.ProcessId), но он запущен без REST-токена. Панель не будет завершать его принудительно; для управления через REST его нужно один раз штатно остановить и запустить из новой панели."
+                }
                 return $script:ExternalServerProcess
             }
         }
@@ -341,6 +439,7 @@ function Get-ExternalTShockProcess {
         if ($found) {
             $script:ExternalServerProcess = $found
             $script:ExternalServerVerified = $false
+            $script:ExternalServerRestToken = $null
             Add-PanelLog "Найден TShock PID=$($found.Id), но путь и параметры процесса не подтверждены. Его остановка заблокирована."
             return $found
         }
@@ -352,7 +451,13 @@ function Start-TShock {
     if (Test-ProcessRunning $script:ServerProcess) { return }
     $external = Get-ExternalTShockProcess
     if ($external) {
-        $caption = if ($script:ExternalServerVerified) { 'TShock · ПОДХВАЧЕН' } else { 'TShock · НЕ ПРОВЕРЕН' }
+        if (-not $script:ExternalServerVerified) {
+            $caption = 'TShock · НЕ ПРОВЕРЕН'
+        } elseif ($script:ExternalServerRestToken) {
+            $caption = 'TShock · ПОДХВАЧЕН'
+        } else {
+            $caption = 'TShock · СТАРЫЙ ЗАПУСК'
+        }
         Set-ToggleVisual $script:TShockCheck $caption 'On'
         return
     }
@@ -371,21 +476,41 @@ function Start-TShock {
         Set-CheckState $script:TShockCheck $false
         return
     }
+
+    $script:ServerRestPort = 7878
+    if (-not (Test-TShockRestPortAvailable -Port $script:ServerRestPort)) {
+        Add-PanelLog "Не запускаю TShock: REST-порт $($script:ServerRestPort) уже занят. Освободи порт и повтори запуск."
+        Set-CheckState $script:TShockCheck $false
+        return
+    }
+
     try {
         $script:ServerLogPosition = 0
         $script:ServerReady = $false
         $script:BotName = $null
-        $script:ServerProcess = Start-CapturedProcess -FilePath $script:ServerExe -Arguments '-world worlds\TerrariaBotTest.wld -port 7777 -maxplayers 8 -forceupdate' -WorkingDirectory $script:ServerRoot -LogPath $script:ServerLogPath -RedirectInput
-        Add-PanelLog "TShock запущен, PID=$($script:ServerProcess.Id). Ожидаю загрузку мира и TerrariaBot."
+        $script:ServerRestToken = New-TShockRestToken
+        $argsList = @(
+            '-world', 'worlds\TerrariaBotTest.wld',
+            '-port', '7777',
+            '-maxplayers', '8',
+            '-forceupdate',
+            '-rest-enabled', 'true',
+            '-rest-port', [string]$script:ServerRestPort,
+            '-rest-token', $script:ServerRestToken
+        )
+        $arguments = ($argsList | ForEach-Object { Quote-ProcessArgument ([string]$_) }) -join ' '
+        $script:ServerProcess = Start-CapturedProcess -FilePath $script:ServerExe -Arguments $arguments -WorkingDirectory $script:ServerRoot -LogPath $script:ServerLogPath
+        Add-PanelLog "TShock запущен, PID=$($script:ServerProcess.Id). REST-управление включено на 127.0.0.1:$($script:ServerRestPort); ожидаю загрузку мира и TerrariaBot."
     }
     catch {
+        $script:ServerRestToken = $null
         Add-PanelLog "Ошибка запуска TShock: $($_.Exception.Message)"
         Set-CheckState $script:TShockCheck $false
     }
 }
 
 function Stop-Bot {
-    if (-not (Test-ProcessRunning $script:ServerProcess)) {
+    if (-not (Get-ActiveTShockRestSettings)) {
         $script:BotPending = $false
         $script:BotName = $null
         $script:StopBotWhenStarted = $false
@@ -407,8 +532,8 @@ function Stop-Bot {
 }
 
 function Start-Bot {
-    if (-not (Test-ProcessRunning $script:ServerProcess)) {
-        Add-PanelLog 'Сначала включи TShock.'
+    if (-not (Get-ActiveTShockRestSettings)) {
+        Add-PanelLog 'Сначала запусти TShock из новой панели: только такой запуск имеет REST-канал управления.'
         Set-CheckState $script:BotCheck $false
         return
     }
@@ -421,74 +546,97 @@ function Start-Bot {
     $script:BotPending = $true
     $script:BotPendingAt = Get-Date
     $script:StopBotWhenStarted = $false
-    [void](Send-ServerCommand 'bot add')
+    if (-not (Send-ServerCommand 'bot add')) {
+        $script:BotPending = $false
+        Set-CheckState $script:BotCheck $false
+        return
+    }
     Add-PanelLog 'Запрошено создание одного бота. Жду подтверждение от BotClient.'
 }
 
 function Stop-TShock {
-    if (Test-ProcessRunning $script:ExternalServerProcess) {
+    $targetProcess = $null
+    $token = $null
+    $port = 7878
+    $isExternal = $false
+
+    if (Test-ProcessRunning $script:ServerProcess) {
+        $targetProcess = $script:ServerProcess
+        $token = $script:ServerRestToken
+        $port = [int]$script:ServerRestPort
+    }
+    elseif (Test-ProcessRunning $script:ExternalServerProcess) {
         if (-not $script:ExternalServerVerified) {
             Add-PanelLog 'Не останавливаю TShock: процесс не совпал одновременно с путём и параметрами этого проекта.'
             return $false
         }
-
-        $choice = [System.Windows.Forms.MessageBox]::Show(
-            $script:Form,
-            "TShock PID $($script:ExternalServerProcess.Id) запущен предыдущей сессией панели, но канал консоли уже потерян.`r`n`r`nНельзя отправить штатную команду exit. Принудительная остановка может потерять изменения мира после последнего автосохранения.`r`n`r`nОстановить именно этот проверенный процесс?",
-            'Подтвердить остановку TShock',
-            [System.Windows.Forms.MessageBoxButtons]::YesNo,
-            [System.Windows.Forms.MessageBoxIcon]::Warning
-        )
-        if ($choice -ne [System.Windows.Forms.DialogResult]::Yes) {
-            Add-PanelLog 'Остановка TShock отменена; процесс продолжает работать.'
-            return $false
-        }
-
-        try {
-            $processId = $script:ExternalServerProcess.Id
-            $script:ExternalServerProcess.Kill()
-            if (-not $script:ExternalServerProcess.WaitForExit(10000)) {
-                Add-PanelLog "TShock PID=$processId не завершился после запроса остановки."
-                return $false
-            }
-            Add-PanelLog "TShock PID=$processId остановлен. Последние изменения после автосохранения могли не сохраниться."
-            try { $script:ExternalServerProcess.Dispose() } catch { }
-            $script:ExternalServerProcess = $null
-            $script:ExternalServerVerified = $false
-            $script:ServerReady = $false
-            $script:BotName = $null
-            $script:BotPending = $false
-            $script:StopBotWhenStarted = $false
-            return $true
-        }
-        catch {
-            Add-PanelLog "Не удалось остановить подхваченный TShock: $($_.Exception.Message)"
-            return $false
-        }
+        $targetProcess = $script:ExternalServerProcess
+        $token = $script:ExternalServerRestToken
+        $port = [int]$script:ExternalServerRestPort
+        $isExternal = $true
     }
-    if (-not (Test-ProcessRunning $script:ServerProcess)) {
-        $script:ServerProcess = $null
+    else {
         $script:ServerReady = $false
+        $script:ServerRestToken = $null
+        $script:ExternalServerRestToken = $null
         return $true
     }
-    try {
-        Add-PanelLog 'Отправляю exit для штатного сохранения мира...'
-        $script:ServerProcess.StandardInput.WriteLine('exit')
-        $script:ServerProcess.StandardInput.Flush()
-        if (-not $script:ServerProcess.WaitForExit(15000)) {
-            Add-PanelLog 'TShock пока не завершился. Не завершаю процесс принудительно, чтобы не повредить мир.'
-            return $false
-        }
-        Add-PanelLog 'TShock штатно завершился.'
-        $script:ServerProcess.Dispose()
-        $script:ServerProcess = $null
-        $script:ServerReady = $false
-        return $true
-    }
-    catch {
-        Add-PanelLog "Ошибка остановки TShock: $($_.Exception.Message)"
+
+    if ([string]::IsNullOrWhiteSpace($token)) {
+        Add-PanelLog 'Этот экземпляр TShock запущен до включения REST-управления. Панель не будет завершать его принудительно. Его нужно один раз штатно остановить вне панели, затем запустить сервер переключателем новой панели.'
         return $false
     }
+
+    $processId = $targetProcess.Id
+    $response = $null
+    for ($attempt = 0; $attempt -lt 20; $attempt++) {
+        if (-not (Test-ProcessRunning $targetProcess)) { break }
+        $response = Invoke-TShockRestRequest -Endpoint '/v2/server/off' -Parameters @{ confirm = 'true'; nosave = 'false' } -Token $token -Port $port -TimeoutMilliseconds 2500
+        if (Test-TShockRestSuccess $response) {
+            Add-PanelLog "REST-запрос штатной остановки принят сервером (PID=$processId, nosave=false)."
+            break
+        }
+        if ($response.StatusCode -ne 0) {
+            $details = if ($response.Body) { $response.Body } else { $response.Error }
+            Add-PanelLog "REST-ответ остановки: HTTP $($response.StatusCode). $details"
+            break
+        }
+        Start-Sleep -Milliseconds 750
+    }
+
+    try {
+        if (-not $targetProcess.WaitForExit(30000)) {
+            if ($null -eq $response -or $response.StatusCode -eq 0) {
+                Add-PanelLog 'REST API TShock не ответил на запрос остановки. Сервер оставлен работать; принудительное завершение запрещено.'
+            } else {
+                Add-PanelLog 'TShock не завершился после REST-запроса. Сервер оставлен работать; принудительное завершение запрещено.'
+            }
+            return $false
+        }
+    }
+    catch {
+        Add-PanelLog "Не удалось дождаться завершения TShock PID=$processId: $($_.Exception.Message)"
+        return $false
+    }
+
+    Add-PanelLog "TShock PID=$processId штатно завершился через REST."
+    try { $targetProcess.Dispose() } catch { }
+    if ($isExternal) {
+        $script:ExternalServerProcess = $null
+        $script:ExternalServerVerified = $false
+        $script:ExternalServerRestToken = $null
+        $script:ExternalServerRestPort = 7878
+    } else {
+        $script:ServerProcess = $null
+        $script:ServerRestToken = $null
+        $script:ServerRestPort = 7878
+    }
+    $script:ServerReady = $false
+    $script:BotName = $null
+    $script:BotPending = $false
+    $script:StopBotWhenStarted = $false
+    Set-CheckState $script:BotCheck $false
+    return $true
 }
 
 function Test-LlmHealth {
@@ -616,106 +764,13 @@ function Stop-Llm {
     return $true
 }
 
-function Start-GameClient {
-    if (Test-ProcessRunning $script:ClientProcess) { return }
-    foreach ($item in @(
-        @{ Path = (Join-Path $script:GameCopy 'Terraria.exe'); Name = 'local\Terraria1462Bot\Terraria.exe' },
-        @{ Path = $script:AdapterConfig; Name = 'local\adapter-bot.json' },
-        @{ Path = $script:ClientLauncher; Name = 'ClientLauncher.exe (сборка)' }
-    )) {
-        if (-not (Test-Path -LiteralPath $item.Path -PathType Leaf)) {
-            Add-PanelLog "Не найден файл $($item.Name): $($item.Path)"
-            Set-CheckState $script:ClientCheck $false
-            return
-        }
-    }
-    $width = [int]$script:WidthInput.Value
-    $height = [int]$script:HeightInput.Value
-    $script:GameProcess = $null
-    $script:LauncherLogPosition = 0
-    $pidFile = $script:AdapterConfig + '.game.pid'
-    if (Test-Path -LiteralPath $pidFile) { Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue }
-    $launcherLog = $script:AdapterConfig + '.launcher.log'
-    if (Test-Path -LiteralPath $launcherLog) {
-        Remove-Item -LiteralPath $launcherLog -Force -ErrorAction SilentlyContinue
-    }
-    $argsList = @('--game', $script:GameCopy, '--config', $script:AdapterConfig, '--windowed', '--window-width', "$width", '--window-height', "$height")
-    $arguments = ($argsList | ForEach-Object { Quote-ProcessArgument ([string]$_) }) -join ' '
-    try {
-        $psi = New-Object System.Diagnostics.ProcessStartInfo
-        $psi.FileName = $script:ClientLauncher
-        $psi.Arguments = $arguments
-        $psi.WorkingDirectory = $script:ProjectRoot
-        $psi.UseShellExecute = $false
-        $psi.CreateNoWindow = $true
-        $script:ClientProcess = New-Object System.Diagnostics.Process
-        $script:ClientProcess.StartInfo = $psi
-        [void]$script:ClientProcess.Start()
-        Add-PanelLog "Открываю Terraria в оконном режиме $width x $height, PID=$($script:ClientProcess.Id)."
-        Add-PanelLog 'Настройки Fullscreen/WindowMaximized временно меняются только на время работы клиента.'
-    }
-    catch {
-        Add-PanelLog "Ошибка запуска клиента: $($_.Exception.Message)"
-        Set-CheckState $script:ClientCheck $false
-    }
-}
-
-function Stop-GameClient {
-    # The launcher stays alive while its staged child hosts the real Terraria game.
-    # Read the PID once here as well, in case the user disables the toggle before
-    # the next one-second UI timer tick.
-    if (-not (Test-ProcessRunning $script:GameProcess)) {
-        for ($attempt = 0; $attempt -lt 12 -and (Test-ProcessRunning $script:ClientProcess); $attempt++) {
-            Update-GameProcessFromPidFile
-            if (Test-ProcessRunning $script:GameProcess) { break }
-            Start-Sleep -Milliseconds 250
-        }
-    }
-
-    if (Test-ProcessRunning $script:GameProcess) {
-        try {
-            [void]$script:GameProcess.CloseMainWindow()
-            if (-not $script:GameProcess.WaitForExit(7000)) {
-                Add-PanelLog 'Окно Terraria не закрылось штатно; завершаю только игровой процесс.'
-                $script:GameProcess.Kill()
-                [void]$script:GameProcess.WaitForExit(3000)
-            }
-            Add-PanelLog 'Игровой процесс Terraria закрыт.'
-        }
-        catch { Add-PanelLog "Ошибка закрытия игрового процесса: $($_.Exception.Message)" }
-        try { $script:GameProcess.Dispose() } catch { }
-    }
-    $script:GameProcess = $null
-
-    if (Test-ProcessRunning $script:ClientProcess) {
-        try {
-            if (-not $script:ClientProcess.WaitForExit(5000)) {
-                [void]$script:ClientProcess.CloseMainWindow()
-                if (-not $script:ClientProcess.WaitForExit(2000)) {
-                    Add-PanelLog 'Завершаю оставшийся процесс ClientLauncher.'
-                    $script:ClientProcess.Kill()
-                    [void]$script:ClientProcess.WaitForExit(3000)
-                }
-            }
-        }
-        catch { Add-PanelLog "Ошибка закрытия ClientLauncher: $($_.Exception.Message)" }
-    }
-    if ($script:ClientProcess) {
-        try { $script:ClientProcess.Dispose() } catch { }
-    }
-    $script:ClientProcess = $null
-    Add-PanelLog 'Окно клиента Terraria остановлено.'
-}
-
 function Stop-AllComponents {
     if ($script:BotCheck.Checked -or $script:BotPending -or $script:BotName) { Stop-Bot }
-    Stop-GameClient
     if (-not (Stop-Llm)) { return $false }
     if (-not (Stop-TShock)) { return $false }
     Set-CheckState $script:BotCheck $false
-    Set-CheckState $script:ClientCheck $false
     Set-CheckState $script:LlmCheck $false
-    if (-not (Test-ProcessRunning $script:ExternalServerProcess)) {
+    if (-not (Test-ProcessRunning $script:ServerProcess) -and -not (Test-ProcessRunning $script:ExternalServerProcess)) {
         Set-CheckState $script:TShockCheck $false
     }
     return $true
@@ -737,7 +792,7 @@ $title.Size = New-Object System.Drawing.Size(260, 34)
 $script:Form.Controls.Add($title)
 
 $subtitle = New-Object System.Windows.Forms.Label
-$subtitle.Text = 'Управление сервером, игровым ботом, LLM и окном Terraria'
+$subtitle.Text = 'Управление сервером, игровым ботом и локальной LLM'
 $subtitle.Location = New-Object System.Drawing.Point(26, 52)
 $subtitle.Size = New-Object System.Drawing.Size(820, 22)
 $script:Form.Controls.Add($subtitle)
@@ -771,7 +826,7 @@ $script:BotCheck.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
 $script:BotCheck.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
 $script:BotCheck.Size = New-Object System.Drawing.Size(360, 38)
 $script:BotCheck.Enabled = $false
-$script:BotCheck.Location = New-Object System.Drawing.Point(18, 70)
+$script:BotCheck.Location = New-Object System.Drawing.Point(430, 26)
 Set-ToggleVisual $script:BotCheck 'Игровой бот · /bot add' 'Off'
 $group.Controls.Add($script:BotCheck)
 
@@ -784,66 +839,19 @@ $script:LlmCheck.AutoSize = $false
 $script:LlmCheck.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
 $script:LlmCheck.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
 $script:LlmCheck.Size = New-Object System.Drawing.Size(360, 38)
-$script:LlmCheck.Location = New-Object System.Drawing.Point(430, 26)
+$script:LlmCheck.Location = New-Object System.Drawing.Point(240, 70)
 Set-ToggleVisual $script:LlmCheck 'LLM · Qwen 3B · :8080' 'Off'
 $group.Controls.Add($script:LlmCheck)
 
-$script:ClientCheck = New-Object System.Windows.Forms.CheckBox
-$script:ClientCheck.Text = 'Окно клиента Terraria'
-$script:ClientCheck.Appearance = [System.Windows.Forms.Appearance]::Button
-$script:ClientCheck.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
-$script:ClientCheck.UseVisualStyleBackColor = $false
-$script:ClientCheck.AutoSize = $false
-$script:ClientCheck.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-$script:ClientCheck.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
-$script:ClientCheck.Size = New-Object System.Drawing.Size(360, 38)
-$script:ClientCheck.Location = New-Object System.Drawing.Point(430, 70)
-Set-ToggleVisual $script:ClientCheck 'Клиент Terraria' 'Off'
-$group.Controls.Add($script:ClientCheck)
-
-$settings = New-Object System.Windows.Forms.GroupBox
-$settings.Text = 'Размер окна клиента'
-$settings.Location = New-Object System.Drawing.Point(22, 220)
-$settings.Size = New-Object System.Drawing.Size(420, 82)
-$script:Form.Controls.Add($settings)
-
-$widthLabel = New-Object System.Windows.Forms.Label
-$widthLabel.Text = 'Ширина'
-$widthLabel.Location = New-Object System.Drawing.Point(18, 32)
-$widthLabel.Size = New-Object System.Drawing.Size(58, 22)
-$settings.Controls.Add($widthLabel)
-
-$script:WidthInput = New-Object System.Windows.Forms.NumericUpDown
-$script:WidthInput.Minimum = 800
-$script:WidthInput.Maximum = 3840
-$script:WidthInput.Value = 1280
-$script:WidthInput.Location = New-Object System.Drawing.Point(78, 28)
-$script:WidthInput.Size = New-Object System.Drawing.Size(86, 24)
-$settings.Controls.Add($script:WidthInput)
-
-$heightLabel = New-Object System.Windows.Forms.Label
-$heightLabel.Text = 'Высота'
-$heightLabel.Location = New-Object System.Drawing.Point(190, 32)
-$heightLabel.Size = New-Object System.Drawing.Size(58, 22)
-$settings.Controls.Add($heightLabel)
-
-$script:HeightInput = New-Object System.Windows.Forms.NumericUpDown
-$script:HeightInput.Minimum = 600
-$script:HeightInput.Maximum = 2160
-$script:HeightInput.Value = 720
-$script:HeightInput.Location = New-Object System.Drawing.Point(252, 28)
-$script:HeightInput.Size = New-Object System.Drawing.Size(86, 24)
-$settings.Controls.Add($script:HeightInput)
-
 $stopButton = New-Object System.Windows.Forms.Button
 $stopButton.Text = 'Остановить всё'
-$stopButton.Location = New-Object System.Drawing.Point(690, 242)
+$stopButton.Location = New-Object System.Drawing.Point(690, 226)
 $stopButton.Size = New-Object System.Drawing.Size(170, 42)
 $script:Form.Controls.Add($stopButton)
 
 $chatGroup = New-Object System.Windows.Forms.GroupBox
 $chatGroup.Text = 'Тестовая команда боту через чат'
-$chatGroup.Location = New-Object System.Drawing.Point(22, 312)
+$chatGroup.Location = New-Object System.Drawing.Point(22, 286)
 $chatGroup.Size = New-Object System.Drawing.Size(840, 84)
 $script:Form.Controls.Add($chatGroup)
 
@@ -861,20 +869,20 @@ $chatGroup.Controls.Add($sendButton)
 
 $hint = New-Object System.Windows.Forms.Label
 $hint.Text = 'Примеры: бот добудь дерево  |  бот копай вниз  |  бот прыгни'
-$hint.Location = New-Object System.Drawing.Point(24, 400)
+$hint.Location = New-Object System.Drawing.Point(24, 374)
 $hint.Size = New-Object System.Drawing.Size(820, 22)
 $script:Form.Controls.Add($hint)
 
 $script:StatusLabel = New-Object System.Windows.Forms.Label
 $script:StatusLabel.Text = 'Статус: компоненты выключены'
 $script:StatusLabel.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
-$script:StatusLabel.Location = New-Object System.Drawing.Point(24, 428)
+$script:StatusLabel.Location = New-Object System.Drawing.Point(24, 402)
 $script:StatusLabel.Size = New-Object System.Drawing.Size(820, 22)
 $script:Form.Controls.Add($script:StatusLabel)
 
 $script:LogBox = New-Object System.Windows.Forms.RichTextBox
-$script:LogBox.Location = New-Object System.Drawing.Point(22, 456)
-$script:LogBox.Size = New-Object System.Drawing.Size(840, 245)
+$script:LogBox.Location = New-Object System.Drawing.Point(22, 430)
+$script:LogBox.Size = New-Object System.Drawing.Size(840, 270)
 $script:LogBox.ReadOnly = $true
 $script:LogBox.DetectUrls = $false
 $script:LogBox.WordWrap = $false
@@ -890,7 +898,7 @@ $script:TShockCheck.Add_CheckedChanged({
             if ($script:BotCheck.Checked) { Set-CheckState $script:BotCheck $false; Stop-Bot }
             if (Stop-TShock) { Add-PanelLog 'Переключатель TShock выключен.' }
             else {
-                $caption = if ($script:ExternalServerVerified) { 'TShock · ПОДХВАЧЕН' } else { 'TShock · НЕ ПРОВЕРЕН' }
+                $caption = if (-not $script:ExternalServerVerified) { 'TShock · НЕ ПРОВЕРЕН' } elseif ($script:ExternalServerRestToken) { 'TShock · ПОДХВАЧЕН' } else { 'TShock · СТАРЫЙ ЗАПУСК' }
                 Set-ToggleVisual $script:TShockCheck $caption 'On'
             }
         }
@@ -909,21 +917,10 @@ $script:LlmCheck.Add_CheckedChanged({
         elseif (-not (Stop-Llm)) { Set-ToggleVisual $script:LlmCheck 'LLM · :8080' 'On' }
     }
 })
-$script:ClientCheck.Add_CheckedChanged({
-    if ($script:MuteToggleEvents) { return }
-    Invoke-PanelSafely -Operation 'Terraria client toggle' -Action {
-        if ($script:ClientCheck.Checked) { Start-GameClient } else { Stop-GameClient }
-    }
-})
-
 $sendButton.Add_Click({
     Invoke-PanelSafely -Operation 'Send bot command' -Action {
     $message = $script:ChatInput.Text.Trim()
     if ([string]::IsNullOrWhiteSpace($message)) { return }
-    if (Test-ProcessRunning $script:ExternalServerProcess) {
-        [System.Windows.Forms.MessageBox]::Show($script:Form, 'TShock запущен вне панели. Панель не может отправлять ему команды; запусти сервер её переключателем после штатного завершения внешнего экземпляра.', 'Внешний TShock', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
-        return
-    }
     if (-not $script:BotCheck.Checked -or -not (Test-ProcessRunning $script:ServerProcess)) {
         [System.Windows.Forms.MessageBox]::Show($script:Form, 'Сначала запусти TShock и игрового бота.', 'Бот не запущен', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
         return
@@ -946,14 +943,14 @@ $timer.Add_Tick({
     try {
     Read-NewLogLines -Path $script:ServerLogPath -Position ([ref]$script:ServerLogPosition) -Prefix '[TShock]'
     Read-NewLogLines -Path $script:LlmLogPath -Position ([ref]$script:LlmLogPosition) -Prefix '[LLM]'
-    Read-NewLogLines -Path ($script:AdapterConfig + '.launcher.log') -Position ([ref]$script:LauncherLogPosition) -Prefix '[ClientLauncher]'
-    Update-GameProcessFromPidFile
 
     if ($script:ExternalServerProcess -and -not (Test-ProcessRunning $script:ExternalServerProcess)) {
         Add-PanelLog 'Подхваченный TShock завершился.'
         try { $script:ExternalServerProcess.Dispose() } catch { }
         $script:ExternalServerProcess = $null
         $script:ExternalServerVerified = $false
+        $script:ExternalServerRestToken = $null
+        $script:ExternalServerRestPort = 7878
         $script:ServerReady = $false
     }
     if (-not (Test-ProcessRunning $script:ServerProcess) -and -not (Test-ProcessRunning $script:ExternalServerProcess)) {
@@ -964,6 +961,8 @@ $timer.Add_Tick({
         Add-PanelLog "TShock завершился с кодом $($script:ServerProcess.ExitCode)."
         try { $script:ServerProcess.Dispose() } catch { }
         $script:ServerProcess = $null
+        $script:ServerRestToken = $null
+        $script:ServerRestPort = 7878
         $script:ServerReady = $false
         $script:BotName = $null
         $script:BotPending = $false
@@ -977,22 +976,6 @@ $timer.Add_Tick({
         $script:StopBotWhenStarted = $false
         Set-CheckState $script:BotCheck $false
     }
-    if ($script:GameProcess -and $script:GameProcess.HasExited) {
-        try { $script:GameProcess.Dispose() } catch { }
-        $script:GameProcess = $null
-    }
-    if ($script:ClientProcess -and $script:ClientProcess.HasExited) {
-        Add-PanelLog "ClientLauncher завершился с кодом $($script:ClientProcess.ExitCode)."
-        try { $script:ClientProcess.Dispose() } catch { }
-        $script:ClientProcess = $null
-        if (-not (Test-ProcessRunning $script:GameProcess)) {
-            Set-CheckState $script:ClientCheck $false
-        }
-        else {
-            Add-PanelLog 'Игровое окно Terraria всё ещё работает; не сбрасываю переключатель клиента.'
-        }
-    }
-
     $llmReady = Test-LlmHealth
     if ($llmReady) {
         if (-not (Test-ProcessRunning $script:LlmProcess) -and -not $script:ExternalLlm) {
@@ -1013,24 +996,19 @@ $timer.Add_Tick({
     }
 
     $externalServerRunning = Test-ProcessRunning $script:ExternalServerProcess
-    $script:BotCheck.Enabled = $script:ServerReady -and (Test-ProcessRunning $script:ServerProcess)
-    $serverText = if (Test-ProcessRunning $script:ServerProcess) { if ($script:ServerReady) { 'готов' } else { 'загружается' } } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'подхвачен из прошлой сессии' } elseif ($externalServerRunning) { 'процесс не проверен' } else { 'выключен' }
+    $script:BotCheck.Enabled = $script:ServerReady -and [bool](Get-ActiveTShockRestSettings)
+    $serverText = if (Test-ProcessRunning $script:ServerProcess) { if ($script:ServerReady) { 'готов' } else { 'загружается' } } elseif ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'подхвачен, REST доступен' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'старый запуск без REST' } elseif ($externalServerRunning) { 'процесс не проверен' } else { 'выключен' }
     $botText = if ($script:BotName) { "создан ($($script:BotName))" } elseif ($script:BotPending) { 'запуск...' } else { 'выключен' }
     $llmText = if ($llmReady) { 'готова' } elseif (Test-ProcessRunning $script:LlmProcess) { 'загружается' } else { 'выключена' }
-    $clientRunning = (Test-ProcessRunning $script:ClientProcess) -or (Test-ProcessRunning $script:GameProcess)
-    $clientText = if ($clientRunning) { 'запущен' } else { 'выключен' }
-
     $serverToggleState = if ($externalServerRunning) { 'On' } elseif (-not (Test-ProcessRunning $script:ServerProcess)) { 'Off' } elseif ($script:ServerReady) { 'On' } else { 'Starting' }
-    $serverToggleCaption = if ($externalServerRunning -and $script:ExternalServerVerified) { 'TShock · ПОДХВАЧЕН' } elseif ($externalServerRunning) { 'TShock · НЕ ПРОВЕРЕН' } else { 'TShock · 127.0.0.1:7777' }
+    $serverToggleCaption = if ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'TShock · ПОДХВАЧЕН' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'TShock · СТАРЫЙ ЗАПУСК' } elseif ($externalServerRunning) { 'TShock · НЕ ПРОВЕРЕН' } else { 'TShock · 127.0.0.1:7777' }
     $botToggleState = if ($script:BotPending) { 'Starting' } elseif ($script:BotName) { 'On' } else { 'Off' }
     $llmToggleState = if ($llmReady) { 'On' } elseif (Test-ProcessRunning $script:LlmProcess) { 'Starting' } else { 'Off' }
     $llmToggleCaption = if ($script:ExternalLlm) { 'LLM · НЕ ПРОВЕРЕНА' } else { 'LLM · Qwen 3B · :8080' }
-    $clientToggleState = if ($clientRunning) { 'On' } else { 'Off' }
     Set-ToggleVisual $script:TShockCheck $serverToggleCaption $serverToggleState
     Set-ToggleVisual $script:BotCheck 'Игровой бот · /bot add' $botToggleState
     Set-ToggleVisual $script:LlmCheck $llmToggleCaption $llmToggleState
-    Set-ToggleVisual $script:ClientCheck 'Клиент Terraria' $clientToggleState
-    $script:StatusLabel.Text = "TShock: $serverText    Бот: $botText    LLM: $llmText    Terraria: $clientText"
+    $script:StatusLabel.Text = "TShock: $serverText    Бот: $botText    LLM: $llmText"
     }
     catch {
         $failure = $_.Exception.ToString()
@@ -1051,7 +1029,7 @@ $script:Form.Add_FormClosing({
     if ($script:Closing) { return }
     $choice = [System.Windows.Forms.MessageBox]::Show(
         $script:Form,
-        'Остановить бота, клиент и LLM? TShock, запущенный вне панели, останется работать.',
+        'Остановить игрового бота, LLM и TShock? Сервер завершится через REST с сохранением мира.',
         'Закрытие TerrariaBot',
         [System.Windows.Forms.MessageBoxButtons]::YesNoCancel,
         [System.Windows.Forms.MessageBoxIcon]::Question
@@ -1072,7 +1050,6 @@ $script:Form.Add_FormClosing({
 
 Add-PanelLog "SESSION START: id=$($script:PanelSessionId) powershellPid=$PID processLogSink=$($script:ProcessLogSinkAvailable)"
 Add-PanelLog 'Панель готова. Сначала включи TShock; бот станет доступен после загрузки мира и плагина.'
-Add-PanelLog 'Клиент Terraria открывается в оконном режиме 1280 x 720; размер можно изменить выше.'
 Add-PanelLog "Полный журнал панели: $($script:PanelLogPath)"
 $timer.Start()
 try {
