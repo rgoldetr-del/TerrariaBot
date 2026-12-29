@@ -19,6 +19,7 @@ $script:LlamaExe = Join-Path $script:ProjectRoot 'vendor\llama.cpp\cuda\llama-se
 $script:LlamaModel = Join-Path $script:ProjectRoot 'models\qwen2.5-3b-instruct-q4_k_m.gguf'
 $script:ServerLogPath = Join-Path $env:TEMP 'TerrariaBot-control-server.log'
 $script:LlmLogPath = Join-Path $env:TEMP 'TerrariaBot-control-llm.log'
+$script:PanelLogPath = Join-Path $env:TEMP 'TerrariaBot-control-panel.log'
 
 $script:ServerProcess = $null
 $script:LlmProcess = $null
@@ -42,7 +43,11 @@ function Add-PanelLog {
     if ([string]::IsNullOrWhiteSpace($Message)) { return }
     if ($script:LogBox -and -not $script:LogBox.IsDisposed) {
         $stamp = Get-Date -Format 'HH:mm:ss'
-        $script:LogBox.AppendText("[$stamp] $Message" + [Environment]::NewLine)
+        $line = "[$stamp] $Message"
+        $script:LogBox.AppendText($line + [Environment]::NewLine)
+        try {
+            [System.IO.File]::AppendAllText($script:PanelLogPath, $line + [Environment]::NewLine, $script:Utf8NoBom)
+        } catch { }
         $script:LogBox.SelectionStart = $script:LogBox.TextLength
         $script:LogBox.ScrollToCaret()
         $lines = $script:LogBox.Lines
@@ -57,6 +62,31 @@ function Set-CheckState {
     $script:MuteToggleEvents = $true
     try { $Control.Checked = $Value }
     finally { $script:MuteToggleEvents = $false }
+}
+
+function Set-ToggleVisual {
+    param($Control, [string]$Caption, [ValidateSet('Off', 'Starting', 'On')][string]$State)
+    switch ($State) {
+        'On' {
+            Set-CheckState $Control $true
+            $Control.Text = "$Caption`r`nЗАПУЩЕНО"
+            $Control.BackColor = [System.Drawing.Color]::PaleGreen
+            $Control.ForeColor = [System.Drawing.Color]::DarkGreen
+        }
+        'Starting' {
+            Set-CheckState $Control $true
+            $Control.Text = "$Caption`r`nЗАПУСК..."
+            $Control.BackColor = [System.Drawing.Color]::LightGoldenrodYellow
+            $Control.ForeColor = [System.Drawing.Color]::DarkGoldenrod
+        }
+        default {
+            Set-CheckState $Control $false
+            $Control.Text = "$Caption`r`nОСТАНОВЛЕНО"
+            $Control.BackColor = [System.Drawing.Color]::Gainsboro
+            $Control.ForeColor = [System.Drawing.Color]::DimGray
+        }
+    }
+    $Control.FlatAppearance.BorderColor = [System.Drawing.Color]::Gray
 }
 
 function Test-ProcessRunning {
@@ -538,28 +568,56 @@ $group.Size = New-Object System.Drawing.Size(840, 126)
 $script:Form.Controls.Add($group)
 
 $script:TShockCheck = New-Object System.Windows.Forms.CheckBox
-$script:TShockCheck.Text = 'TShock сервер (127.0.0.1:7777)'
-$script:TShockCheck.AutoSize = $true
-$script:TShockCheck.Location = New-Object System.Drawing.Point(18, 28)
+$script:TShockCheck.Text = 'TShock сервер'
+$script:TShockCheck.Appearance = [System.Windows.Forms.Appearance]::Button
+$script:TShockCheck.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$script:TShockCheck.UseVisualStyleBackColor = $false
+$script:TShockCheck.AutoSize = $false
+$script:TShockCheck.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
+$script:TShockCheck.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
+$script:TShockCheck.Size = New-Object System.Drawing.Size(360, 38)
+$script:TShockCheck.Location = New-Object System.Drawing.Point(18, 26)
+Set-ToggleVisual $script:TShockCheck 'TShock · 127.0.0.1:7777' 'Off'
 $group.Controls.Add($script:TShockCheck)
 
 $script:BotCheck = New-Object System.Windows.Forms.CheckBox
-$script:BotCheck.Text = 'Игровой бот (создать /bot add)'
-$script:BotCheck.AutoSize = $true
+$script:BotCheck.Text = 'Игровой бот'
+$script:BotCheck.Appearance = [System.Windows.Forms.Appearance]::Button
+$script:BotCheck.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$script:BotCheck.UseVisualStyleBackColor = $false
+$script:BotCheck.AutoSize = $false
+$script:BotCheck.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
+$script:BotCheck.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
+$script:BotCheck.Size = New-Object System.Drawing.Size(360, 38)
 $script:BotCheck.Enabled = $false
-$script:BotCheck.Location = New-Object System.Drawing.Point(18, 60)
+$script:BotCheck.Location = New-Object System.Drawing.Point(18, 70)
+Set-ToggleVisual $script:BotCheck 'Игровой бот · /bot add' 'Off'
 $group.Controls.Add($script:BotCheck)
 
 $script:LlmCheck = New-Object System.Windows.Forms.CheckBox
-$script:LlmCheck.Text = 'Локальная LLM (Qwen 3B, порт 8080)'
-$script:LlmCheck.AutoSize = $true
-$script:LlmCheck.Location = New-Object System.Drawing.Point(430, 28)
+$script:LlmCheck.Text = 'Локальная LLM'
+$script:LlmCheck.Appearance = [System.Windows.Forms.Appearance]::Button
+$script:LlmCheck.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$script:LlmCheck.UseVisualStyleBackColor = $false
+$script:LlmCheck.AutoSize = $false
+$script:LlmCheck.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
+$script:LlmCheck.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
+$script:LlmCheck.Size = New-Object System.Drawing.Size(360, 38)
+$script:LlmCheck.Location = New-Object System.Drawing.Point(430, 26)
+Set-ToggleVisual $script:LlmCheck 'LLM · Qwen 3B · :8080' 'Off'
 $group.Controls.Add($script:LlmCheck)
 
 $script:ClientCheck = New-Object System.Windows.Forms.CheckBox
 $script:ClientCheck.Text = 'Окно клиента Terraria'
-$script:ClientCheck.AutoSize = $true
-$script:ClientCheck.Location = New-Object System.Drawing.Point(430, 60)
+$script:ClientCheck.Appearance = [System.Windows.Forms.Appearance]::Button
+$script:ClientCheck.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$script:ClientCheck.UseVisualStyleBackColor = $false
+$script:ClientCheck.AutoSize = $false
+$script:ClientCheck.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
+$script:ClientCheck.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
+$script:ClientCheck.Size = New-Object System.Drawing.Size(360, 38)
+$script:ClientCheck.Location = New-Object System.Drawing.Point(430, 70)
+Set-ToggleVisual $script:ClientCheck 'Клиент Terraria' 'Off'
 $group.Controls.Add($script:ClientCheck)
 
 $settings = New-Object System.Windows.Forms.GroupBox
@@ -683,6 +741,7 @@ $stopButton.Add_Click({ [void](Stop-AllComponents) })
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 1000
 $timer.Add_Tick({
+    try {
     Read-NewLogLines -Path $script:ServerLogPath -Position ([ref]$script:ServerLogPosition) -Prefix '[TShock]'
     Read-NewLogLines -Path $script:LlmLogPath -Position ([ref]$script:LlmLogPosition) -Prefix '[LLM]'
     Read-NewLogLines -Path ($script:AdapterConfig + '.launcher.log') -Position ([ref]$script:LauncherLogPosition) -Prefix '[ClientLauncher]'
@@ -733,8 +792,26 @@ $timer.Add_Tick({
     $serverText = if (Test-ProcessRunning $script:ServerProcess) { if ($script:ServerReady) { 'готов' } else { 'загружается' } } else { 'выключен' }
     $botText = if ($script:BotName) { "создан ($($script:BotName))" } elseif ($script:BotPending) { 'запуск...' } else { 'выключен' }
     $llmText = if ($llmReady) { 'готова' } elseif (Test-ProcessRunning $script:LlmProcess) { 'загружается' } else { 'выключена' }
-    $clientText = if (Test-ProcessRunning $script:ClientProcess) { 'запущен' } else { 'выключен' }
+    $clientRunning = (Test-ProcessRunning $script:ClientProcess) -or (Test-ProcessRunning $script:GameProcess)
+    $clientText = if ($clientRunning) { 'запущен' } else { 'выключен' }
+
+    $serverToggleState = if (-not (Test-ProcessRunning $script:ServerProcess)) { 'Off' } elseif ($script:ServerReady) { 'On' } else { 'Starting' }
+    $botToggleState = if ($script:BotPending) { 'Starting' } elseif ($script:BotName) { 'On' } else { 'Off' }
+    $llmToggleState = if ($llmReady) { 'On' } elseif (Test-ProcessRunning $script:LlmProcess) { 'Starting' } else { 'Off' }
+    $clientToggleState = if ($clientRunning) { 'On' } else { 'Off' }
+    Set-ToggleVisual $script:TShockCheck 'TShock · 127.0.0.1:7777' $serverToggleState
+    Set-ToggleVisual $script:BotCheck 'Игровой бот · /bot add' $botToggleState
+    Set-ToggleVisual $script:LlmCheck 'LLM · Qwen 3B · :8080' $llmToggleState
+    Set-ToggleVisual $script:ClientCheck 'Клиент Terraria' $clientToggleState
     $script:StatusLabel.Text = "TShock: $serverText    Бот: $botText    LLM: $llmText    Terraria: $clientText"
+    }
+    catch {
+        $failure = $_.Exception.ToString()
+        Add-PanelLog "Ошибка обновления панели: $($_.Exception.Message)"
+        try {
+            [System.IO.File]::AppendAllText($script:PanelLogPath, $failure + [Environment]::NewLine, $script:Utf8NoBom)
+        } catch { }
+    }
 })
 
 $script:Form.Add_FormClosing({
@@ -763,5 +840,20 @@ $script:Form.Add_FormClosing({
 
 Add-PanelLog 'Панель готова. Сначала включи TShock; бот станет доступен после загрузки мира и плагина.'
 Add-PanelLog 'Клиент Terraria открывается в оконном режиме 1280 x 720; размер можно изменить выше.'
+Add-PanelLog "Полный журнал панели: $($script:PanelLogPath)"
 $timer.Start()
-[void][System.Windows.Forms.Application]::Run($script:Form)
+try {
+    [void][System.Windows.Forms.Application]::Run($script:Form)
+}
+catch {
+    $failure = $_.Exception.ToString()
+    try {
+        [System.IO.File]::AppendAllText($script:PanelLogPath, "FATAL: $failure" + [Environment]::NewLine, $script:Utf8NoBom)
+    } catch { }
+    [System.Windows.Forms.MessageBox]::Show(
+        "Панель столкнулась с критической ошибкой. Компоненты могли продолжить работу.`r`nЖурнал: $($script:PanelLogPath)`r`n`r`n$($_.Exception.Message)",
+        'Ошибка TerrariaBot',
+        [System.Windows.Forms.MessageBoxButtons]::OK,
+        [System.Windows.Forms.MessageBoxIcon]::Error
+    ) | Out-Null
+}
