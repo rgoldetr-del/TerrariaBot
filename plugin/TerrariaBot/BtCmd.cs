@@ -84,7 +84,7 @@ internal static class BtCmd
         bool allowed = sub switch
         {
             "boss" or "act" or "plan" or "proactive" => isConsole || plr!.HasPermission(PermAdmin),
-            "equip" or "hold" or "status" or "wiki" or "say" => isConsole || plr!.HasPermission(PermUse),
+            "equip" or "hold" or "status" or "wiki" or "ask" or "say" => isConsole || plr!.HasPermission(PermUse),
             _ => true,
         };
         if (!allowed)
