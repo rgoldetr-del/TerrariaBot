@@ -21,6 +21,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Validate PowerShell launch scripts
+        shell: pwsh
+        run: |
+          $paths = @(
+            'scripts/terrariabot-control-panel.ps1',
+            'scripts/start-terrariabot.ps1',
+            'scripts/install-terrariabot-shortcut.ps1'
+          )
+          foreach ($path in $paths) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | Format-List *
+              throw "PowerShell parser reported errors in $path"
+            }
+          }
+
       - name: Setup .NET 9 SDK
         uses: actions/setup-dotnet@v4
         with:

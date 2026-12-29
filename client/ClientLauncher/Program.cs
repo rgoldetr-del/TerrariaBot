@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using TerrariaBot.ClientAdapter;
 
 namespace TerrariaBot.ClientLauncher
@@ -30,6 +31,10 @@ namespace TerrariaBot.ClientLauncher
         {
             string gameDir = null;
             string configPath = null;
+            bool windowModeSpecified = false;
+            bool windowed = false;
+            int windowWidth = 1280;
+            int windowHeight = 720;
             var gameArgs = new System.Collections.Generic.List<string>();
             for (int i = 0; i < args.Length; i++)
             {
@@ -40,6 +45,30 @@ namespace TerrariaBot.ClientLauncher
                 else if (args[i] == "--config" && i + 1 < args.Length)
                 {
                     configPath = args[++i];
+                }
+                else if (args[i] == "--windowed")
+                {
+                    windowModeSpecified = true;
+                    windowed = true;
+                }
+                else if (args[i] == "--fullscreen")
+                {
+                    windowModeSpecified = true;
+                    windowed = false;
+                }
+                else if ((args[i] == "--window-width" || args[i] == "--window-height") && i + 1 < args.Length)
+                {
+                    string option = args[i];
+                    if (!int.TryParse(args[++i], out int value) ||
+                        (option == "--window-width" && (value < 800 || value > 3840)) ||
+                        (option == "--window-height" && (value < 600 || value > 2160)))
+                    {
+                        Console.Error.WriteLine("Window dimensions are invalid. Width: 800-3840, height: 600-2160.");
+                        return 2;
+                    }
+                    if (option == "--window-width") windowWidth = value;
+                    else windowHeight = value;
+                    windowModeSpecified = true;
                 }
                 else if (args[i] == "--")
                 {
@@ -90,6 +119,9 @@ namespace TerrariaBot.ClientLauncher
                 " currentDirectory=" + Environment.CurrentDirectory +
                 " runningFromGameDirectory=" + runningFromGameDirectory);
             Log("gameArgs=" + string.Join(" ", gameArgs.ToArray()));
+            if (windowModeSpecified)
+                Log("requested_window_mode=" + (windowed ? "windowed" : "fullscreen") +
+                    " requested_resolution=" + windowWidth + "x" + windowHeight);
             Log("content_asset PixelShader exists=" + File.Exists(pixelShaderPath) + " path=" + pixelShaderPath);
 
             // XNA resolves title assets relative to the application's title location.
@@ -98,7 +130,7 @@ namespace TerrariaBot.ClientLauncher
             // then re-execute so the title location is the game copy, not the build folder.
             if (!runningFromGameDirectory)
             {
-                return RelaunchFromGameDirectory(gameDir, configPath, gameArgs);
+                return RelaunchFromGameDirectory(gameDir, configPath, gameArgs, windowModeSpecified, windowed, windowWidth, windowHeight);
             }
 
             Environment.CurrentDirectory = gameDir;
@@ -145,6 +177,22 @@ namespace TerrariaBot.ClientLauncher
                 return 6;
             }
 
+            WindowConfigSnapshot windowConfig = null;
+            if (windowModeSpecified)
+            {
+                try
+                {
+                    windowConfig = ApplyWindowConfig(windowed, windowWidth, windowHeight);
+                    Log("window_config_applied mode=" + (windowed ? "windowed" : "fullscreen") +
+                        " resolution=" + windowWidth + "x" + windowHeight +
+                        " path=" + windowConfig.Path);
+                }
+                catch (Exception ex)
+                {
+                    Log("warning: failed to apply temporary window settings: " + ex);
+                }
+            }
+
             try
             {
                 Log("invoking Terraria.WindowsLaunch.Main");
@@ -162,12 +210,21 @@ namespace TerrariaBot.ClientLauncher
                 Log("WindowsLaunch.Main failed: " + ex);
                 return 8;
             }
+            finally
+            {
+                if (windowConfig != null)
+                    RestoreWindowConfig(windowConfig);
+            }
         }
 
         private static int RelaunchFromGameDirectory(
             string gameDir,
             string configPath,
-            System.Collections.Generic.List<string> gameArgs)
+            System.Collections.Generic.List<string> gameArgs,
+            bool windowModeSpecified,
+            bool windowed,
+            int windowWidth,
+            int windowHeight)
         {
             try
             {
@@ -196,6 +253,14 @@ namespace TerrariaBot.ClientLauncher
                     "--game", gameDir,
                     "--config", configPath
                 };
+                if (windowModeSpecified)
+                {
+                    childArguments.Add(windowed ? "--windowed" : "--fullscreen");
+                    childArguments.Add("--window-width");
+                    childArguments.Add(windowWidth.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    childArguments.Add("--window-height");
+                    childArguments.Add(windowHeight.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
                 if (gameArgs != null && gameArgs.Count > 0)
                 {
                     childArguments.Add("--");
@@ -230,6 +295,83 @@ namespace TerrariaBot.ClientLauncher
             {
                 Log("error relaunching from game directory: " + ex);
                 return 9;
+            }
+        }
+
+        private sealed class WindowConfigSnapshot
+        {
+            internal string Path;
+            internal bool Existed;
+            internal byte[] OriginalBytes;
+        }
+
+        private static WindowConfigSnapshot ApplyWindowConfig(bool windowed, int width, int height)
+        {
+            string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            string path = Path.Combine(documents, "My Games", "Terraria", "config.json");
+            bool existed = File.Exists(path);
+            byte[] original = existed ? File.ReadAllBytes(path) : null;
+            var snapshot = new WindowConfigSnapshot { Path = path, Existed = existed, OriginalBytes = original };
+
+            try
+            {
+                string json = existed
+                    ? File.ReadAllText(path, Encoding.UTF8)
+                    : "{}";
+                json = SetJsonScalar(json, "Fullscreen", windowed ? "false" : "true");
+                json = SetJsonScalar(json, "WindowMaximized", "false");
+                json = SetJsonScalar(json, "WindowBorderless", "false");
+                json = SetJsonScalar(json, "DisplayWidth", width.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                json = SetJsonScalar(json, "DisplayHeight", height.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+                string directory = Path.GetDirectoryName(path);
+                if (!Directory.Exists(directory))
+                    Directory.CreateDirectory(directory);
+                File.WriteAllText(path, json, new UTF8Encoding(false));
+                return snapshot;
+            }
+            catch
+            {
+                RestoreWindowConfig(snapshot);
+                throw;
+            }
+        }
+
+        private static string SetJsonScalar(string json, string key, string value)
+        {
+            string pattern = "(\"" + Regex.Escape(key) + "\"\\s*:\\s*)[^,}\\r\\n]+";
+            var regex = new Regex(pattern, RegexOptions.IgnoreCase);
+            if (regex.IsMatch(json))
+                return regex.Replace(json, match => match.Groups[1].Value + value, 1);
+
+            int open = json.IndexOf('{');
+            int close = json.LastIndexOf('}');
+            if (open < 0 || close <= open)
+                throw new InvalidDataException("Terraria config.json is not a JSON object.");
+
+            string before = json.Substring(0, close).TrimEnd();
+            string separator = before.EndsWith("{", StringComparison.Ordinal) ? "" : ",";
+            return before + separator + Environment.NewLine + "  \"" + key + "\": " + value +
+                Environment.NewLine + json.Substring(close);
+        }
+
+        private static void RestoreWindowConfig(WindowConfigSnapshot snapshot)
+        {
+            try
+            {
+                if (snapshot.Existed)
+                {
+                    File.WriteAllBytes(snapshot.Path, snapshot.OriginalBytes);
+                }
+                else if (File.Exists(snapshot.Path))
+                {
+                    File.Delete(snapshot.Path);
+                }
+                Log("window_config_restored path=" + snapshot.Path);
+            }
+            catch (Exception ex)
+            {
+                Log("warning: failed to restore Terraria config.json: " + ex);
             }
         }
 

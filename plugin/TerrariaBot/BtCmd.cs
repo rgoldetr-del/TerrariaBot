@@ -74,7 +74,7 @@ internal static class BtCmd
     {
         if (args.Parameters.Count == 0)
         {
-            Reply(args, "usage: bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index> | bt act <fn> [arg]");
+            Reply(args, "usage: bt say <message> | bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index> | bt act <fn> [arg]");
             return;
         }
 
@@ -84,7 +84,7 @@ internal static class BtCmd
         bool allowed = sub switch
         {
             "boss" or "act" or "plan" or "proactive" => isConsole || plr!.HasPermission(PermAdmin),
-            "equip" or "hold" or "status" or "wiki" => isConsole || plr!.HasPermission(PermUse),
+            "equip" or "hold" or "status" or "wiki" or "say" => isConsole || plr!.HasPermission(PermUse),
             _ => true,
         };
         if (!allowed)
@@ -97,6 +97,9 @@ internal static class BtCmd
 
         switch (sub)
         {
+            case "say":
+                Say(args);
+                break;
             case "equip":
                 Equip(args);
                 break;
@@ -126,7 +129,7 @@ internal static class BtCmd
                 break;
             }
             default:
-                Reply(args, "usage: bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index> | bt act <fn> [arg]");
+                Reply(args, "usage: bt say <message> | bt equip <index> <role> | bt boss <name|id> | bt hold <index> <on|off> | bt status <index> | bt act <fn> [arg]");
                 break;
             case "goto":
             {
@@ -169,6 +172,33 @@ internal static class BtCmd
                 break;
             }
         }
+    }
+
+    private static void Say(CommandArgs args)
+    {
+        string text = string.Join(" ", args.Parameters.Skip(1)).Trim();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            Reply(args, "usage: bt say <message>");
+            return;
+        }
+        if (text.Length > 512)
+        {
+            Reply(args, "message too long (max 512 characters)");
+            return;
+        }
+
+        var fake = Fakes.FirstOrDefault(f =>
+            f != null && f.Active && f.IsPlaying && f.TSPlayer?.Active == true);
+        if (fake?.TSPlayer == null)
+        {
+            Reply(args, "no active bot");
+            return;
+        }
+
+        fake.ChatText(text);
+        BotBridge.SubmitSyntheticChat(fake.TSPlayer, text);
+        Reply(args, $"say submitted by {fake.TSPlayer.Name}");
     }
 
     private static void Act(CommandArgs args)

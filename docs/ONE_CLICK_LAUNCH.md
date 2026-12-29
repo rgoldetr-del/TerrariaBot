@@ -1,56 +1,55 @@
-# Запуск TShock и клиента TerrariaBot одним кликом
+# Панель управления TerrariaBot
 
-После подготовки локальных файлов запускать сервер и клиент можно ярлыком Windows. Скрипты не копируют и не изменяют Steam-установку Terraria.
+Ярлык Windows открывает графическую панель. Она управляет процессами и не изменяет Steam-установку Terraria.
 
-## Требования
+## Один раз установить ярлык
 
-Перед первым запуском должны существовать:
+Из PowerShell в корне проекта:
 
-- `vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0\TShock.Server.exe`;
-- `vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0\worlds\TerrariaBotTest.wld`;
-- `local\Terraria1462Bot\Terraria.exe`;
-- `local\adapter-bot.json`;
-- собранный `client\ClientLauncher\bin\Release\net48\ClientLauncher.exe`.
+    git switch main
+    git pull origin main
+    Set-ExecutionPolicy -Scope Process Bypass
+    .\scripts\install-terrariabot-shortcut.ps1
 
-Каталоги `vendor/` и `local/` локальные и не входят в Git.
+На рабочем столе появится ярлык **TerrariaBot - Control Panel**. Старый ярлык **TerrariaBot - Launch** можно удалить вручную.
 
-## Установка ярлыка
+## Переключатели
 
-Один раз открой PowerShell в корне проекта и выполни:
+- **TShock** — запускает локальный сервер на `127.0.0.1:7777` с миром `TerrariaBotTest.wld`. Логи сервера отображаются внизу окна; команды панели отправляются непосредственно в консольный ввод TShock.
+- **Игровой бот** — после первого игрового тика и полной загрузки плагина отправляет штатную команду `bot add`. Плагин создаёт fake-player и автоматически запускает для него `BotClient`. Выключение отправляет `bot remove <имя>`.
+- **Локальная LLM** — запускает `llama-server.exe` с Qwen 2.5 3B на порту 8080. При свободной VRAM от 2500 MiB используется CUDA offload; иначе включается CPU-режим. Готовность проверяется запросом `/health`. При выключенной LLM плагин использует свой детерминированный fallback.
+- **Окно клиента Terraria** — запускает отдельную копию клиента из `local\Terraria1462Bot`. По умолчанию окно 1280×720, размер можно изменить в панели. Перед запуском временно меняются только параметры окна в `%USERPROFILE%\Documents\My Games\Terraria\config.json`; исходный файл восстанавливается после завершения клиента. Steam-копия игры не модифицируется.
 
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\scripts\install-terrariabot-shortcut.ps1
-```
+Панель не подключается к TShock, запущенному вручную вне панели: сначала штатно закрой такой экземпляр командой `exit`, затем запускай сервер переключателем панели.
 
-На рабочем столе появится ярлык **TerrariaBot - Запуск**. Установка ярлыка не требует прав администратора.
+## Команда боту
 
-## Ежедневный запуск
+Поле «Тестовая команда боту через чат» отправляет `bt say <текст>` через консоль TShock. Команда находит первого активного бота и передаёт текст в существующий чат/LLM bridge. Это синтетический тестовый путь, а не реальное сообщение от подключённого игрока. Примеры:
 
-Дважды щёлкни **TerrariaBot - Запуск**.
+    бот добудь дерево
+    бот копай вниз
+    бот прыгни
 
-Скрипт:
-1. Проверит наличие TShock, тестового мира, конфигурации и собранного Launcher.
-2. Запустит TShock в отдельном окне с миром `TerrariaBotTest.wld`, портом 7777 и лимитом 8 игроков.
-3. Подождёт 3 секунды и запустит клиент бота отдельным процессом.
-4. Оставит диагностическое окно открытым до нажатия Enter.
+Для полного runtime теста естественного чата дополнительно подключи обычного клиента к тому же серверу и отправляй команды от реального игрока.
 
-Если TShock уже работает, второй сервер не запускается; скрипт продолжит запуск клиента. Это предотвращает случайный запуск двух серверов на одном порту.
+## Остановка и логи
 
-Клиент бота пока подключается вручную через **Multiplayer** к адресу `127.0.0.1`, порт `7777`. Обычный клиент Steam подключается к тому же адресу.
+Переключатели можно выключать отдельно или нажать **Остановить всё**. При закрытии панели она предлагает удалить бота, закрыть клиент и LLM, а TShock завершить командой `exit`. Если сервер не завершился штатно, панель останется открытой, чтобы не прерывать сохранение мира.
 
-## Остановка
+Логи сохраняются во временной папке Windows:
 
-- В консоли TShock введи `exit` и дождись штатного завершения сервера и сохранения мира.
-- Клиент бота закрой обычным способом через меню игры.
-- Не завершай TShock принудительно во время сохранения мира.
+- `%TEMP%\TerrariaBot-control-server.log`
+- `%TEMP%\TerrariaBot-control-llm.log`
+- `local\adapter-bot.json.launcher.log` (legacy ClientLauncher / ClientAdapter)
 
-## Если запуск не удался
+## Подготовка файлов
 
-Скрипт выведет точный путь к отсутствующему файлу. Сборку клиента можно восстановить командой:
+До запуска должны быть собраны и развёрнуты серверный плагин и BotClient:
 
-```powershell
-.\scripts\test-client-adapter.ps1
-```
+    dotnet build client\BotClient\BotClient.csproj -c Release
+    .\scripts\build-plugin.ps1 -TShockRoot "vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0"
+    .\scripts\test-client-adapter.ps1
 
-Логи клиента находятся по путям, заданным в `local\adapter-bot.json`, и в `local\adapter-bot.json.launcher.log`.
+Плагин должен лежать в `vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0\ServerPlugins\TerrariaBot.dll`, BotClient — в `client\BotClient\bin\Release\net9.0\BotClient.dll`. Для окна клиента также нужны `local\Terraria1462Bot\Terraria.exe`, `local\adapter-bot.json` и собранный `client\ClientLauncher\bin\Release\net48\ClientLauncher.exe`.
+
+Каталоги `vendor/` и `local/` локальные, в Git не входят.

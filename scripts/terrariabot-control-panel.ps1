@@ -1,0 +1,670 @@
+﻿#requires -Version 5.1
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+
+$script:ProjectRoot = Split-Path -Parent $PSScriptRoot
+$script:ServerRoot = Join-Path $script:ProjectRoot 'vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0'
+$script:ServerExe = Join-Path $script:ServerRoot 'TShock.Server.exe'
+$script:WorldFile = Join-Path $script:ServerRoot 'worlds\TerrariaBotTest.wld'
+$script:PluginDll = Join-Path $script:ServerRoot 'ServerPlugins\TerrariaBot.dll'
+$script:BotClientDll = Join-Path $script:ProjectRoot 'client\BotClient\bin\Release\net9.0\BotClient.dll'
+$script:GameCopy = Join-Path $script:ProjectRoot 'local\Terraria1462Bot'
+$script:AdapterConfig = Join-Path $script:ProjectRoot 'local\adapter-bot.json'
+$script:ClientLauncher = Join-Path $script:ProjectRoot 'client\ClientLauncher\bin\Release\net48\ClientLauncher.exe'
+$script:LlamaExe = Join-Path $script:ProjectRoot 'vendor\llama.cpp\cuda\llama-server.exe'
+$script:LlamaModel = Join-Path $script:ProjectRoot 'models\qwen2.5-3b-instruct-q4_k_m.gguf'
+$script:ServerLogPath = Join-Path $env:TEMP 'TerrariaBot-control-server.log'
+$script:LlmLogPath = Join-Path $env:TEMP 'TerrariaBot-control-llm.log'
+
+$script:ServerProcess = $null
+$script:LlmProcess = $null
+$script:ClientProcess = $null
+$script:BotName = $null
+$script:BotPending = $false
+$script:BotPendingAt = [DateTime]::MinValue
+$script:ServerReady = $false
+$script:Closing = $false
+$script:MuteToggleEvents = $false
+$script:ExternalLlm = $false
+$script:ServerLogPosition = [long]0
+$script:LlmLogPosition = [long]0
+$script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Add-PanelLog {
+    param([string]$Message)
+    if ([string]::IsNullOrWhiteSpace($Message)) { return }
+    if ($script:LogBox -and -not $script:LogBox.IsDisposed) {
+        $stamp = Get-Date -Format 'HH:mm:ss'
+        $script:LogBox.AppendText("[$stamp] $Message" + [Environment]::NewLine)
+        $script:LogBox.SelectionStart = $script:LogBox.TextLength
+        $script:LogBox.ScrollToCaret()
+        $lines = $script:LogBox.Lines
+        if ($lines.Length -gt 1200) {
+            $script:LogBox.Lines = $lines[($lines.Length - 900)..($lines.Length - 1)]
+        }
+    }
+}
+
+function Set-CheckState {
+    param($Control, [bool]$Value)
+    $script:MuteToggleEvents = $true
+    try { $Control.Checked = $Value }
+    finally { $script:MuteToggleEvents = $false }
+}
+
+function Test-ProcessRunning {
+    param($Process)
+    if ($null -eq $Process) { return $false }
+    try { return -not $Process.HasExited } catch { return $false }
+}
+
+function Quote-ProcessArgument {
+    param([string]$Value)
+    return '"' + $Value.Replace('"', '\"') + '"'
+}
+
+function Start-CapturedProcess {
+    param(
+        [string]$FilePath,
+        [string]$Arguments,
+        [string]$WorkingDirectory,
+        [string]$LogPath,
+        [switch]$RedirectInput
+    )
+    if (Test-Path -LiteralPath $LogPath) { Remove-Item -LiteralPath $LogPath -Force }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $FilePath
+    $psi.Arguments = $Arguments
+    $psi.WorkingDirectory = $WorkingDirectory
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.RedirectStandardInput = [bool]$RedirectInput
+
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $psi
+    $outHandler = {
+        param($sender, $eventArgs)
+        if (-not [string]::IsNullOrEmpty($eventArgs.Data)) {
+            try { [System.IO.File]::AppendAllText($LogPath, $eventArgs.Data + [Environment]::NewLine, $script:Utf8NoBom) } catch { }
+        }
+    }.GetNewClosure()
+    $errHandler = {
+        param($sender, $eventArgs)
+        if (-not [string]::IsNullOrEmpty($eventArgs.Data)) {
+            try { [System.IO.File]::AppendAllText($LogPath, '[stderr] ' + $eventArgs.Data + [Environment]::NewLine, $script:Utf8NoBom) } catch { }
+        }
+    }.GetNewClosure()
+    $process.add_OutputDataReceived($outHandler)
+    $process.add_ErrorDataReceived($errHandler)
+    if (-not $process.Start()) { throw "Failed to start process: $FilePath" }
+    $process.BeginOutputReadLine()
+    $process.BeginErrorReadLine()
+    return $process
+}
+
+function Read-NewLogLines {
+    param([string]$Path, [ref]$Position, [string]$Prefix)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+    $stream = $null
+    $reader = $null
+    try {
+        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        if ($Position.Value -gt $stream.Length) { $Position.Value = 0 }
+        [void]$stream.Seek($Position.Value, [System.IO.SeekOrigin]::Begin)
+        $reader = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::UTF8, $true)
+        while ($null -ne ($line = $reader.ReadLine())) {
+            if ($line.Length -eq 0) { continue }
+            Add-PanelLog "$Prefix $line"
+            if ($Prefix -eq '[TShock]') {
+                if ($line -match '\[TerrariaBot\]\s*tick=1\b') {
+                    $script:ServerReady = $true
+                }
+                $nameMatch = [regex]::Match($line, "\[bot\]\s+process started name='([^']+)'")
+                if ($nameMatch.Success) {
+                    $script:BotName = $nameMatch.Groups[1].Value
+                    $script:BotPending = $false
+                    Add-PanelLog "BotClient process started for $($script:BotName)"
+                }
+                if ($line -match '\[bot\]\s+process start failed') {
+                    $script:BotPending = $false
+                    Set-CheckState $script:BotCheck $false
+                }
+            }
+        }
+        $Position.Value = $stream.Position
+    }
+    catch {
+        # The writer may briefly hold the file while flushing a line.
+    }
+    finally {
+        if ($reader) { $reader.Dispose() }
+        elseif ($stream) { $stream.Dispose() }
+    }
+}
+
+function Send-ServerCommand {
+    param([string]$Command)
+    if (-not (Test-ProcessRunning $script:ServerProcess)) {
+        Add-PanelLog 'Команда не отправлена: TShock не запущен этой панелью.'
+        return $false
+    }
+    try {
+        $script:ServerProcess.StandardInput.WriteLine($Command)
+        $script:ServerProcess.StandardInput.Flush()
+        Add-PanelLog "> $Command"
+        return $true
+    }
+    catch {
+        Add-PanelLog "Не удалось отправить команду серверу: $($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Get-LatestBotProfileName {
+    $dir = Join-Path $script:ServerRoot 'tshock\TerrariaBot\jiaren'
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { return $null }
+    $profile = Get-ChildItem -LiteralPath $dir -Filter '*.json' -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($profile) { return [System.IO.Path]::GetFileNameWithoutExtension($profile.Name) }
+    return $null
+}
+
+function Start-TShock {
+    if (Test-ProcessRunning $script:ServerProcess) { return }
+    $external = Get-Process -Name 'TShock.Server' -ErrorAction SilentlyContinue
+    if ($external) {
+        Add-PanelLog 'Обнаружен TShock, запущенный вне панели. Закрой его штатно и запусти сервер переключателем здесь.'
+        Set-CheckState $script:TShockCheck $false
+        return
+    }
+    $missing = @()
+    foreach ($item in @(
+        @{ Path = $script:ServerExe; Name = 'TShock.Server.exe' },
+        @{ Path = $script:WorldFile; Name = 'TerrariaBotTest.wld' },
+        @{ Path = $script:PluginDll; Name = 'ServerPlugins\TerrariaBot.dll' },
+        @{ Path = $script:BotClientDll; Name = 'client\BotClient\bin\Release\net9.0\BotClient.dll' }
+    )) {
+        if (-not (Test-Path -LiteralPath $item.Path -PathType Leaf)) { $missing += $item.Name }
+    }
+    if ($missing.Count -gt 0) {
+        Add-PanelLog ('Не найдены файлы: ' + ($missing -join ', '))
+        Add-PanelLog 'Сначала собери/разверни плагин и BotClient согласно docs\RUNBOOK.md.'
+        Set-CheckState $script:TShockCheck $false
+        return
+    }
+    try {
+        $script:ServerLogPosition = 0
+        $script:ServerReady = $false
+        $script:BotName = $null
+        $script:ServerProcess = Start-CapturedProcess -FilePath $script:ServerExe -Arguments '-world worlds\TerrariaBotTest.wld -port 7777 -maxplayers 8 -forceupdate' -WorkingDirectory $script:ServerRoot -LogPath $script:ServerLogPath -RedirectInput
+        Add-PanelLog "TShock запущен, PID=$($script:ServerProcess.Id). Ожидаю загрузку мира и TerrariaBot."
+    }
+    catch {
+        Add-PanelLog "Ошибка запуска TShock: $($_.Exception.Message)"
+        Set-CheckState $script:TShockCheck $false
+    }
+}
+
+function Stop-Bot {
+    if (-not (Test-ProcessRunning $script:ServerProcess)) {
+        $script:BotPending = $false
+        $script:BotName = $null
+        return
+    }
+    if (-not $script:BotName) { $script:BotName = Get-LatestBotProfileName }
+    if ($script:BotName) {
+        [void](Send-ServerCommand ("bot remove " + $script:BotName))
+    }
+    elseif ($script:BotPending) {
+        Add-PanelLog 'Бот ещё создаётся; проверь лог TShock.'
+    }
+    else {
+        Add-PanelLog 'Не нашёл имя бота для команды удаления.'
+    }
+    $script:BotPending = $false
+    $script:BotName = $null
+}
+
+function Start-Bot {
+    if (-not (Test-ProcessRunning $script:ServerProcess)) {
+        Add-PanelLog 'Сначала включи TShock.'
+        Set-CheckState $script:BotCheck $false
+        return
+    }
+    if (-not $script:ServerReady) {
+        Add-PanelLog 'TShock ещё загружает мир или плагин. Дождись статуса «готов» и включи бота.'
+        Set-CheckState $script:BotCheck $false
+        return
+    }
+    if ($script:BotPending -or $script:BotName) { return }
+    $script:BotPending = $true
+    $script:BotPendingAt = Get-Date
+    [void](Send-ServerCommand 'bot add')
+    Add-PanelLog 'Запрошено создание одного бота. Жду подтверждение от BotClient.'
+}
+
+function Stop-TShock {
+    if (-not (Test-ProcessRunning $script:ServerProcess)) {
+        $script:ServerProcess = $null
+        $script:ServerReady = $false
+        return $true
+    }
+    try {
+        Add-PanelLog 'Отправляю exit для штатного сохранения мира...'
+        $script:ServerProcess.StandardInput.WriteLine('exit')
+        $script:ServerProcess.StandardInput.Flush()
+        if (-not $script:ServerProcess.WaitForExit(15000)) {
+            Add-PanelLog 'TShock пока не завершился. Не завершаю процесс принудительно, чтобы не повредить мир.'
+            return $false
+        }
+        Add-PanelLog 'TShock штатно завершился.'
+        $script:ServerProcess.Dispose()
+        $script:ServerProcess = $null
+        $script:ServerReady = $false
+        return $true
+    }
+    catch {
+        Add-PanelLog "Ошибка остановки TShock: $($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Test-LlmHealth {
+    $request = $null
+    $response = $null
+    try {
+        $request = [System.Net.HttpWebRequest]::Create('http://127.0.0.1:8080/health')
+        $request.Method = 'GET'
+        $request.Timeout = 350
+        $request.ReadWriteTimeout = 350
+        $response = $request.GetResponse()
+        return ([int]$response.StatusCode -ge 200 -and [int]$response.StatusCode -lt 300)
+    }
+    catch { return $false }
+    finally { if ($response) { $response.Close() } }
+}
+
+function Start-Llm {
+    if (Test-ProcessRunning $script:LlmProcess) { return }
+    if (Test-LlmHealth) {
+        $script:ExternalLlm = $true
+        Add-PanelLog 'LLM уже доступна на 127.0.0.1:8080 (запущена вне панели).'
+        return
+    }
+    $script:ExternalLlm = $false
+    if (-not (Test-Path -LiteralPath $script:LlamaExe -PathType Leaf)) {
+        Add-PanelLog "Не найден llama-server.exe: $($script:LlamaExe)"
+        Set-CheckState $script:LlmCheck $false
+        return
+    }
+    if (-not (Test-Path -LiteralPath $script:LlamaModel -PathType Leaf)) {
+        Add-PanelLog "Не найдена модель Qwen: $($script:LlamaModel)"
+        Set-CheckState $script:LlmCheck $false
+        return
+    }
+    try {
+        $argsList = @('-m', $script:LlamaModel, '--host', '127.0.0.1', '--port', '8080', '-c', '4096')
+        $gpuFree = 0
+        $nvidia = Get-Command 'nvidia-smi' -ErrorAction SilentlyContinue
+        if ($nvidia) {
+            $raw = & $nvidia.Source '--query-gpu=memory.free' '--format=csv,noheader,nounits' 2>$null | Select-Object -First 1
+            [void][int]::TryParse(([string]$raw).Trim(), [ref]$gpuFree)
+        }
+        if ($gpuFree -ge 2500) {
+            $argsList += @('-ngl', '99', '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0', '-fa', 'on')
+            Add-PanelLog "Свободно VRAM: $gpuFree MiB. Запускаю LLM с CUDA offload."
+        }
+        else {
+            $argsList += @('-ngl', '0')
+            Add-PanelLog "Свободно VRAM: $gpuFree MiB (или nvidia-smi недоступен). Запускаю LLM на CPU, чтобы не перегружать видеопамять."
+        }
+        $arguments = ($argsList | ForEach-Object { Quote-ProcessArgument ([string]$_) }) -join ' '
+        $script:LlmLogPosition = 0
+        $script:LlmProcess = Start-CapturedProcess -FilePath $script:LlamaExe -Arguments $arguments -WorkingDirectory $script:ProjectRoot -LogPath $script:LlmLogPath
+        Add-PanelLog "LLM запускается, PID=$($script:LlmProcess.Id). Готовность проверяется по /health."
+    }
+    catch {
+        Add-PanelLog "Ошибка запуска LLM: $($_.Exception.Message)"
+        Set-CheckState $script:LlmCheck $false
+    }
+}
+
+function Stop-Llm {
+    if ($script:ExternalLlm) {
+        Add-PanelLog 'LLM запущена вне панели; панель не останавливает чужой процесс.'
+        $script:ExternalLlm = $false
+        return
+    }
+    if (Test-ProcessRunning $script:LlmProcess) {
+        try {
+            $script:LlmProcess.Kill()
+            [void]$script:LlmProcess.WaitForExit(5000)
+            Add-PanelLog 'LLM остановлена.'
+        } catch {
+            Add-PanelLog "Не удалось остановить LLM: $($_.Exception.Message)"
+        }
+        try { $script:LlmProcess.Dispose() } catch { }
+    }
+    $script:LlmProcess = $null
+}
+
+function Start-GameClient {
+    if (Test-ProcessRunning $script:ClientProcess) { return }
+    foreach ($item in @(
+        @{ Path = (Join-Path $script:GameCopy 'Terraria.exe'); Name = 'local\Terraria1462Bot\Terraria.exe' },
+        @{ Path = $script:AdapterConfig; Name = 'local\adapter-bot.json' },
+        @{ Path = $script:ClientLauncher; Name = 'ClientLauncher.exe (сборка)' }
+    )) {
+        if (-not (Test-Path -LiteralPath $item.Path -PathType Leaf)) {
+            Add-PanelLog "Не найден файл $($item.Name): $($item.Path)"
+            Set-CheckState $script:ClientCheck $false
+            return
+        }
+    }
+    $width = [int]$script:WidthInput.Value
+    $height = [int]$script:HeightInput.Value
+    $argsList = @('--game', $script:GameCopy, '--config', $script:AdapterConfig, '--windowed', '--window-width', "$width", '--window-height', "$height")
+    $arguments = ($argsList | ForEach-Object { Quote-ProcessArgument ([string]$_) }) -join ' '
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $script:ClientLauncher
+        $psi.Arguments = $arguments
+        $psi.WorkingDirectory = $script:ProjectRoot
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $script:ClientProcess = New-Object System.Diagnostics.Process
+        $script:ClientProcess.StartInfo = $psi
+        [void]$script:ClientProcess.Start()
+        Add-PanelLog "Открываю Terraria в оконном режиме $width x $height, PID=$($script:ClientProcess.Id)."
+        Add-PanelLog 'Настройки Fullscreen/WindowMaximized временно меняются только на время работы клиента.'
+    }
+    catch {
+        Add-PanelLog "Ошибка запуска клиента: $($_.Exception.Message)"
+        Set-CheckState $script:ClientCheck $false
+    }
+}
+
+function Stop-GameClient {
+    if (Test-ProcessRunning $script:ClientProcess) {
+        try {
+            [void]$script:ClientProcess.CloseMainWindow()
+            if (-not $script:ClientProcess.WaitForExit(7000)) {
+                Add-PanelLog 'Окно Terraria не закрылось штатно; завершаю процесс клиента.'
+                $script:ClientProcess.Kill()
+                [void]$script:ClientProcess.WaitForExit(3000)
+            }
+            Add-PanelLog 'Клиент Terraria закрыт.'
+        }
+        catch { Add-PanelLog "Ошибка закрытия клиента: $($_.Exception.Message)" }
+        try { $script:ClientProcess.Dispose() } catch { }
+    }
+    $script:ClientProcess = $null
+}
+
+function Stop-AllComponents {
+    if ($script:BotCheck.Checked -or $script:BotPending -or $script:BotName) { Stop-Bot }
+    Stop-GameClient
+    Stop-Llm
+    if (-not (Stop-TShock)) { return $false }
+    Set-CheckState $script:BotCheck $false
+    Set-CheckState $script:ClientCheck $false
+    Set-CheckState $script:LlmCheck $false
+    Set-CheckState $script:TShockCheck $false
+    return $true
+}
+
+$script:Form = New-Object System.Windows.Forms.Form
+$script:Form.Text = 'TerrariaBot - панель управления'
+$script:Form.StartPosition = 'CenterScreen'
+$script:Form.Size = New-Object System.Drawing.Size(900, 760)
+$script:Form.MinimumSize = New-Object System.Drawing.Size(820, 680)
+$script:Form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+$script:Form.MaximizeBox = $true
+
+$title = New-Object System.Windows.Forms.Label
+$title.Text = 'TerrariaBot'
+$title.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 18)
+$title.Location = New-Object System.Drawing.Point(24, 16)
+$title.Size = New-Object System.Drawing.Size(260, 34)
+$script:Form.Controls.Add($title)
+
+$subtitle = New-Object System.Windows.Forms.Label
+$subtitle.Text = 'Управление сервером, игровым ботом, LLM и окном Terraria'
+$subtitle.Location = New-Object System.Drawing.Point(26, 52)
+$subtitle.Size = New-Object System.Drawing.Size(820, 22)
+$script:Form.Controls.Add($subtitle)
+
+$group = New-Object System.Windows.Forms.GroupBox
+$group.Text = 'Компоненты - переключатели запуска / остановки'
+$group.Location = New-Object System.Drawing.Point(22, 84)
+$group.Size = New-Object System.Drawing.Size(840, 126)
+$script:Form.Controls.Add($group)
+
+$script:TShockCheck = New-Object System.Windows.Forms.CheckBox
+$script:TShockCheck.Text = 'TShock сервер (127.0.0.1:7777)'
+$script:TShockCheck.AutoSize = $true
+$script:TShockCheck.Location = New-Object System.Drawing.Point(18, 28)
+$group.Controls.Add($script:TShockCheck)
+
+$script:BotCheck = New-Object System.Windows.Forms.CheckBox
+$script:BotCheck.Text = 'Игровой бот (создать /bot add)'
+$script:BotCheck.AutoSize = $true
+$script:BotCheck.Enabled = $false
+$script:BotCheck.Location = New-Object System.Drawing.Point(18, 60)
+$group.Controls.Add($script:BotCheck)
+
+$script:LlmCheck = New-Object System.Windows.Forms.CheckBox
+$script:LlmCheck.Text = 'Локальная LLM (Qwen 3B, порт 8080)'
+$script:LlmCheck.AutoSize = $true
+$script:LlmCheck.Location = New-Object System.Drawing.Point(430, 28)
+$group.Controls.Add($script:LlmCheck)
+
+$script:ClientCheck = New-Object System.Windows.Forms.CheckBox
+$script:ClientCheck.Text = 'Окно клиента Terraria'
+$script:ClientCheck.AutoSize = $true
+$script:ClientCheck.Location = New-Object System.Drawing.Point(430, 60)
+$group.Controls.Add($script:ClientCheck)
+
+$settings = New-Object System.Windows.Forms.GroupBox
+$settings.Text = 'Размер окна клиента'
+$settings.Location = New-Object System.Drawing.Point(22, 220)
+$settings.Size = New-Object System.Drawing.Size(420, 82)
+$script:Form.Controls.Add($settings)
+
+$widthLabel = New-Object System.Windows.Forms.Label
+$widthLabel.Text = 'Ширина'
+$widthLabel.Location = New-Object System.Drawing.Point(18, 32)
+$widthLabel.Size = New-Object System.Drawing.Size(58, 22)
+$settings.Controls.Add($widthLabel)
+
+$script:WidthInput = New-Object System.Windows.Forms.NumericUpDown
+$script:WidthInput.Minimum = 800
+$script:WidthInput.Maximum = 3840
+$script:WidthInput.Value = 1280
+$script:WidthInput.Location = New-Object System.Drawing.Point(78, 28)
+$script:WidthInput.Size = New-Object System.Drawing.Size(86, 24)
+$settings.Controls.Add($script:WidthInput)
+
+$heightLabel = New-Object System.Windows.Forms.Label
+$heightLabel.Text = 'Высота'
+$heightLabel.Location = New-Object System.Drawing.Point(190, 32)
+$heightLabel.Size = New-Object System.Drawing.Size(58, 22)
+$settings.Controls.Add($heightLabel)
+
+$script:HeightInput = New-Object System.Windows.Forms.NumericUpDown
+$script:HeightInput.Minimum = 600
+$script:HeightInput.Maximum = 2160
+$script:HeightInput.Value = 720
+$script:HeightInput.Location = New-Object System.Drawing.Point(252, 28)
+$script:HeightInput.Size = New-Object System.Drawing.Size(86, 24)
+$settings.Controls.Add($script:HeightInput)
+
+$stopButton = New-Object System.Windows.Forms.Button
+$stopButton.Text = 'Остановить всё'
+$stopButton.Location = New-Object System.Drawing.Point(690, 242)
+$stopButton.Size = New-Object System.Drawing.Size(170, 42)
+$script:Form.Controls.Add($stopButton)
+
+$chatGroup = New-Object System.Windows.Forms.GroupBox
+$chatGroup.Text = 'Тестовая команда боту через чат'
+$chatGroup.Location = New-Object System.Drawing.Point(22, 312)
+$chatGroup.Size = New-Object System.Drawing.Size(840, 84)
+$script:Form.Controls.Add($chatGroup)
+
+$script:ChatInput = New-Object System.Windows.Forms.TextBox
+$script:ChatInput.Location = New-Object System.Drawing.Point(16, 32)
+$script:ChatInput.Size = New-Object System.Drawing.Size(660, 24)
+$script:ChatInput.MaxLength = 180
+$chatGroup.Controls.Add($script:ChatInput)
+
+$sendButton = New-Object System.Windows.Forms.Button
+$sendButton.Text = 'Передать боту'
+$sendButton.Location = New-Object System.Drawing.Point(690, 28)
+$sendButton.Size = New-Object System.Drawing.Size(132, 30)
+$chatGroup.Controls.Add($sendButton)
+
+$hint = New-Object System.Windows.Forms.Label
+$hint.Text = 'Примеры: бот добудь дерево  |  бот копай вниз  |  бот прыгни'
+$hint.Location = New-Object System.Drawing.Point(24, 400)
+$hint.Size = New-Object System.Drawing.Size(820, 22)
+$script:Form.Controls.Add($hint)
+
+$script:StatusLabel = New-Object System.Windows.Forms.Label
+$script:StatusLabel.Text = 'Статус: компоненты выключены'
+$script:StatusLabel.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
+$script:StatusLabel.Location = New-Object System.Drawing.Point(24, 428)
+$script:StatusLabel.Size = New-Object System.Drawing.Size(820, 22)
+$script:Form.Controls.Add($script:StatusLabel)
+
+$script:LogBox = New-Object System.Windows.Forms.RichTextBox
+$script:LogBox.Location = New-Object System.Drawing.Point(22, 456)
+$script:LogBox.Size = New-Object System.Drawing.Size(840, 245)
+$script:LogBox.ReadOnly = $true
+$script:LogBox.DetectUrls = $false
+$script:LogBox.WordWrap = $false
+$script:LogBox.Font = New-Object System.Drawing.Font('Consolas', 8.5)
+$script:Form.Controls.Add($script:LogBox)
+
+$script:TShockCheck.Add_CheckedChanged({
+    if ($script:MuteToggleEvents) { return }
+    if ($script:TShockCheck.Checked) { Start-TShock }
+    else {
+        if ($script:BotCheck.Checked) { Set-CheckState $script:BotCheck $false; Stop-Bot }
+        if (Stop-TShock) { Add-PanelLog 'Переключатель TShock выключен.' }
+        else { Set-CheckState $script:TShockCheck $true }
+    }
+})
+$script:BotCheck.Add_CheckedChanged({
+    if ($script:MuteToggleEvents) { return }
+    if ($script:BotCheck.Checked) { Start-Bot } else { Stop-Bot }
+})
+$script:LlmCheck.Add_CheckedChanged({
+    if ($script:MuteToggleEvents) { return }
+    if ($script:LlmCheck.Checked) { Start-Llm } else { Stop-Llm }
+})
+$script:ClientCheck.Add_CheckedChanged({
+    if ($script:MuteToggleEvents) { return }
+    if ($script:ClientCheck.Checked) { Start-GameClient } else { Stop-GameClient }
+})
+
+$sendButton.Add_Click({
+    $message = $script:ChatInput.Text.Trim()
+    if ([string]::IsNullOrWhiteSpace($message)) { return }
+    if (-not $script:BotCheck.Checked -or -not (Test-ProcessRunning $script:ServerProcess)) {
+        [System.Windows.Forms.MessageBox]::Show($script:Form, 'Сначала запусти TShock и игрового бота.', 'Бот не запущен', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+        return
+    }
+    $message = [regex]::Replace($message, '[\r\n]+', ' ')
+    if ($message.Length -gt 180) { $message = $message.Substring(0, 180) }
+    if (Send-ServerCommand ("bt say " + $message)) {
+        Add-PanelLog 'Текст передан через консольную команду bt say активному боту.'
+        $script:ChatInput.Clear()
+    }
+})
+$stopButton.Add_Click({ [void](Stop-AllComponents) })
+
+$timer = New-Object System.Windows.Forms.Timer
+$timer.Interval = 1000
+$timer.Add_Tick({
+    Read-NewLogLines -Path $script:ServerLogPath -Position ([ref]$script:ServerLogPosition) -Prefix '[TShock]'
+    Read-NewLogLines -Path $script:LlmLogPath -Position ([ref]$script:LlmLogPosition) -Prefix '[LLM]'
+
+    if ($script:ServerProcess -and $script:ServerProcess.HasExited) {
+        Add-PanelLog "TShock завершился с кодом $($script:ServerProcess.ExitCode)."
+        try { $script:ServerProcess.Dispose() } catch { }
+        $script:ServerProcess = $null
+        $script:ServerReady = $false
+        $script:BotName = $null
+        $script:BotPending = $false
+        Set-CheckState $script:TShockCheck $false
+        Set-CheckState $script:BotCheck $false
+    }
+    if ($script:BotPending -and ((Get-Date) - $script:BotPendingAt).TotalSeconds -gt 8) {
+        if (-not $script:BotName) { $script:BotName = Get-LatestBotProfileName }
+        if ($script:BotName) {
+            Add-PanelLog "Профиль бота: $($script:BotName). Ожидаю подключение BotClient."
+            $script:BotPending = $false
+        }
+        elseif (((Get-Date) - $script:BotPendingAt).TotalSeconds -gt 25) {
+            Add-PanelLog 'BotClient не подтвердил запуск за 25 секунд. Проверь лог TShock и файл BotClient.dll.'
+            $script:BotPending = $false
+            Set-CheckState $script:BotCheck $false
+        }
+    }
+    if ($script:ClientProcess -and $script:ClientProcess.HasExited) {
+        Add-PanelLog "Клиент Terraria завершился с кодом $($script:ClientProcess.ExitCode)."
+        try { $script:ClientProcess.Dispose() } catch { }
+        $script:ClientProcess = $null
+        Set-CheckState $script:ClientCheck $false
+    }
+
+    $llmReady = Test-LlmHealth
+    if ($llmReady) {
+        if (-not $script:LlmCheck.Checked) { Set-CheckState $script:LlmCheck $true }
+    }
+    elseif ($script:LlmCheck.Checked -and -not (Test-ProcessRunning $script:LlmProcess) -and -not $script:ExternalLlm) {
+        Set-CheckState $script:LlmCheck $false
+    }
+
+    $script:BotCheck.Enabled = $script:ServerReady -and (Test-ProcessRunning $script:ServerProcess)
+    $serverText = if (Test-ProcessRunning $script:ServerProcess) { if ($script:ServerReady) { 'готов' } else { 'загружается' } } else { 'выключен' }
+    $botText = if ($script:BotName) { "создан ($($script:BotName))" } elseif ($script:BotPending) { 'запуск...' } else { 'выключен' }
+    $llmText = if ($llmReady) { 'готова' } elseif (Test-ProcessRunning $script:LlmProcess) { 'загружается' } else { 'выключена' }
+    $clientText = if (Test-ProcessRunning $script:ClientProcess) { 'запущен' } else { 'выключен' }
+    $script:StatusLabel.Text = "TShock: $serverText    Бот: $botText    LLM: $llmText    Terraria: $clientText"
+})
+
+$script:Form.Add_FormClosing({
+    param($sender, $eventArgs)
+    if ($script:Closing) { return }
+    $choice = [System.Windows.Forms.MessageBox]::Show(
+        $script:Form,
+        'Остановить бота, клиент, LLM и штатно завершить TShock перед закрытием панели?',
+        'Закрытие TerrariaBot',
+        [System.Windows.Forms.MessageBoxButtons]::YesNoCancel,
+        [System.Windows.Forms.MessageBoxIcon]::Question
+    )
+    if ($choice -ne [System.Windows.Forms.DialogResult]::Yes) {
+        $eventArgs.Cancel = $true
+        return
+    }
+    $timer.Stop()
+    if (-not (Stop-AllComponents)) {
+        [System.Windows.Forms.MessageBox]::Show($script:Form, 'TShock ещё работает. Панель оставлена открытой, чтобы не прерывать сохранение мира.', 'TShock ещё работает', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+        $eventArgs.Cancel = $true
+        $timer.Start()
+        return
+    }
+    $script:Closing = $true
+})
+
+Add-PanelLog 'Панель готова. Сначала включи TShock; бот станет доступен после загрузки мира и плагина.'
+Add-PanelLog 'Клиент Terraria открывается в оконном режиме 1280 x 720; размер можно изменить выше.'
+$timer.Start()
+[void][System.Windows.Forms.Application]::Run($script:Form)
