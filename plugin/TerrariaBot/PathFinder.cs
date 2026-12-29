@@ -101,7 +101,7 @@ internal static class PathFinder
                 if (nwx < minX || nwx > maxX) continue;
 
                 // 1) горизонтальный шаг (dy = 0)
-                TryRelax(cx, cy, dx, 0, 0, dx != 0, false, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
+                TryRelax(plr, cx, cy, dx, 0, 0, dx != 0, false, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
 
                 // 2) вверх: прыжок на 1–2 тайла (в т.ч. вертикально — верёвка/прыжок)
                 for (int up = 1; up <= MaxJumpUp; up++)
@@ -109,7 +109,7 @@ internal static class PathFinder
                     int targetY = wy - up;
                     int columnCost = VerticalColumnCost(nwx, targetY, wy - 1, allowDigging);
                     if (columnCost < CostImpassable)
-                        TryRelax(cx, cy, dx, -up, columnCost + up, dx != 0, false, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
+                        TryRelax(plr, cx, cy, dx, -up, columnCost + up, dx != 0, false, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
                 }
 
                 // 3) вниз: падение/спуск до MaxFallDown тайлов через свободные клетки
@@ -120,7 +120,7 @@ internal static class PathFinder
                     int columnCost = VerticalColumnCost(nwx, wy + 1, targetY, allowDigging);
                     if (columnCost >= CostImpassable) break;
                     if (!Standable(nwx, targetY)) continue;
-                    if (!TryRelax(cx, cy, dx, down, columnCost + down, dx != 0, true, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty))
+                    if (!TryRelax(plr, cx, cy, dx, down, columnCost + down, dx != 0, true, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty))
                         break;
                 }
             }
@@ -128,7 +128,7 @@ internal static class PathFinder
         return null;
     }
 
-    private static bool TryRelax(int cx, int cy, int dx, int dy, int extraCost, bool diagonal, bool falling,
+    private static bool TryRelax(Player player, int cx, int cy, int dx, int dy, int extraCost, bool diagonal, bool falling,
         bool allowDigging, int minX, int minY, int maxX, int maxY, int w, int h,
         int[,] g, bool[,] closed, int[,] cameX, int[,] cameY,
         PriorityQueue<(int x, int y), int> open, int tx, int ty)
@@ -140,6 +140,11 @@ internal static class PathFinder
         int wx = nx + minX, wy = ny + minY;
         int cellCost = CellCost(wx, wy, allowDigging);
         if (cellCost >= CostImpassable) return false;
+
+        // Genuine-client routes contain landing/walking cells only. A clear tile
+        // in mid-air is not a valid waypoint that the player should try to walk to.
+        if (!allowDigging && !HasSupport(player, wx, wy))
+            return false;
 
         int moveCost = cellCost + extraCost;
         if (diagonal) moveCost = moveCost * 3 / 2 + extraCost / 2;
@@ -210,6 +215,19 @@ internal static class PathFinder
         if (imp) return CostImpassable;
         cost += headCost;
 
+        // A 42px Terraria player also occupies the tile immediately below
+        // its center cell. Include that row for the genuine client; otherwise
+        // A* can route the body through the floor or the bottom of a one-tile wall.
+        if (!allowDigging)
+        {
+            if (!WorldGen.InWorld(x, y + 1, 1)) return CostImpassable;
+            var lowerBody = Main.tile[x, y + 1];
+            if (lowerBody == null || IsLava(lowerBody)) return CostImpassable;
+            int lowerCost = BodyPenalty(lowerBody, out imp, allowDigging: false);
+            if (imp) return CostImpassable;
+            cost += lowerCost;
+        }
+
         if (body.liquid > 0 && !body.active()) cost += CostWater; // плавание медленнее
         return Math.Max(1, cost);
     }
@@ -252,6 +270,37 @@ internal static class PathFinder
             }
         }
         return cost;
+    }
+
+    /// <summary>
+    /// For a center-cell route node, the player's feet must rest on the tile
+    /// two rows below that cell. The +2 offset accounts for the 42px player
+    /// height and the center coordinate used by PathFinder.
+    /// </summary>
+    private static bool HasSupport(Player player, int x, int y)
+    {
+        int supportY = y + 2;
+        if (!WorldGen.InWorld(x, supportY, 2))
+            return false;
+
+        float centerX = x * 16f + 8f;
+        int leftX = (int)Math.Floor((centerX - player.width * 0.5f + 3f) / 16f);
+        int rightX = (int)Math.Floor((centerX + player.width * 0.5f - 3f) / 16f);
+        return IsSupportTile(leftX, supportY) || IsSupportTile(rightX, supportY);
+    }
+
+    private static bool IsSupportTile(int x, int y)
+    {
+        if (!WorldGen.InWorld(x, y, 2))
+            return false;
+
+        ITile? tile = Main.tile[x, y];
+        if (tile == null || !tile.active() || tile.inActive())
+            return false;
+
+        int type = tile.type;
+        return (type < Main.tileSolid.Length && Main.tileSolid[type]) ||
+               (type < Main.tileSolidTop.Length && Main.tileSolidTop[type]);
     }
 
     private static bool Standable(int x, int y)

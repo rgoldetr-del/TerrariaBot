@@ -126,6 +126,31 @@ internal static class Program
         Require(!atTarget.Input.Left && !atTarget.Input.Right && !atTarget.Input.Jump,
             "inside horizontal stop distance should release horizontal movement");
 
+        float brakingStop = GenuineClientSteering.GetBrakingStopDistance(20f, 30f, 4f);
+        Require(brakingStop >= 35f && brakingStop <= 36f,
+            "moving toward a waypoint should increase the stopping margin");
+        Require(GenuineClientSteering.GetBrakingStopDistance(20f, 30f, -4f) == 20f,
+            "velocity away from a waypoint must not enlarge its stopping margin");
+        Require(GenuineClientSteering.GetBrakingStopDistance(20f, 80f, 4f) < 80f,
+            "braking margin must not stop the player too early on a long segment");
+
+        var compacted = GenuineClientSteering.CompactRoute(
+            new Microsoft.Xna.Framework.Point(5, 23),
+            new[]
+            {
+                new Microsoft.Xna.Framework.Point(6, 23),
+                new Microsoft.Xna.Framework.Point(7, 23),
+                new Microsoft.Xna.Framework.Point(8, 23),
+                new Microsoft.Xna.Framework.Point(8, 22),
+                new Microsoft.Xna.Framework.Point(8, 21),
+                new Microsoft.Xna.Framework.Point(9, 20)
+            });
+        Require(compacted.Count == 3 &&
+                compacted[0] == new Microsoft.Xna.Framework.Point(8, 23) &&
+                compacted[1] == new Microsoft.Xna.Framework.Point(8, 21) &&
+                compacted[2] == new Microsoft.Xna.Framework.Point(9, 20),
+            "route compaction should keep corners while removing redundant straight-line cells");
+
         Require(!GenuineClientSteering.ShouldSelectHotbar(9, 2, 9, 2),
             "same order and same slot should not pulse hotbar again");
         Require(GenuineClientSteering.ShouldSelectHotbar(9, 2, 9, 4),
@@ -153,31 +178,49 @@ internal static class Program
             Terraria.Main.tile[x, 25] = new Terraria.Tile { type = 1, HasTile = true };
         }
 
-        // A one-tile obstacle blocks the direct corridor. A no-dig route must jump
-        // around it via clear cells instead of including a waypoint inside the block.
-        Terraria.Main.tile[20, 23] = new Terraria.Tile { type = 1, HasTile = true };
+        // The player is standing on the floor at row 25: with a 42px hitbox,
+        // its center is in tile row 23 and the supporting floor is two rows below.
         var player = new Terraria.Player
         {
-            position = new Microsoft.Xna.Framework.Vector2(5 * 16 + 8 - 10, 24 * 16 + 8 - 21)
+            position = new Microsoft.Xna.Framework.Vector2(5 * 16 + 8 - 10, 25 * 16 - 42)
         };
-        var start = new Microsoft.Xna.Framework.Point(5, 24);
-        var target = new Microsoft.Xna.Framework.Point(40, 24);
+        var start = new Microsoft.Xna.Framework.Point(5, 23);
+        var target = new Microsoft.Xna.Framework.Point(40, 23);
+
+        // A one-tile block is an actual landing surface. A real-client route may
+        // step onto its top and down again, but must include the body-clearance row.
+        Terraria.Main.tile[20, 24] = new Terraria.Tile { type = 1, HasTile = true };
         var route = PathFinder.FindPath(player, start, target, allowDigging: false);
         Require(route != null && route.Count > 0, "no-dig A* should route around a one-tile obstacle");
-        foreach (var point in route!)
+        Require(route!.Contains(new Microsoft.Xna.Framework.Point(20, 22)),
+            "one-block obstacle route should include the supported landing cell on top");
+        foreach (var point in route)
         {
-            var feet = Terraria.Main.tile[point.X, point.Y]!;
             var head = Terraria.Main.tile[point.X, point.Y - 1]!;
-            Require(!(feet.active() && Terraria.Main.tileSolid[feet.type]) &&
-                    !(head.active() && Terraria.Main.tileSolid[head.type]),
-                $"no-dig route entered solid tile at {point}");
+            var body = Terraria.Main.tile[point.X, point.Y]!;
+            var lowerBody = Terraria.Main.tile[point.X, point.Y + 1]!;
+            Require(!(head.active() && Terraria.Main.tileSolid[head.type]) &&
+                    !(body.active() && Terraria.Main.tileSolid[body.type]) &&
+                    !(lowerBody.active() && Terraria.Main.tileSolid[lowerBody.type]),
+                $"no-dig route entered the player's collision footprint at {point}");
+            Require(Terraria.Main.tile[point.X, point.Y + 2]!.active(),
+                $"no-dig route included an unsupported airborne waypoint at {point}");
         }
+
+        // A gap with no landing tiles is not walkable air: A* must reject it rather
+        // than instructing the client to run horizontally through empty space.
+        for (int x = 12; x <= 18; x++)
+            Terraria.Main.tile[x, 25] = new Terraria.Tile();
+        var gapRoute = PathFinder.FindPath(player, start, target, allowDigging: false);
+        Require(gapRoute == null, "no-dig A* must reject a long unsupported gap");
+        for (int x = 12; x <= 18; x++)
+            Terraria.Main.tile[x, 25] = new Terraria.Tile { type = 1, HasTile = true };
 
         // A full-height wall has no clear route. Dig-capable legacy A* may pass
         // through it, while the genuine-client policy must reject that route.
         for (int y = 2; y <= 30; y++)
             Terraria.Main.tile[30, y] = new Terraria.Tile { type = 1, HasTile = true };
-        var farTarget = new Microsoft.Xna.Framework.Point(50, 24);
+        var farTarget = new Microsoft.Xna.Framework.Point(50, 23);
         var safeRoute = PathFinder.FindPath(player, start, farTarget, allowDigging: false);
         Require(safeRoute == null, "no-dig A* must reject a full-height solid barrier");
         var legacyRoute = PathFinder.FindPath(player, start, farTarget, allowDigging: true);

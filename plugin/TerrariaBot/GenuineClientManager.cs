@@ -584,7 +584,7 @@ internal static class GenuineClientManager
             float waypointY = waypoint.Y * 16f + 8f;
             float dx = waypointX - player.Center.X;
             float dy = waypointY - player.Center.Y;
-            if (dx * dx + dy * dy <= 40f * 40f)
+            if (dx * dx + dy * dy <= 20f * 20f)
             {
                 // Advance by at most one waypoint per server tick. Several nearby
                 // points can be within the acceptance radius; skipping all of them
@@ -664,7 +664,10 @@ internal static class GenuineClientManager
             ? FindApproachPath(player, start, target)
             : PathFinder.FindPath(player, start, target, allowDigging: false);
 
-        entry.Route = path;
+        List<Microsoft.Xna.Framework.Point>? compactedPath = path == null
+            ? null
+            : GenuineClientSteering.CompactRoute(start, path);
+        entry.Route = compactedPath;
         entry.RouteIndex = 0;
         entry.RoutePlanned = true;
         entry.RouteKind = kind;
@@ -676,7 +679,7 @@ internal static class GenuineClientManager
         entry.RouteLastProgressY = player.Center.Y;
         Plugin.Log(path == null
             ? $"[genuine-client] no walkable route name='{entry.Name}' kind='{kind}' from=({startX},{startY}) to=({target.X},{target.Y})"
-            : $"[genuine-client] route planned name='{entry.Name}' kind='{kind}' points={path.Count} from=({startX},{startY}) to=({target.X},{target.Y})");
+            : $"[genuine-client] route planned name='{entry.Name}' kind='{kind}' points={path.Count} waypoints={compactedPath!.Count} from=({startX},{startY}) to=({target.X},{target.Y})");
     }
 
     private static List<Microsoft.Xna.Framework.Point>? FindApproachPath(
@@ -717,11 +720,13 @@ internal static class GenuineClientManager
     {
         bool grounded = IsGrounded(player);
         float dx = targetX - player.Center.X;
-        int direction = Math.Abs(dx) <= horizontalStopDistance ? 0 : dx > 0f ? 1 : -1;
+        float effectiveStopDistance = GenuineClientSteering.GetBrakingStopDistance(
+            horizontalStopDistance, dx, player.velocity.X);
+        int direction = Math.Abs(dx) <= effectiveStopDistance ? 0 : dx > 0f ? 1 : -1;
         bool obstacle = direction != 0 && HasObstacleAhead(player, direction);
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
             player.Center.X, player.Center.Y, targetX, targetY, player.velocity.Y,
-            horizontalStopDistance, grounded, obstacle, now,
+            effectiveStopDistance, grounded, obstacle, now,
             new GenuineSteeringMemory(
                 entry.NextJumpUtc, entry.JumpPulseUntilUtc,
                 entry.ClimbJumpHeld, entry.ClimbJumpAirborne, entry.ClimbJumpStartedUtc));

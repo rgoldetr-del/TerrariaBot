@@ -104,6 +104,70 @@ internal static class GenuineClientSteering
         return new GenuineSteeringPlan(input, nextMemory);
     }
 
+    internal static float GetBrakingStopDistance(
+        float baseStopDistance,
+        float deltaX,
+        float horizontalVelocity)
+    {
+        float velocityTowardTarget = horizontalVelocity * Math.Sign(deltaX);
+        float brakingMargin = Math.Min(28f, Math.Max(0f, velocityTowardTarget) * 4f);
+        return baseStopDistance + brakingMargin;
+    }
+
+    /// <summary>
+    /// Removes redundant collinear A* cells. The controller then drives toward
+    /// stable corners/landings instead of stopping and accelerating every tile.
+    /// </summary>
+    internal static List<Microsoft.Xna.Framework.Point> CompactRoute(
+        Microsoft.Xna.Framework.Point start,
+        IReadOnlyList<Microsoft.Xna.Framework.Point> path)
+    {
+        var compacted = new List<Microsoft.Xna.Framework.Point>();
+        if (path == null || path.Count == 0)
+            return compacted;
+
+        (int X, int Y) previousDirection = Direction(
+            path[0].X - start.X, path[0].Y - start.Y);
+
+        for (int i = 1; i < path.Count; i++)
+        {
+            (int X, int Y) direction = Direction(
+                path[i].X - path[i - 1].X,
+                path[i].Y - path[i - 1].Y);
+
+            if (direction != previousDirection)
+            {
+                Microsoft.Xna.Framework.Point corner = path[i - 1];
+                if (compacted.Count == 0 || compacted[^1] != corner)
+                    compacted.Add(corner);
+            }
+            previousDirection = direction;
+        }
+
+        Microsoft.Xna.Framework.Point last = path[path.Count - 1];
+        if (compacted.Count == 0 || compacted[^1] != last)
+            compacted.Add(last);
+
+        return compacted;
+    }
+
+    private static (int X, int Y) Direction(int dx, int dy)
+    {
+        int divisor = GreatestCommonDivisor(Math.Abs(dx), Math.Abs(dy));
+        return divisor == 0 ? (0, 0) : (dx / divisor, dy / divisor);
+    }
+
+    private static int GreatestCommonDivisor(int a, int b)
+    {
+        while (b != 0)
+        {
+            int remainder = a % b;
+            a = b;
+            b = remainder;
+        }
+        return Math.Max(1, a);
+    }
+
     internal static bool ShouldSelectHotbar(
         long previousOrderSeq,
         int previousSlot,
