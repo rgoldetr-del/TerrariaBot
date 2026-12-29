@@ -56,6 +56,11 @@ if (-not $SkipBuild) {
         "build", $managerCompileProject,
         "--configuration", "Release"
     )
+
+    Invoke-Checked -FilePath $dotnet -Arguments @(
+        "run", "--project", $managerCompileProject,
+        "--configuration", "Release", "--no-build"
+    )
 }
 
 Invoke-Checked -FilePath $dotnet -Arguments @(

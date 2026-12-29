@@ -1,0 +1,79 @@
+using FakePlayer;
+
+internal static class Program
+{
+    private static int Main()
+    {
+        try
+        {
+            RunSelfTest();
+            Console.WriteLine("Genuine client steering selftest passed (direction, obstacle jump pulse, pulse release, cooldown, airborne safety).");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("Genuine client steering selftest failed: " + ex);
+            return 1;
+        }
+    }
+
+    private static void RunSelfTest()
+    {
+        DateTime now = new(2026, 12, 29, 12, 0, 0, DateTimeKind.Utc);
+        var empty = new GenuineSteeringMemory(DateTime.MinValue, DateTime.MinValue);
+
+        GenuineSteeringPlan right = GenuineClientSteering.Compute(
+            100, 100, 300, 100, 20, grounded: true, obstacleAhead: false, now: now, memory: empty);
+        Require(right.Input.Right && !right.Input.Left && !right.Input.Jump,
+            "open route should move right without jumping");
+
+        GenuineSteeringPlan left = GenuineClientSteering.Compute(
+            300, 100, 100, 100, 20, grounded: true, obstacleAhead: false, now: now, memory: empty);
+        Require(left.Input.Left && !left.Input.Right, "target to the left should move left");
+
+        GenuineSteeringPlan obstacle = GenuineClientSteering.Compute(
+            100, 100, 300, 100, 20, grounded: true, obstacleAhead: true, now: now, memory: empty);
+        Require(obstacle.Input.Right && obstacle.Input.Jump,
+            "grounded obstacle should trigger a short jump pulse");
+
+        GenuineSteeringPlan held = GenuineClientSteering.Compute(
+            100, 100, 300, 100, 20, grounded: true, obstacleAhead: true,
+            now: now.AddMilliseconds(80), memory: obstacle.Memory);
+        Require(held.Input.Jump, "jump pulse should remain active before its deadline");
+
+        GenuineSteeringPlan released = GenuineClientSteering.Compute(
+            100, 100, 300, 100, 20, grounded: true, obstacleAhead: true,
+            now: now.AddMilliseconds(120), memory: obstacle.Memory);
+        Require(!released.Input.Jump, "jump pulse must release after 110 ms");
+
+        GenuineSteeringPlan cooldown = GenuineClientSteering.Compute(
+            100, 100, 300, 100, 20, grounded: true, obstacleAhead: true,
+            now: now.AddMilliseconds(500), memory: released.Memory);
+        Require(!cooldown.Input.Jump, "jump must not retrigger during cooldown");
+
+        GenuineSteeringPlan retry = GenuineClientSteering.Compute(
+            100, 100, 300, 100, 20, grounded: true, obstacleAhead: true,
+            now: now.AddMilliseconds(700), memory: released.Memory);
+        Require(retry.Input.Jump, "grounded obstacle may request a new pulse after cooldown");
+
+        GenuineSteeringPlan airborne = GenuineClientSteering.Compute(
+            100, 100, 300, 100, 20, grounded: false, obstacleAhead: true,
+            now: now.AddSeconds(2), memory: empty);
+        Require(!airborne.Input.Jump, "airborne character must not receive another jump pulse");
+
+        GenuineSteeringPlan targetAbove = GenuineClientSteering.Compute(
+            100, 100, 100, 20, 20, grounded: true, obstacleAhead: false, now, empty);
+        Require(targetAbove.Input.Jump, "higher target should allow a grounded jump pulse");
+
+        GenuineSteeringPlan atTarget = GenuineClientSteering.Compute(
+            100, 100, 110, 105, 20, grounded: true, obstacleAhead: false, now, empty);
+        Require(!atTarget.Input.Left && !atTarget.Input.Right && !atTarget.Input.Jump,
+            "inside horizontal stop distance should release horizontal movement");
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException(message);
+    }
+}

@@ -213,6 +213,9 @@ jobs:
       - name: Compile genuine client process manager against isolated TShock API stubs
         run: dotnet build tools/GenuineClientManagerCompileHarness/GenuineClientManagerCompileHarness.csproj --configuration Release
 
+      - name: Run genuine client steering selftest
+        run: dotnet run --project tools/GenuineClientManagerCompileHarness/GenuineClientManagerCompileHarness.csproj --configuration Release --no-build
+
       - name: Build plugin when target TShock binaries are present
         shell: bash
         run: |

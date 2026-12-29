@@ -485,22 +485,17 @@ internal static class GenuineClientManager
         RuntimeEntry entry, Player player, float targetX, float targetY,
         float horizontalStopDistance, DateTime now)
     {
-        float dx = targetX - player.Center.X;
-        float dy = targetY - player.Center.Y;
-        int direction = Math.Abs(dx) <= horizontalStopDistance ? 0 : dx > 0f ? 1 : -1;
         bool grounded = IsGrounded(player);
+        float dx = targetX - player.Center.X;
+        int direction = Math.Abs(dx) <= horizontalStopDistance ? 0 : dx > 0f ? 1 : -1;
         bool obstacle = direction != 0 && HasObstacleAhead(player, direction);
-        if (grounded && (obstacle || dy < -32f) && now >= entry.NextJumpUtc)
-        {
-            // Short Jump pulse; the real client decides whether a jump is possible.
-            entry.JumpPulseUntilUtc = now.AddMilliseconds(110);
-            entry.NextJumpUtc = now.AddMilliseconds(650);
-        }
-
-        return new AdapterInput(
-            Left: direction < 0,
-            Right: direction > 0,
-            Jump: now < entry.JumpPulseUntilUtc);
+        GenuineSteeringPlan plan = GenuineClientSteering.Compute(
+            player.Center.X, player.Center.Y, targetX, targetY, horizontalStopDistance,
+            grounded, obstacle, now,
+            new GenuineSteeringMemory(entry.NextJumpUtc, entry.JumpPulseUntilUtc));
+        entry.NextJumpUtc = plan.Memory.NextJumpUtc;
+        entry.JumpPulseUntilUtc = plan.Memory.JumpPulseUntilUtc;
+        return plan.Input;
     }
 
     private static bool IsGrounded(Player player)
