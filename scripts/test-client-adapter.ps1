@@ -24,6 +24,7 @@ function Invoke-Checked {
 $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
 $harnessProject = "tools/AdapterPipeHarness/AdapterPipeHarness.csproj"
 $runtimeHarnessProject = "tools/ClientRuntimePipeHarness/ClientRuntimePipeHarness.csproj"
+$managerCompileProject = "tools/GenuineClientManagerCompileHarness/GenuineClientManagerCompileHarness.csproj"
 
 Write-Host "TerrariaBot Client Adapter tests" -ForegroundColor Green
 Write-Host "Repository: $repoRoot"
@@ -48,6 +49,11 @@ if (-not $SkipBuild) {
 
     Invoke-Checked -FilePath $dotnet -Arguments @(
         "build", $runtimeHarnessProject,
+        "--configuration", "Release"
+    )
+
+    Invoke-Checked -FilePath $dotnet -Arguments @(
+        "build", $managerCompileProject,
         "--configuration", "Release"
     )
 }

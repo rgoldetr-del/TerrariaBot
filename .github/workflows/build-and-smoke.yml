@@ -210,6 +210,9 @@ jobs:
       - name: Compile Python smoke scripts
         run: python -m py_compile scripts/bot-smoke.py scripts/llm-smoke.py scripts/wiki-smoke.py scripts/build-wiki.py
 
+      - name: Compile genuine client process manager against isolated TShock API stubs
+        run: dotnet build tools/GenuineClientManagerCompileHarness/GenuineClientManagerCompileHarness.csproj --configuration Release
+
       - name: Build plugin when target TShock binaries are present
         shell: bash
         run: |

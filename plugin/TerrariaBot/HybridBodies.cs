@@ -2,7 +2,7 @@ using TShockAPI;
 
 namespace FakePlayer;
 
-/// Боты, для которых BotClient запущен, но TSPlayer ещё не привязан.
+/// Внешние боты, чей реальный клиент/сетевое тело запущено, но TSPlayer ещё не привязан.
 internal static class HybridBodies
 {
     private sealed record PendingBody(DummyPlayer Player, long StartedAtTick);
@@ -54,7 +54,7 @@ internal static class HybridBodies
             if (pendingTicks > 2 * 60 && !BotCmd.IsBodyRunning(name))
             {
                 Waiting.Remove(name);
-                Plugin.LogError($"[body] {name}: BotClient завершился до входа на сервер");
+                Plugin.LogError($"[body] {name}: внешний клиент завершился до входа на сервер");
                 continue;
             }
 
@@ -63,7 +63,7 @@ internal static class HybridBodies
 
             Waiting.Remove(name);
             BotCmd.StopBodyFor(name);
-            Plugin.LogError($"[body] {name}: истёк тайм-аут входа BotClient ({LoginTimeoutTicks / 60}s)");
+            Plugin.LogError($"[body] {name}: истёк тайм-аут входа внешнего клиента ({LoginTimeoutTicks / 60}s)");
         }
     }
 }

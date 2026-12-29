@@ -517,6 +517,7 @@ internal class MyCmd
             if (!BotCmd.StartBody(dp.Name))
             {
                 HybridBodies.Remove(dp.Name);
+                try { dp.Close(); } catch { }
                 return false;
             }
             return true;

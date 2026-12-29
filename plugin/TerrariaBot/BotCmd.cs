@@ -127,7 +127,9 @@ internal static class BotCmd
                     }
                     foreach (var info in all.OrderBy(f => f.Name, StringComparer.Ordinal))
                         Reply(args, FormatCreds(info));
-                    Reply(args, "launch: BotClient --name \"<name>\" --password \"<password>\" --brain-url http://127.0.0.1:7778");
+                    Reply(args, Config.UseGenuineClient
+                        ? "launch: /bot add starts the genuine Terraria client; configure ClientLauncher/game-copy paths in the plugin config."
+                        : "launch: BotClient --name \"<name>\" --password \"<password>\" --brain-url http://127.0.0.1:7778");
                     break;
                 }
                 var found = DummyInfo.LoadAll()
@@ -162,6 +164,9 @@ internal static class BotCmd
                 Plugin.Log($"[bot] account profile not found for '{name}'");
                 return false;
             }
+            if (Config.UseGenuineClient)
+                return GenuineClientManager.Start(name, info);
+
             string? dll = FindBotClient();
             if (dll == null)
             {
@@ -252,9 +257,23 @@ internal static class BotCmd
             Plugin.Log($"[body:{name}] {message}");
     }
 
-    /// <summary>Удалить зависшие BotClient process и отсоединить их гибридных игроков.</summary>
+    /// <summary>Обслужить жизненный цикл внешних клиентов и отсоединить завершившиеся тела.</summary>
     internal static void UpdateBodies()
     {
+        foreach (string name in GenuineClientManager.Update())
+        {
+            HybridBodies.Remove(name);
+            BrainHttp.RemoveBot(name);
+            int fakeIndex = Array.FindIndex(Fakes, fake =>
+                fake != null && fake.External &&
+                string.Equals(fake.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (fakeIndex >= 0 && Fakes[fakeIndex] is DummyPlayer dummy)
+            {
+                try { dummy.Close(); } catch { }
+                Fakes[fakeIndex] = null;
+            }
+        }
+
         foreach (var (name, process) in BodyProcesses.ToArray())
         {
             bool exited;
@@ -282,6 +301,7 @@ internal static class BotCmd
 
     internal static bool IsBodyRunning(string name)
     {
+        if (GenuineClientManager.IsRunning(name)) return true;
         if (!BodyProcesses.TryGetValue(name, out var process)) return false;
         try
         {
@@ -329,6 +349,11 @@ internal static class BotCmd
 
     private static bool StopBody(string name)
     {
+        if (GenuineClientManager.Stop(name))
+        {
+            BrainHttp.RemoveBot(name);
+            return true;
+        }
         if (!BodyProcesses.TryGetValue(name, out var process)) return false;
         try
         {
@@ -343,6 +368,7 @@ internal static class BotCmd
 
     internal static void StopAllBodies()
     {
+        GenuineClientManager.StopAll();
         foreach (string name in BodyProcesses.Keys.ToArray()) StopBody(name);
     }
 

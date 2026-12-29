@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <AssemblyName>GenuineClientManagerCompileHarness</AssemblyName>
+    <RootNamespace>TerrariaBot.Tools.GenuineClientManagerCompileHarness</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../plugin/TerrariaBot/GenuineClientManager.cs" Link="Plugin/GenuineClientManager.cs" />
+    <Compile Include="../../shared/ClientAdapterPipeClient.cs" Link="Shared/ClientAdapterPipeClient.cs" />
+  </ItemGroup>
+</Project>

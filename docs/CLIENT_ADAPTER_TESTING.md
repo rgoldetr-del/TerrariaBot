@@ -20,12 +20,13 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\test-client-adapter.ps1
 ~~~
 
-Скрипт собирает четыре проекта:
+Скрипт собирает пять проектов:
 
 - client/ClientAdapter — .NET Framework 4.8, x86;
 - client/ClientLauncher — .NET Framework 4.8, x86;
 - tools/AdapterPipeHarness — .NET 9, проверка протокола со стороны адаптера;
 - tools/ClientRuntimePipeHarness — .NET 9, проверка IPC-клиента, который будет использовать плагин.
+- tools/GenuineClientManagerCompileHarness — .NET 9, проверка компиляции менеджера запуска настоящего клиента с изолированными заглушками API плагина/TShock.
 
 Затем выполняются два автономных self-test. Ожидаемый итог:
 
@@ -35,7 +36,7 @@ Client runtime pipe selftest passed (Hello handshake, framed setInput command, s
 Build and protocol checks passed.
 ~~~
 
-Второй тест поднимает локальный Named Pipe server, отправляет Hello так же, как ClientAdapter, принимает команду `setInput` от plugin-side IPC-клиента и проверяет frame header, session ID, input keys и aim coordinates. Terraria при этом не запускается.
+Второй тест поднимает локальный Named Pipe server, отправляет Hello так же, как ClientAdapter, принимает команду `setInput` от plugin-side IPC-клиента и проверяет frame header, session ID, input keys и aim coordinates. Terraria при этом не запускается. Третий проект компилирует исходник GenuineClientManager, но его заглушки не заменяют сборку всего плагина против фактических DLL TShock.
 
 ## 3. Запустить отдельный TShock Dedicated Server
 
@@ -251,3 +252,26 @@ dotnet run --project .\tools\AdapterPipeHarness\AdapterPipeHarness.csproj -c Rel
 - фактическую полноту и точность чтения Tilemap, NPC, предметов и экипировки.
 
 WorldObserver сейчас передаёт начальную область вокруг бота и обнаруженные изменения в этой области. Это первый слой наблюдения, а не полный дамп всего мира. Точность, нагрузку на главный игровой поток и полноту событий надо подтвердить runtime-тестом.
+
+
+## 11. Запуск настоящего клиента из TShock-плагина
+
+После сборки запусти workflow build-and-smoke и скачай из него артефакт TerrariaBot-ClientRuntime. Распакуй ClientLauncher.exe и ClientAdapter.dll в один каталог, например C:\TerrariaBot\ClientRuntime. Артефакт не содержит Terraria.exe или игровые ресурсы.
+
+В конфигурации самого плагина (peizhiwenjian.json) добавь или измени поля:
+
+~~~json
+{
+  "UseGenuineClient": true,
+  "GenuineClientLauncherPath": "C:\\TerrariaBot\\ClientRuntime\\ClientLauncher.exe",
+  "GenuineClientGameDirectory": "C:\\Users\\Public\\TerrariaBot\\Terraria1462Bot"
+}
+~~~
+
+GenuineClientGameDirectory должен указывать на отдельную writable-копию своей Terraria 1.4.6.2, не на Steam-каталог. Для первого теста оставь HybridMode включённым. Серверный ServerPassword должен быть пустым: пока адаптер поддерживает TShock account /login, но не пароль самого сервера.
+
+Пересобери плагин против DLL именно своего TShock, перезапусти сервер и выполни /bot add. При включённом UseGenuineClient эта команда запускает ClientLauncher.exe, а не BotClient.dll. Клиент автоматически создаёт локального персонажа при необходимости, подключается к 127.0.0.1:<ListenPort> и после входа в мир отправляет TShock /login с паролем сохранённого аккаунта. В логах ожидаются [genuine-client] started real Terraria process, [genuine-client] IPC connected и затем [body] ... мозг подключён к телу.
+
+Первая версия менеджера намеренно ограничена одним настоящим клиентом одновременно. /bot remove <name> сначала отправляет releaseAll, затем пытается закрыть окно клиента и использует остановку дерева процессов только как запасной вариант. Конфиг с паролем удаляется после остановки клиента; adapter/launcher логи остаются для диагностики.
+
+Ограничение текущего этапа: настоящий клиент уже запускается, проходит IPC handshake и может войти в TShock, но приказы goto/fight/gather пока ещё не преобразуются в setInput. Поэтому этот этап нужен для проверки входа, привязки TSPlayer, настоящего урона и отбрасывания; передвижение по приказам будет подключено следующим шагом.

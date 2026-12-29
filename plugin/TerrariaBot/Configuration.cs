@@ -49,6 +49,12 @@ internal class Configuration
     public bool AutoStartHold { get; set; } = false;
     [JsonProperty("HybridMode", Order = 81)]
     public bool HybridMode { get; set; } = true;
+    [JsonProperty("UseGenuineClient", Order = 82)]
+    public bool UseGenuineClient { get; set; } = false;
+    [JsonProperty("GenuineClientLauncherPath", Order = 83)]
+    public string GenuineClientLauncherPath { get; set; } = "";
+    [JsonProperty("GenuineClientGameDirectory", Order = 84)]
+    public string GenuineClientGameDirectory { get; set; } = "";
     [JsonProperty("CommandWhitelist", Order = 79)]
     public List<string> CommandWhitelist { get; set; } = new();
     [JsonProperty("CommandCooldownMs", Order = 80)]
@@ -111,6 +117,7 @@ internal class Configuration
             "qingshiyongzhilingxiugaijiarenmima:/user password “mingzi” 123456",
             "kenengyouchajianganraozidongzhuce，qingquebaojiarenyuyixiamimayizhi：",
             "tshock/jiarenchajian/jiaren/**.jsonwenjianzhongde【mima】",
+            "GenuineClient: UseGenuineClient=true, set genuine ClientLauncher path and a separate writable Terraria game copy. Initial runtime supports one client.",
 
         ]);
     }
