@@ -2,8 +2,23 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
+    # Git removes tracked source files, but a local pull does not remove
+    # ignored/untracked build output (bin/obj). Ignore those leftovers while
+    # still rejecting any actual legacy C# project/source in the old folder.
+    $legacyRoot = 'client/BotClient'
+    if (Test-Path -LiteralPath $legacyRoot -PathType Container) {
+        $legacySources = Get-ChildItem -LiteralPath $legacyRoot -Recurse -File -ErrorAction Stop |
+            Where-Object {
+                $_.FullName -notmatch '[\\/](bin|obj)([\\/]|$)' -and
+                $_.Extension -in @('.cs', '.csproj', '.props', '.targets')
+            }
+        if ($legacySources) {
+            $legacySources | ForEach-Object { Write-Host "Legacy source: $($_.FullName)" }
+            throw 'Legacy simulated movement source still exists under client/BotClient.'
+        }
+    }
+
     $forbidden = @(
-        'client/BotClient',
         'plugin/TerrariaBot/TrClient.cs',
         'plugin/TerrariaBot/GoalDriver.cs',
         'plugin/TerrariaBot/PathExecutor.cs',
@@ -11,7 +26,7 @@ try {
         'plugin/TerrariaBot/Builder.cs'
     )
     foreach ($path in $forbidden) {
-        if (Test-Path -LiteralPath $path) {
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
             throw "Legacy simulated movement source still exists: $path"
         }
     }
