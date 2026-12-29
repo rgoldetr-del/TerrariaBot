@@ -467,7 +467,7 @@ function Find-ProjectLlmProcess {
                 [System.IO.Path]::GetFullPath($candidatePath),
                 $expectedPath,
                 [StringComparison]::OrdinalIgnoreCase)) { continue }
-            if ($commandLine -notmatch '--port\s+8080' -or
+            if ($commandLine -notmatch '--port\s+"?8080"?(\s|$)' -or
                 $commandLine.IndexOf([System.IO.Path]::GetFileName($script:LlamaModel), [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
             return [System.Diagnostics.Process]::GetProcessById([int]$candidate.ProcessId)
         }
