@@ -179,6 +179,7 @@ bt equip <index> <role>      # надеть роль из juesemuban на акт
 bt boss <name|id>            # заспавнить NPC рядом с ботом slot 0 (kingslime, eye, eoc, queen bee, moon lord, ... или числовой type)
 bt hold <index> <on|off>     # удержание позиции ботом
 bt status <index>            # HP, позиция, hold, предмет в слоте 0, dealt/taken/deaths/dodges, ближайшие NPC
+bt ask <message>              # передать сообщение от имени первого подключённого обычного игрока в чат/LLM bridge
 bt act <FN> [arg]            # выполнить действие в обход LLM (детерминированные тесты), напр. bt act GATHER wood
 bt plan <base64-json>        # выполнить план (задача 5): TShock вырезает кавычки, поэтому JSON передаётся в base64url
 bt wiki <query>              # поиск по RAG-вики (задача 6d): top-заголовок и размер контекста в логе [bt] wiki
