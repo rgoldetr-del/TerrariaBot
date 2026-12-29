@@ -12,5 +12,9 @@
     <Compile Include="../../shared/ClientAdapterPipeClient.cs" Link="Shared/ClientAdapterPipeClient.cs" />
     <Compile Include="../../shared/BrainContracts.cs" Link="Shared/BrainContracts.cs" />
     <Compile Include="../../plugin/TerrariaBot/GenuineClientSteering.cs" Link="Plugin/GenuineClientSteering.cs" />
+    <Compile Include="../../plugin/TerrariaBot/PathFinder.cs" Link="Plugin/PathFinder.cs" />
+    <Compile Include="../../plugin/TerrariaBot/TileUtil.cs" Link="Plugin/TileUtil.cs" />
+    <Compile Include="../../plugin/TerrariaBot/PathFinder.cs" Link="Plugin/PathFinder.cs" />
+    <Compile Include="../../plugin/TerrariaBot/TileUtil.cs" Link="Plugin/TileUtil.cs" />
   </ItemGroup>
 </Project>

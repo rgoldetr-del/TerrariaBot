@@ -38,6 +38,14 @@ internal static class PathFinder
     }
 
     internal static List<Point>? FindPath(Player plr, Point start, Point target)
+        => FindPath(plr, start, target, allowDigging: true);
+
+    /// <summary>
+    /// Plans a route for a genuine Terraria client. When allowDigging is false,
+    /// solid blocks and closed doors are impassable; route planning never assumes
+    /// the controller can walk through tiles it has not explicitly mined.
+    /// </summary>
+    internal static List<Point>? FindPath(Player plr, Point start, Point target, bool allowDigging)
     {
         if (!WorldGen.InWorld(start.X, start.Y, 1)) return null;
         if (!WorldGen.InWorld(target.X, target.Y, 1)) return null;
@@ -68,7 +76,7 @@ internal static class PathFinder
         int sx = start.X - minX, sy = start.Y - minY;
         int tx = target.X - minX, ty = target.Y - minY;
 
-        int startCost = CellCost(start.X, start.Y);
+        int startCost = CellCost(start.X, start.Y, allowDigging);
         if (startCost >= CostImpassable) startCost = 0;
 
         var open = new PriorityQueue<(int x, int y), int>();
@@ -93,15 +101,15 @@ internal static class PathFinder
                 if (nwx < minX || nwx > maxX) continue;
 
                 // 1) горизонтальный шаг (dy = 0)
-                TryRelax(cx, cy, dx, 0, 0, dx != 0, false, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
+                TryRelax(cx, cy, dx, 0, 0, dx != 0, false, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
 
                 // 2) вверх: прыжок на 1–2 тайла (в т.ч. вертикально — верёвка/прыжок)
                 for (int up = 1; up <= MaxJumpUp; up++)
                 {
                     int targetY = wy - up;
-                    int columnCost = VerticalColumnCost(nwx, targetY, wy - 1);
+                    int columnCost = VerticalColumnCost(nwx, targetY, wy - 1, allowDigging);
                     if (columnCost < CostImpassable)
-                        TryRelax(cx, cy, dx, -up, columnCost + up, dx != 0, false, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
+                        TryRelax(cx, cy, dx, -up, columnCost + up, dx != 0, false, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
                 }
 
                 // 3) вниз: падение/спуск до MaxFallDown тайлов через свободные клетки
@@ -109,10 +117,10 @@ internal static class PathFinder
                 {
                     int targetY = wy + down;
                     if (targetY > maxY) break;
-                    int columnCost = VerticalColumnCost(nwx, wy + 1, targetY);
+                    int columnCost = VerticalColumnCost(nwx, wy + 1, targetY, allowDigging);
                     if (columnCost >= CostImpassable) break;
                     if (!Standable(nwx, targetY)) continue;
-                    if (!TryRelax(cx, cy, dx, down, columnCost + down, dx != 0, true, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty))
+                    if (!TryRelax(cx, cy, dx, down, columnCost + down, dx != 0, true, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty))
                         break;
                 }
             }
@@ -121,7 +129,7 @@ internal static class PathFinder
     }
 
     private static bool TryRelax(int cx, int cy, int dx, int dy, int extraCost, bool diagonal, bool falling,
-        int minX, int minY, int maxX, int maxY, int w, int h,
+        bool allowDigging, int minX, int minY, int maxX, int maxY, int w, int h,
         int[,] g, bool[,] closed, int[,] cameX, int[,] cameY,
         PriorityQueue<(int x, int y), int> open, int tx, int ty)
     {
@@ -130,7 +138,7 @@ internal static class PathFinder
         if (closed[nx, ny]) return falling; // при падении продолжаем смотреть ниже
 
         int wx = nx + minX, wy = ny + minY;
-        int cellCost = CellCost(wx, wy);
+        int cellCost = CellCost(wx, wy, allowDigging);
         if (cellCost >= CostImpassable) return false;
 
         int moveCost = cellCost + extraCost;
@@ -188,7 +196,7 @@ internal static class PathFinder
     }
 
     /// <summary>Стоимость занятия клетки центром тела (x,y): учитывает саму клетку и голову (x,y-1).</summary>
-    private static int CellCost(int x, int y)
+    private static int CellCost(int x, int y, bool allowDigging)
     {
         if (!WorldGen.InWorld(x, y, 1) || !WorldGen.InWorld(x, y - 1, 1)) return CostImpassable;
         var body = Main.tile[x, y];
@@ -196,9 +204,9 @@ internal static class PathFinder
         if (body == null || head == null) return CostImpassable;
         if (IsLava(body) || IsLava(head)) return CostImpassable;
 
-        int cost = BodyPenalty(body, out bool imp);
+        int cost = BodyPenalty(body, out bool imp, allowDigging);
         if (imp) return CostImpassable;
-        int headCost = BodyPenalty(head, out imp);
+        int headCost = BodyPenalty(head, out imp, allowDigging);
         if (imp) return CostImpassable;
         cost += headCost;
 
@@ -206,18 +214,26 @@ internal static class PathFinder
         return Math.Max(1, cost);
     }
 
-    private static int BodyPenalty(ITile t, out bool impassable)
+    private static int BodyPenalty(ITile t, out bool impassable, bool allowDigging)
     {
         impassable = false;
         if (IsLava(t)) { impassable = true; return CostImpassable; }
         if (!t.active()) return 0;
         if (IsPlatformLike(t) || Main.tileRope[t.type]) return 0;
-        if (TileID.Sets.ForAdvancedCollision.ClosedDoors[t.type]) return CostDoor;
-        if (IsBlockingSolid(t)) return CostDigSoft;
+        if (TileID.Sets.ForAdvancedCollision.ClosedDoors[t.type])
+        {
+            if (!allowDigging) { impassable = true; return CostImpassable; }
+            return CostDoor;
+        }
+        if (IsBlockingSolid(t))
+        {
+            if (!allowDigging) { impassable = true; return CostImpassable; }
+            return CostDigSoft;
+        }
         return 0; // растения, факелы, открытые двери, не-твёрдые тайлы
     }
 
-    private static int VerticalColumnCost(int x, int yStart, int yEnd)
+    private static int VerticalColumnCost(int x, int yStart, int yEnd, bool allowDigging)
     {
         int cost = 0;
         int low = Math.Min(yStart, yEnd);
@@ -229,7 +245,11 @@ internal static class PathFinder
             if (tile == null || IsLava(tile)) return CostImpassable;
             if (TileID.Sets.ForAdvancedCollision.ClosedDoors[tile.type]) return CostImpassable;
             if (IsPlatformLike(tile) || Main.tileRope[tile.type]) continue;
-            if (IsBlockingSolid(tile)) cost += CostDigSoft;
+            if (IsBlockingSolid(tile))
+            {
+                if (!allowDigging) return CostImpassable;
+                cost += CostDigSoft;
+            }
         }
         return cost;
     }

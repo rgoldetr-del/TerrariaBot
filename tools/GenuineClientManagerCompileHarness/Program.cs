@@ -7,7 +7,8 @@ internal static class Program
         try
         {
             RunSelfTest();
-            Console.WriteLine("Genuine client steering selftest passed (direction, obstacle jump pulse, pulse release, cooldown, airborne safety).");
+            RunPathfinderSelfTest();
+            Console.WriteLine("Genuine client navigation selftest passed (bounded steering, A* obstacle detour, solid-wall rejection).");
             return 0;
         }
         catch (Exception ex)
@@ -81,6 +82,56 @@ internal static class Program
             "updated gather args must reselect a changed tool slot even with the same order seq");
         Require(GenuineClientSteering.ShouldSelectHotbar(9, 2, 10, 2),
             "a new order must select its hotbar slot even when the slot is unchanged");
+    }
+
+    private static void RunPathfinderSelfTest()
+    {
+        Terraria.Main.maxTilesX = 64;
+        Terraria.Main.maxTilesY = 32;
+        Terraria.Main.tile = new Terraria.Tile?[64, 32];
+        Array.Clear(Terraria.Main.tileSolid, 0, Terraria.Main.tileSolid.Length);
+        Array.Clear(Terraria.Main.tileSolidTop, 0, Terraria.Main.tileSolidTop.Length);
+        Array.Clear(Terraria.Main.tileRope, 0, Terraria.Main.tileRope.Length);
+        Array.Clear(Terraria.ID.TileID.Sets.ForAdvancedCollision.ClosedDoors, 0,
+            Terraria.ID.TileID.Sets.ForAdvancedCollision.ClosedDoors.Length);
+        Terraria.Main.tileSolid[1] = true;
+
+        for (int x = 0; x < 64; x++)
+        {
+            for (int y = 0; y < 32; y++)
+                Terraria.Main.tile[x, y] = new Terraria.Tile();
+            Terraria.Main.tile[x, 25] = new Terraria.Tile { type = 1, HasTile = true };
+        }
+
+        // A one-tile obstacle blocks the direct corridor. A no-dig route must jump
+        // around it via clear cells instead of including a waypoint inside the block.
+        Terraria.Main.tile[20, 23] = new Terraria.Tile { type = 1, HasTile = true };
+        var player = new Terraria.Player
+        {
+            position = new Microsoft.Xna.Framework.Vector2(5 * 16 + 8 - 10, 24 * 16 + 8 - 21)
+        };
+        var start = new Microsoft.Xna.Framework.Point(5, 24);
+        var target = new Microsoft.Xna.Framework.Point(40, 24);
+        var route = PathFinder.FindPath(player, start, target, allowDigging: false);
+        Require(route != null && route.Count > 0, "no-dig A* should route around a one-tile obstacle");
+        foreach (var point in route!)
+        {
+            var feet = Terraria.Main.tile[point.X, point.Y]!;
+            var head = Terraria.Main.tile[point.X, point.Y - 1]!;
+            Require(!(feet.active() && Terraria.Main.tileSolid[feet.type]) &&
+                    !(head.active() && Terraria.Main.tileSolid[head.type]),
+                $"no-dig route entered solid tile at {point}");
+        }
+
+        // A full-height wall has no clear route. Dig-capable legacy A* may pass
+        // through it, while the genuine-client policy must reject that route.
+        for (int y = 2; y <= 30; y++)
+            Terraria.Main.tile[30, y] = new Terraria.Tile { type = 1, HasTile = true };
+        var farTarget = new Microsoft.Xna.Framework.Point(50, 24);
+        var safeRoute = PathFinder.FindPath(player, start, farTarget, allowDigging: false);
+        Require(safeRoute == null, "no-dig A* must reject a full-height solid barrier");
+        var legacyRoute = PathFinder.FindPath(player, start, farTarget, allowDigging: true);
+        Require(legacyRoute != null, "legacy dig-capable A* should keep its prior ability to plan through breakable solids");
     }
 
     private static void Require(bool condition, string message)

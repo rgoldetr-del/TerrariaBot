@@ -1,4 +1,5 @@
 using System;
+using Microsoft.Xna.Framework;
 
 namespace FakePlayer
 {
@@ -26,16 +27,25 @@ namespace FakePlayer
 
 namespace Terraria
 {
-    internal sealed class Vector
+    internal interface ITile
     {
-        public float X { get; set; }
-        public float Y { get; set; }
+        ushort type { get; }
+        byte liquid { get; }
+        bool active();
+        bool inActive();
+        byte liquidType();
     }
 
-    internal sealed class Tile
+    internal sealed class Tile : ITile
     {
         public ushort type { get; set; }
-        public bool active() => true;
+        public byte liquid { get; set; }
+        public byte LiquidType { get; set; }
+        public bool HasTile { get; set; }
+        public bool Inactive { get; set; }
+        public bool active() => HasTile;
+        public bool inActive() => Inactive;
+        public byte liquidType() => LiquidType;
     }
 
     internal sealed class NPC
@@ -52,20 +62,24 @@ namespace Terraria
         public bool dead { get; set; }
         public int width { get; set; } = 20;
         public int height { get; set; } = 42;
-        public Vector position { get; } = new();
-        public Vector Center => new() { X = position.X + width / 2f, Y = position.Y + height / 2f };
+        public Vector2 position { get; set; }
+        public Vector2 Center => new(position.X + width / 2f, position.Y + height / 2f);
     }
 
     internal static class WorldGen
     {
-        public static bool InWorld(int x, int y, int fluff = 0) => x >= 0 && y >= 0 && x < 1000 && y < 1000;
+        public static bool InWorld(int x, int y, int fluff = 0) =>
+            x >= fluff && y >= fluff && x < Main.maxTilesX - fluff && y < Main.maxTilesY - fluff;
     }
 
     internal static class Main
     {
+        public static int maxTilesX = 1000;
+        public static int maxTilesY = 1000;
         public static Tile?[,] tile = new Tile?[1000, 1000];
         public static bool[] tileSolid = new bool[4096];
         public static bool[] tileSolidTop = new bool[4096];
+        public static bool[] tileRope = new bool[4096];
         public static NPC[] npc = Array.Empty<NPC>();
     }
 
@@ -119,5 +133,42 @@ namespace TShockAPI
     internal sealed class UserAccountManager
     {
         public object? GetUserAccountByName(string name) => null;
+    }
+}
+
+namespace Microsoft.Xna.Framework
+{
+    internal readonly struct Point : IEquatable<Point>
+    {
+        public int X { get; }
+        public int Y { get; }
+        public Point(int x, int y) { X = x; Y = y; }
+        public bool Equals(Point other) => X == other.X && Y == other.Y;
+        public override bool Equals(object? obj) => obj is Point other && Equals(other);
+        public override int GetHashCode() => HashCode.Combine(X, Y);
+        public static bool operator ==(Point left, Point right) => left.Equals(right);
+        public static bool operator !=(Point left, Point right) => !left.Equals(right);
+        public override string ToString() => $"{{X:{X} Y:{Y}}}";
+    }
+
+    internal readonly struct Vector2
+    {
+        public float X { get; }
+        public float Y { get; }
+        public Vector2(float x, float y) { X = x; Y = y; }
+    }
+}
+
+namespace Terraria.ID
+{
+    internal static class TileID
+    {
+        internal static class Sets
+        {
+            internal static class ForAdvancedCollision
+            {
+                public static bool[] ClosedDoors { get; } = new bool[4096];
+            }
+        }
     }
 }

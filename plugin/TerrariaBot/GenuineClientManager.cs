@@ -44,6 +44,17 @@ internal static class GenuineClientManager
         internal DateTime JumpPulseUntilUtc;
         internal DateTime NextJumpUtc;
         internal int SendPending;
+        internal List<Microsoft.Xna.Framework.Point>? Route;
+        internal int RouteIndex;
+        internal bool RoutePlanned;
+        internal string RouteKind = "";
+        internal Microsoft.Xna.Framework.Point RouteGoal = new(-1, -1);
+        internal bool RouteApproach;
+        internal long RouteLastPlanUtcTicks;
+        internal long RouteLastProgressUtcTicks;
+        internal float RouteLastProgressX;
+        internal float RouteLastProgressY;
+        internal int RouteReplans;
     }
 
     private static readonly object Gate = new();
@@ -403,13 +414,20 @@ internal static class GenuineClientManager
         }
         else if (order.Kind is "goto" or "explore")
         {
+            var target = new Microsoft.Xna.Framework.Point(order.X, order.Y);
             float targetX = order.X * 16f + 8f;
             float targetY = order.Y * 16f + 8f;
             float dx = targetX - body.Center.X;
             float dy = targetY - body.Center.Y;
             done = Math.Abs(dx) <= 28f && Math.Abs(dy) <= 40f;
-            input = done ? default : SteerToward(entry, body, targetX, targetY, 20f, now);
-            state = done ? "done" : input.Left || input.Right || input.Jump ? "moving" : "acting";
+            AdapterInput routeInput = default;
+            bool routeArrived = false;
+            bool routeOk = done || TryFollowRoute(
+                entry, body, order.Kind, target, approach: false, horizontalStopDistance: 20f,
+                now, out routeInput, out routeArrived);
+            done |= routeArrived;
+            input = done ? default : routeOk ? routeInput : default;
+            state = done ? "done" : routeOk ? (input.Left || input.Right || input.Jump ? "moving" : "acting") : "blocked";
             action = done ? "idle" : "walking";
         }
         else if (order.Kind is "fight" or "attack")
@@ -437,14 +455,21 @@ internal static class GenuineClientManager
                     float dx = npc.Center.X - body.Center.X;
                     float dy = npc.Center.Y - body.Center.Y;
                     bool inRange = Math.Abs(dx) <= 420f && Math.Abs(dy) <= 280f;
-                    input = SteerToward(entry, body, npc.Center.X, npc.Center.Y, 170f, now);
+                    AdapterInput routeInput = default;
+                    bool routeOk = inRange || TryFollowRoute(
+                        entry, body, "fight", new Microsoft.Xna.Framework.Point(
+                            (int)Math.Floor(npc.Center.X / 16f),
+                            (int)Math.Floor(npc.Center.Y / 16f)),
+                        approach: false, horizontalStopDistance: 170f,
+                        now, out routeInput, out _);
+                    input = inRange ? default : routeOk ? routeInput : default;
                     input = input with { UseItem = inRange };
                     aimX = (int)Math.Floor(npc.Center.X / 16f);
                     aimY = (int)Math.Floor(npc.Center.Y / 16f);
                     if (GenuineClientSteering.ShouldSelectHotbar(
                         entry.LastHotbarOrderSeq, entry.LastHotbarSlot, order.Seq, weaponSlot))
                         hotbar = weaponSlot + 1;
-                    state = inRange ? "acting" : "moving";
+                    state = inRange ? "acting" : routeOk ? "moving" : "blocked";
                     action = inRange ? "fighting" : "walking";
                 }
             }
@@ -476,14 +501,19 @@ internal static class GenuineClientManager
                     float dx = targetX - body.Center.X;
                     float dy = targetY - body.Center.Y;
                     bool inReach = Math.Abs(dx) <= 112f && Math.Abs(dy) <= 112f;
-                    input = SteerToward(entry, body, targetX, targetY, 88f, now);
+                    AdapterInput routeInput = default;
+                    bool routeOk = inReach || TryFollowRoute(
+                        entry, body, "gather", new Microsoft.Xna.Framework.Point(order.X, order.Y),
+                        approach: true, horizontalStopDistance: 88f,
+                        now, out routeInput, out _);
+                    input = inReach ? default : routeOk ? routeInput : default;
                     input = input with { UseItem = inReach };
                     aimX = order.X;
                     aimY = order.Y;
                     if (GenuineClientSteering.ShouldSelectHotbar(
                         entry.LastHotbarOrderSeq, entry.LastHotbarSlot, order.Seq, toolSlot))
                         hotbar = toolSlot + 1;
-                    state = inReach ? "acting" : "moving";
+                    state = inReach ? "acting" : routeOk ? "moving" : "blocked";
                     action = inReach ? "mining" : "walking";
                 }
             }
@@ -505,6 +535,177 @@ internal static class GenuineClientManager
         if (order.Seq != entry.LastReportedOrderSeq ||
             now.Ticks - entry.LastBrainReportUtcTicks >= TimeSpan.FromMilliseconds(250).Ticks)
             ReportOrder(entry, order, state, action, done, body, now);
+    }
+
+    private static bool TryFollowRoute(
+        RuntimeEntry entry,
+        Player player,
+        string kind,
+        Microsoft.Xna.Framework.Point target,
+        bool approach,
+        float horizontalStopDistance,
+        DateTime now,
+        out AdapterInput input,
+        out bool arrived)
+    {
+        input = default;
+        arrived = false;
+
+        bool targetChanged = !entry.RoutePlanned ||
+            !string.Equals(entry.RouteKind, kind, StringComparison.OrdinalIgnoreCase) ||
+            entry.RouteApproach != approach ||
+            Math.Abs(entry.RouteGoal.X - target.X) + Math.Abs(entry.RouteGoal.Y - target.Y) >= (kind == "fight" ? 3 : 1);
+
+        if (targetChanged)
+        {
+            entry.RouteReplans = 0;
+            PlanRoute(entry, player, kind, target, approach, now);
+        }
+        else if (entry.Route == null &&
+                 now.Ticks - entry.RouteLastPlanUtcTicks > TimeSpan.FromSeconds(2).Ticks)
+        {
+            PlanRoute(entry, player, kind, target, approach, now);
+        }
+
+        if (entry.Route == null)
+        {
+            // A failed route is cached briefly so A* is not re-run every server tick.
+            // Never fall back to steering directly through solid geometry.
+            return false;
+        }
+
+        if (entry.RouteIndex < entry.Route.Count)
+        {
+            Microsoft.Xna.Framework.Point waypoint = entry.Route[entry.RouteIndex];
+            float waypointX = waypoint.X * 16f + 8f;
+            float waypointY = waypoint.Y * 16f + 8f;
+            float dx = waypointX - player.Center.X;
+            float dy = waypointY - player.Center.Y;
+            if (dx * dx + dy * dy <= 40f * 40f)
+            {
+                // Advance by at most one waypoint per server tick. Several nearby
+                // points can be within the acceptance radius; skipping all of them
+                // in one tick could cut a corner through a wall.
+                entry.RouteIndex++;
+                entry.RouteLastProgressUtcTicks = now.Ticks;
+                entry.RouteLastProgressX = player.Center.X;
+                entry.RouteLastProgressY = player.Center.Y;
+            }
+        }
+
+        if (entry.RouteIndex >= entry.Route.Count)
+        {
+            float targetX = entry.RouteGoal.X * 16f + 8f;
+            float targetY = entry.RouteGoal.Y * 16f + 8f;
+            float dx = targetX - player.Center.X;
+            float dy = targetY - player.Center.Y;
+            arrived = dx * dx + dy * dy <= 52f * 52f;
+            if (!arrived)
+            {
+                // We consumed the path but server-side movement did not reach its end.
+                // Replan from the player's real position after a short delay.
+                if (now.Ticks - entry.RouteLastPlanUtcTicks > TimeSpan.FromMilliseconds(700).Ticks)
+                    PlanRoute(entry, player, kind, target, approach, now);
+            }
+            if (entry.Route != null && entry.RouteIndex < entry.Route.Count)
+            {
+                var next = entry.Route[entry.RouteIndex];
+                input = SteerToward(entry, player, next.X * 16f + 8f, next.Y * 16f + 8f,
+                    horizontalStopDistance, now);
+            }
+            return entry.Route != null;
+        }
+
+        float movedX = player.Center.X - entry.RouteLastProgressX;
+        float movedY = player.Center.Y - entry.RouteLastProgressY;
+        if (movedX * movedX + movedY * movedY >= 12f * 12f)
+        {
+            entry.RouteLastProgressUtcTicks = now.Ticks;
+            entry.RouteLastProgressX = player.Center.X;
+            entry.RouteLastProgressY = player.Center.Y;
+            entry.RouteReplans = 0;
+        }
+        else if (now.Ticks - entry.RouteLastProgressUtcTicks > TimeSpan.FromMilliseconds(2200).Ticks)
+        {
+            if (entry.RouteReplans >= 2)
+            {
+                entry.Route = null;
+                entry.RouteLastPlanUtcTicks = now.Ticks;
+                return false;
+            }
+            entry.RouteReplans++;
+            PlanRoute(entry, player, kind, target, approach, now);
+        }
+
+        if (entry.Route != null && entry.RouteIndex < entry.Route.Count)
+        {
+            var next = entry.Route[entry.RouteIndex];
+            input = SteerToward(entry, player, next.X * 16f + 8f, next.Y * 16f + 8f,
+                horizontalStopDistance, now);
+        }
+        return entry.Route != null;
+    }
+
+    private static void PlanRoute(
+        RuntimeEntry entry,
+        Player player,
+        string kind,
+        Microsoft.Xna.Framework.Point target,
+        bool approach,
+        DateTime now)
+    {
+        int startX = (int)Math.Floor(player.Center.X / 16f);
+        int startY = (int)Math.Floor(player.Center.Y / 16f);
+        var start = new Microsoft.Xna.Framework.Point(startX, startY);
+        List<Microsoft.Xna.Framework.Point>? path = approach
+            ? FindApproachPath(player, start, target)
+            : PathFinder.FindPath(player, start, target, allowDigging: false);
+
+        entry.Route = path;
+        entry.RouteIndex = 0;
+        entry.RoutePlanned = true;
+        entry.RouteKind = kind;
+        entry.RouteGoal = target;
+        entry.RouteApproach = approach;
+        entry.RouteLastPlanUtcTicks = now.Ticks;
+        entry.RouteLastProgressUtcTicks = now.Ticks;
+        entry.RouteLastProgressX = player.Center.X;
+        entry.RouteLastProgressY = player.Center.Y;
+        Plugin.Log(path == null
+            ? $"[genuine-client] no walkable route name='{entry.Name}' kind='{kind}' from=({startX},{startY}) to=({target.X},{target.Y})"
+            : $"[genuine-client] route planned name='{entry.Name}' kind='{kind}' points={path.Count} from=({startX},{startY}) to=({target.X},{target.Y})");
+    }
+
+    private static List<Microsoft.Xna.Framework.Point>? FindApproachPath(
+        Player player,
+        Microsoft.Xna.Framework.Point start,
+        Microsoft.Xna.Framework.Point target)
+    {
+        var candidates = new List<Microsoft.Xna.Framework.Point>(8)
+        {
+            new(target.X - 1, target.Y),
+            new(target.X + 1, target.Y),
+            new(target.X, target.Y - 1),
+            new(target.X, target.Y + 1),
+            new(target.X - 1, target.Y - 1),
+            new(target.X + 1, target.Y - 1),
+            new(target.X - 1, target.Y + 1),
+            new(target.X + 1, target.Y + 1)
+        };
+        candidates = candidates
+            .Where(p => WorldGen.InWorld(p.X, p.Y, 2))
+            .OrderBy(p => Math.Abs(p.X - start.X) + Math.Abs(p.Y - start.Y))
+            .ToList();
+
+        List<Microsoft.Xna.Framework.Point>? best = null;
+        foreach (Microsoft.Xna.Framework.Point candidate in candidates)
+        {
+            List<Microsoft.Xna.Framework.Point>? path =
+                PathFinder.FindPath(player, start, candidate, allowDigging: false);
+            if (path != null && (best == null || path.Count < best.Count))
+                best = path;
+        }
+        return best;
     }
 
     private static AdapterInput SteerToward(
