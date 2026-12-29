@@ -157,7 +157,11 @@ internal static class GenuineClientManager
                 return false;
             }
 
-            string runtimeRoot = Path.Combine(TShock.SavePath, PluginName, "client-runtime");
+            // TShock.SavePath may be relative (for example, "tshock"). Resolve it
+            // while still in the server process working directory. ClientLauncher
+            // runs from its own directory and would otherwise resolve this path
+            // against C:\\TerrariaBot\\ClientRuntime, losing the generated config.
+            string runtimeRoot = Path.GetFullPath(Path.Combine(TShock.SavePath, PluginName, "client-runtime"));
             string instanceDirectory = Path.Combine(runtimeRoot, Guid.NewGuid().ToString("N"));
             string configPath = Path.Combine(instanceDirectory, "adapter.json");
             string logPath = Path.Combine(instanceDirectory, "adapter.log");
