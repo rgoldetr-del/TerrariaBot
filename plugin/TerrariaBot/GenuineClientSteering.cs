@@ -49,11 +49,11 @@ internal static class GenuineClientSteering
         DateTime climbStarted = memory.ClimbJumpStartedUtc;
         bool releasedClimbThisTick = false;
 
-        bool targetAboveAndNear = dy <= -24f &&
+        bool targetAboveAndNear = dy <= -16f &&
                                   Math.Abs(dx) <= horizontalStopDistance + 112f;
         // A high route step needs sustained Jump input. Terraria decides the actual
         // jump arc; this controller only holds the real key while the player ascends.
-        bool wantsSustainedClimb = dy <= -48f &&
+        bool wantsSustainedClimb = dy <= -32f &&
                                    Math.Abs(dx) <= horizontalStopDistance + 112f;
 
         if (climbHeld)

@@ -64,9 +64,14 @@ internal static class Program
         Require(!airborneObstacle.Input.Jump, "airborne character must not receive a fresh short jump press");
 
         GenuineSteeringPlan smallRise = GenuineClientSteering.Compute(
-            100, 100, 100, 70, 0f, 20, grounded: true, obstacleAhead: false, now, empty);
+            100, 100, 100, 84, 0f, 20, grounded: true, obstacleAhead: false, now, empty);
         Require(smallRise.Input.Jump && !smallRise.Memory.ClimbJumpHeld,
-            "a small height change should use a short press, not a long hold");
+            "a one-tile height change should use a short press, not a long hold");
+
+        GenuineSteeringPlan twoTileRise = GenuineClientSteering.Compute(
+            100, 100, 100, 68, 0f, 20, grounded: true, obstacleAhead: false, now, empty);
+        Require(twoTileRise.Input.Jump && twoTileRise.Memory.ClimbJumpHeld,
+            "a two-tile A* climb step should hold Jump during ascent");
 
         GenuineSteeringPlan highClimbStart = GenuineClientSteering.Compute(
             100, 120, 100, 20, 0f, 20, grounded: true, obstacleAhead: false, now, empty);
