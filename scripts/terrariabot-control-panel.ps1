@@ -29,7 +29,6 @@ $script:ExternalServerRestPort = 7878
 $script:LlmProcess = $null
 $script:BotName = $null
 $script:BotPending = $false
-$script:BotPendingAt = [DateTime]::MinValue
 $script:BotClientJoined = $false
 $script:StopBotWhenStarted = $false
 $script:ServerReady = $false
@@ -571,8 +570,9 @@ function Start-Bot {
         return
     }
     if ($script:BotPending -or $script:BotName) { return }
+    # No panel-side startup timeout: wait for genuine-client lifecycle events.
+    # The server retains its own login guard; a cold Terraria client may start slowly.
     $script:BotPending = $true
-    $script:BotPendingAt = Get-Date
     $script:BotClientJoined = $false
     $script:StopBotWhenStarted = $false
     if (-not (Send-ServerCommand 'bot add')) {
@@ -1001,12 +1001,6 @@ $timer.Add_Tick({
         $script:BotClientJoined = $false
         $script:StopBotWhenStarted = $false
         Set-CheckState $script:TShockCheck $false
-        Set-CheckState $script:BotCheck $false
-    }
-    if ($script:BotPending -and ((Get-Date) - $script:BotPendingAt).TotalSeconds -gt 180) {
-        Add-PanelLog 'Настоящий клиент Terraria не подтвердил запуск за 180 секунд. Проверь журнал TShock и client-runtime.'
-        $script:BotPending = $false
-        $script:StopBotWhenStarted = $false
         Set-CheckState $script:BotCheck $false
     }
     $llmReady = Test-LlmHealth

@@ -101,6 +101,17 @@ try {
         throw 'Genuine-client login timeout must allow five minutes for game startup.'
     }
 
+    $startingKitPath = 'plugin/TerrariaBot/StartingKit.cs'
+    if (Test-Path -LiteralPath $startingKitPath -PathType Leaf) {
+        throw 'Manual starter-kit implementation still exists.'
+    }
+    if ($hybrid -match 'StartingKit|SyncEquipment') {
+        throw 'HybridBodies still mutates the genuine client inventory during binding.'
+    }
+    if ($panel -match 'BotPendingAt|TotalSeconds\s*-gt\s*180|не подтвердил запуск за \d+') {
+        throw 'Control panel still has a client startup timeout.'
+    }
+
     Write-Host 'Genuine-client architecture check passed: no legacy simulated movement runtime remains.'
 }
 finally {
