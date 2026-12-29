@@ -70,6 +70,7 @@ jobs:
       - name: Verify redirected UTF-8 process logs
         shell: pwsh
         run: |
+          Add-Type -Path scripts/TerrariaBotProcessLogSink.cs -ErrorAction Stop
           $probeScript = Join-Path $env:RUNNER_TEMP 'terrariabot-utf8-log-probe.ps1'
           $probeLog = Join-Path $env:RUNNER_TEMP 'terrariabot-utf8-log-probe.log'
           $probeSource = @'
