@@ -81,11 +81,12 @@ namespace TerrariaBot.ClientAdapter
                 Log.Write("world_observer_init_failed: " + ex.GetType().Name + ": " + ex.Message);
             }
 
-            // Subscribe synchronously before WindowsLaunch.Main starts the engine.
-            SubscribeEvent(_game.OnTickInternal, "OnInternalTick");
-            SubscribeEvent(_game.OnTickThirdParty, "OnThirdPartyTick");
-            SubscribeEvent(_game.OnEngineLoad, "OnEngineLoad");
-            Log.Write("events_subscribed internal=OnTickForInternalCodeOnly thirdParty=OnTickForThirdPartySoftwareOnly engineLoad=OnEngineLoad");
+            // Terraria initializes Program.SavePath inside Program.LaunchGame before
+            // constructing Terraria.Main. Touching Main's static events any earlier
+            // triggers its type initializer with an unset save path. Wait for an embedded
+            // dependency loaded during the game's own bootstrap, then hook OnEngineLoad.
+            AppDomain.CurrentDomain.AssemblyLoad += OnGameAssemblyLoad;
+            Log.Write("waiting_for_game_dependency name=Newtonsoft.Json");
 
             _pipe = new PipeTransport(_config.PipeName);
             _pipe.Start();
@@ -142,16 +143,72 @@ namespace TerrariaBot.ClientAdapter
             eventInfo.AddEventHandler(null, handler);
         }
 
+        private static int _bootstrapDependencyObserved;
+        private static int _tickHooksInstalled;
+
+        private static void OnGameAssemblyLoad(object sender, AssemblyLoadEventArgs args)
+        {
+            Assembly loaded = args == null ? null : args.LoadedAssembly;
+            if (loaded == null)
+            {
+                return;
+            }
+
+            string name;
+            try
+            {
+                name = loaded.GetName().Name;
+            }
+            catch (Exception ex)
+            {
+                Log.Write("assembly_load_name_failed: " + ex.GetType().Name + ": " + ex.Message);
+                return;
+            }
+
+            if (!string.Equals(name, "Newtonsoft.Json", StringComparison.OrdinalIgnoreCase) ||
+                Interlocked.Exchange(ref _bootstrapDependencyObserved, 1) != 0)
+            {
+                return;
+            }
+
+            AppDomain.CurrentDomain.AssemblyLoad -= OnGameAssemblyLoad;
+            Log.Write("game_bootstrap_dependency_loaded name=" + name + " location=" + loaded.Location);
+
+            try
+            {
+                // This callback runs during Terraria's own launch sequence, after
+                // Program.LaunchGame has prepared the save path. The Main event can now
+                // be accessed without running its static constructor too early.
+                SubscribeEvent(_game.OnEngineLoad, "OnEngineLoad");
+                Log.Write("event_hook_installed name=OnEngineLoad");
+            }
+            catch (Exception ex)
+            {
+                Log.Write("engine_load_hook_failed: " + ex);
+            }
+        }
+
         private static void OnEngineLoad()
         {
             try
             {
+                if (Interlocked.Exchange(ref _tickHooksInstalled, 1) != 0)
+                {
+                    return;
+                }
+
+                // Install per-tick callbacks only after Terraria has completed its
+                // engine-load phase and Main's static initialization has succeeded.
+                SubscribeEvent(_game.OnTickInternal, "OnInternalTick");
+                SubscribeEvent(_game.OnTickThirdParty, "OnThirdPartyTick");
                 _engineLoaded = true;
+                Log.Write("events_subscribed internal=OnTickForInternalCodeOnly thirdParty=OnTickForThirdPartySoftwareOnly");
                 Log.Write("event_engine_load");
             }
             catch (Exception ex)
             {
-                Log.Write("engine_load_exception: " + ex);
+                _engineLoaded = false;
+                Log.Write("tick_event_subscribe_failed: " + ex);
             }
         }
 

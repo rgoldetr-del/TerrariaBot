@@ -103,7 +103,15 @@ $config = (Resolve-Path .\local\adapter-bot.json).Path
 .\client\ClientLauncher\bin\Release\net48\ClientLauncher.exe --game $gameCopy --config $config
 ~~~
 
-Launcher загружает копию Terraria.exe как сборку в процесс ClientLauncher.exe и подписывает адаптер на события Terraria до запуска игрового движка.
+Launcher загружает копию Terraria.exe как сборку в процесс ClientLauncher.exe. Адаптер не обращается к статическим событиям Terraria.Main сразу: он ждёт загрузки встроенной зависимости Newtonsoft.Json в ходе штатного запуска Terraria, затем подписывается на OnEngineLoad и только после него подключает события игровых тиков. Это важно, потому что сама Terraria сначала инициализирует Program.SavePath и лишь затем создаёт Terraria.Main.
+
+В adapter.log при успешной установке хуков должны появиться строки:
+- waiting_for_game_dependency name=Newtonsoft.Json;
+- game_bootstrap_dependency_loaded name=Newtonsoft.Json;
+- event_hook_installed name=OnEngineLoad;
+- events_subscribed internal=OnTickForInternalCodeOnly thirdParty=OnTickForThirdPartySoftwareOnly;
+- event_engine_load;
+- hook_tick_fired после начала игрового цикла.
 
 Совместимость такого способа запуска со Steamworks пока не подтверждена runtime-тестом. Если клиент не появляется или завершается, не повторяй запуск многократно. Сохрани:
 
