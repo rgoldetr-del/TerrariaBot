@@ -352,7 +352,7 @@ internal static class BtCmd
         string snapshot =
             $"slot={idx} name='{fake.TSPlayer?.Name}' hp={pl.statLife}/{pl.statLifeMax} dead={pl.dead} " +
             $"pos=({(int)(pl.Center.X / 16f)},{(int)(pl.Center.Y / 16f)}) tilePx=({pl.position.X:0},{pl.position.Y:0}) " +
-            $"hold={fake.HoldPosition} follow='{fake.Follow?.Name}' useTime={fake.UseTime} dodgeCD={fake.DodgeCD} " +
+            $"hold={fake.HoldPosition} follow='{fake.Follow?.Name}' useTime={fake.UseTime} " +
             $"item0={item0} dealt={fake.DamageDealtTotal}/{fake.HitsDealt}hits taken={fake.DamageTakenTotal}/{fake.HitsTaken}hits " +
             $"deaths={fake.DeathCount} dodges={fake.DodgeCount} npcs=[{string.Join("; ", nearest)}]";
         Reply(args, snapshot);

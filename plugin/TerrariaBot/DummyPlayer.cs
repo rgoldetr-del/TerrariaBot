@@ -1,15 +1,12 @@
 extern alias TrAlias;
 using Terraria;
 using Terraria.DataStructures;
-using Terraria.ID;
 using TShockAPI;
 using INetPacket = TrAlias.TrProtocol.INetPacket;
 using PlayerHealth = TrAlias.TrProtocol.NetPackets.PlayerHealth;
 using PlayerMana = TrAlias.TrProtocol.NetPackets.PlayerMana;
 using SyncEquipment = TrAlias.TrProtocol.NetPackets.SyncEquipment;
 using SyncPlayer = TrAlias.TrProtocol.NetPackets.SyncPlayer;
-using Vector2 = Microsoft.Xna.Framework.Vector2;
-using Point = Microsoft.Xna.Framework.Point;
 
 namespace FakePlayer;
 /// Примечание.
@@ -44,16 +41,6 @@ internal class DummyPlayer
 
     public byte Team;                     // Примечание.
 
-    public Vector2 RoamPos { get; set; } = Vector2.Zero;  // Примечание.
-    public DateTime NextRoamTime { get; set; } = DateTime.MinValue; // Примечание.
-
-    public long DodgeCD = 0;           // Примечание.
-
-    public Vector2 StuckPos;            // Примечание.
-
-    public int UseTime { get; set; }      // Примечание.
-    public Dictionary<int, int> ProjCycleIdx { get; set; }     // Примечание.
-
     public int RoleTier { get; set; } = -1;
     public bool RoleLocked { get; set; }  // Примечание.
 
@@ -81,59 +68,6 @@ internal class DummyPlayer
     // жидание респауна при активном боссе (в тиках).
     public int RespawnWaitTicks { get; set; }
 
-    // === Pathfinding (шаг 5) ===
-    public List<Point>? CurrentPath { get; set; }
-    public int PathIndex { get; set; }
-    public long PathStartedTick { get; set; }
-    public Point PathTargetPoint { get; set; } = new Point(-1, -1);
-
-    // EXPLORE): GoalDriver ===
-    public string? GoalKind { get; set; }
-    public string? GoalArg { get; set; }
-    public int GoalOriginX { get; set; }
-    public int GoalOriginY { get; set; }
-    public int GoalCount { get; set; }
-    public bool GoalHadTarget { get; set; }
-    public int GoalTargetX { get; set; } = -1;
-    public int GoalTargetY { get; set; } = -1;
-    public long GoalNextSearchTick { get; set; }
-    public long GoalLastPlanTick { get; set; }
-    public int GoalDirX { get; set; }
-    public int GoalDirY { get; set; }
-    public int GoalBudget { get; set; }
-    // Анти-застревание автономной цели (задача 2): сколько раз подряд бот был blocked на пути.
-    public int GoalStuckCount { get; set; }
-    public int GoalStuckEvents { get; set; }
-    public string LastMoveMode { get; set; } = "";
-    public Dictionary<Point, int> GoalTileNoPathFailures { get; } = new();
-    public Dictionary<Point, long> GoalTileBlacklistUntil { get; } = new();
-    public Dictionary<Point, long> GoalTileNoPathLogUntil { get; } = new();
-    public long GoalIdleUntil { get; set; }
-
-    // === Mining target metadata; the genuine client uses its own pickaxe ===
-    public int DigX { get; set; } = -1;
-    public int DigY { get; set; } = -1;
-    public float DigRemaining { get; set; }
-    public int DigTotal { get; set; }
-    public int DigPower { get; set; }
-    public int DigToolSlot { get; set; } = -1;
-    public bool DigWood { get; set; }
-    public long DigLastTick { get; set; }
-    public int DigLastDoneX { get; set; } = -1;
-    public int DigLastDoneY { get; set; } = -1;
-    public long DigLastDoneTick { get; set; } = -1000;
-    public int DigSwingCD { get; set; }
-
-    // === Build metadata only; server-side placement/movement is disabled ===
-    public string? BuildKind { get; set; }
-    public int BuildStage { get; set; }
-    public int BuildTries { get; set; }
-    public int BuildCount { get; set; }
-    public int BuildGroundY { get; set; }
-    public int BuildDir { get; set; } = 1;
-    public int BuildTargetX { get; set; } = -1;
-    public int BuildTargetY { get; set; } = -1;
-
     // === Детерминированный планировщик потребностей (задача 5): NeedsDriver ===
     public long NeedsNextTick { get; set; }
     public bool NeedsAutoHold { get; set; }
@@ -157,10 +91,6 @@ internal class DummyPlayer
     {
         PlayerInfo = playerInfo ?? throw new ArgumentNullException(nameof(playerInfo));
         Team = team;
-        StuckPos = Vector2.Zero;
-        RoamPos = Vector2.Zero;
-        NextRoamTime = DateTime.MinValue;
-        ProjCycleIdx = new Dictionary<int, int>();
     }
 
     /// <summary>

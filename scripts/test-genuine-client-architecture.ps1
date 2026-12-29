@@ -40,6 +40,18 @@ try {
         throw 'Genuine client input driver is not called from the TShock game update.'
     }
 
+    $dummy = Get-Content 'plugin/TerrariaBot/DummyPlayer.cs' -Raw
+    $legacyBodyState = @(
+        '\bCurrentPath\b', '\bPathIndex\b', '\bGoalKind\b',
+        '\bGoalTileNoPathFailures\b', '\bDigRemaining\b',
+        '\bBuildStage\b', '\bRoamPos\b', '\bStuckPos\b',
+        '\bProjCycleIdx\b', '\bDodgeCD\b'
+    )
+    $legacyStateHits = $legacyBodyState | Where-Object { $dummy -match $_ }
+    if ($legacyStateHits) {
+        throw "DummyPlayer still contains legacy simulated-body state: $($legacyStateHits -join ', ')"
+    }
+
     Write-Host 'Genuine-client architecture check passed: no legacy simulated movement runtime remains.'
 }
 finally {

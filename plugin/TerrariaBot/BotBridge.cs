@@ -841,7 +841,7 @@ internal static class BotBridge
                 {
                     haveEv = true;
                     string verb = ev.Result.StartsWith("done") || ev.Result == "reached" || ev.Result == "built" ? "завершена" : "провалилась";
-                    text = $"Цель {ev.Kind} '{ev.Arg}' {verb} (result={ev.Result}, count={bot.GoalCount}). Выбери следующее действие или NONE.";
+                    text = $"Цель {ev.Kind} '{ev.Arg}' {verb} (result={ev.Result}). Выбери следующее действие или NONE.";
                 }
                 else if (Plugin.Tick - _lastGoalEventTick >= IdleTriggerTicks)
                 {
