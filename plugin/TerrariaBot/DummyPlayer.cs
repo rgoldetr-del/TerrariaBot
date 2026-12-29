@@ -176,7 +176,6 @@ internal class DummyPlayer
     public string GetStatus()
     {
         if (!Active) return "offline";
-        if (UseTime > 0) return "combat";
         if (Follow != null) return "following";
         return "idle";
     }

@@ -42,10 +42,14 @@ try {
 
     $dummy = Get-Content 'plugin/TerrariaBot/DummyPlayer.cs' -Raw
     $legacyBodyState = @(
-        '\bCurrentPath\b', '\bPathIndex\b', '\bGoalKind\b',
-        '\bGoalTileNoPathFailures\b', '\bDigRemaining\b',
-        '\bBuildStage\b', '\bRoamPos\b', '\bStuckPos\b',
-        '\bProjCycleIdx\b', '\bDodgeCD\b'
+        '\bCurrentPath\b', '\bPathIndex\b', '\bPathStartedTick\b',
+        '\bPathTargetPoint\b', '\bGoalKind\b', '\bGoalCount\b',
+        '\bGoalTileNoPathFailures\b', '\bGoalTileBlacklistUntil\b',
+        '\bDigX\b', '\bDigY\b', '\bDigRemaining\b',
+        '\bDigSwingCD\b', '\bBuildKind\b', '\bBuildStage\b',
+        '\bBuildTargetX\b', '\bRoamPos\b', '\bNextRoamTime\b',
+        '\bStuckPos\b', '\bProjCycleIdx\b', '\bDodgeCD\b',
+        '\bUseTime\b'
     )
     $legacyStateHits = $legacyBodyState | Where-Object { $dummy -match $_ }
     if ($legacyStateHits) {
