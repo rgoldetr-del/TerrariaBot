@@ -17,7 +17,7 @@ namespace FakePlayer;
 /// </summary>
 internal static class MobilityTestRunner
 {
-    private const int ArenaWidth = 64;
+    private const int ArenaWidth = 160;
     private const int ArenaAboveTiles = 24;
     private const int ArenaBelowTiles = 48;
     private const int ArenaHeight = ArenaAboveTiles + ArenaBelowTiles + 1;
@@ -97,6 +97,8 @@ internal static class MobilityTestRunner
         internal required Player? OriginalPlayer { get; init; }
         internal required Player Player { get; set; }
         internal required List<TileBackup> TileBackups { get; init; }
+        internal required bool OriginalAutoSave { get; init; }
+        internal DateTime ScenarioStartUtc;
         internal readonly List<ScenarioResult> Results = [];
         internal readonly List<MobilityFrame> Frames = [];
 
@@ -247,6 +249,59 @@ internal static class MobilityTestRunner
         {
             for (int offset = 10; offset < 25; offset++)
                 SetLava(x + offset, y);
+        }),
+        new("M008-low-clearance-corridor", 42, true, static (x, y) =>
+        {
+            for (int tileX = x + 8; tileX <= x + 46; tileX++)
+                SetSolid(tileX, y - 4);
+        }),
+        new("M020-two-tile-platform-landing", 13, true, static (x, y) =>
+        {
+            SetFloorGap(x, y, 12, 4);
+            SetPlatform(x + 12, y + 2);
+            SetPlatform(x + 13, y + 2);
+        }, TargetFloorDelta: 2),
+        new("M030-maze-loops", 62, true, static (x, y) =>
+        {
+            SetMazeGate(x + 10, y, highOpening: false);
+            SetMazeGate(x + 20, y, highOpening: true);
+            SetMazeGate(x + 30, y, highOpening: false);
+            SetMazeGate(x + 40, y, highOpening: true);
+            SetMazeGate(x + 50, y, highOpening: false);
+        }),
+        new("M031-narrow-zigzag-turns", 46, true, static (x, y) =>
+        {
+            for (int tileX = x + 8; tileX <= x + 42; tileX++)
+                SetSolid(tileX, y - 4);
+            for (int tileX = x + 14; tileX <= x + 34; tileX += 10)
+                SetSolid(tileX, y - 3);
+            for (int tileY = 1; tileY <= 3; tileY++)
+            {
+                SetSolid(x + 18, y - tileY);
+                SetSolid(x + 28, y - tileY);
+            }
+        }),
+        new("M032-multi-level-steps-and-platform", 58, true, static (x, y) =>
+        {
+            for (int step = 0; step < 9; step++)
+                for (int row = 1; row <= (step % 3) + 1; row++)
+                    SetSolid(x + 10 + step * 3, y - row);
+            for (int tileX = x + 38; tileX <= x + 46; tileX++)
+                SetPlatform(tileX, y - 8);
+        }),
+        new("M037-long-segmented-route", 140, true, static (_, _) => { }),
+        new("M039-start-with-rightward-momentum", 38, true, static (_, _) => { },
+            StartVelocityX: 3.5f),
+        new("M040-seeded-random-parkour", 122, true, static (x, y) =>
+        {
+            var random = new Random(4040);
+            for (int index = 0; index < 24; index++)
+            {
+                int tileX = x + random.Next(10, 118);
+                int height = random.Next(1, 4);
+                for (int row = 1; row <= height; row++)
+                    SetSolid(tileX, y - row);
+            }
         })
     ];
 
@@ -298,6 +353,10 @@ internal static class MobilityTestRunner
         if (existingEntity != null)
             return $"refusing to start because {existingEntity} is already inside the reserved arena";
 
+        string? unsafeTile = FindUnsafeTileInArena(originX, floorY);
+        if (unsafeTile != null)
+            return "refusing to overwrite the selected test arena: " + unsafeTile;
+
         Player? originalPlayer = Main.player[slot];
         Player player = CreateBarePlayer(slot);
 
@@ -322,14 +381,16 @@ internal static class MobilityTestRunner
             PlayerSlot = slot,
             OriginalPlayer = originalPlayer,
             Player = player,
-            TileBackups = tileBackups
+            TileBackups = tileBackups,
+            OriginalAutoSave = Main.autoSave
         };
 
         try
         {
+            Main.autoSave = false;
             Main.player[slot] = player;
             _session = session;
-            Plugin.Log($"[mobility-test] started run={session.RunId} world='{Main.worldName}' slot={slot} origin=({originX},{floorY}) scenarios={Scenarios.Length} engine={typeof(Player).Assembly.GetName().Version}");
+            Plugin.Log($"[mobility-test] started run={session.RunId} world='{Main.worldName}' slot={slot} origin=({originX},{floorY}) scenarios={Scenarios.Length} engine={typeof(Player).Assembly.GetName().Version} autoSave=disabled");
             return $"started {Scenarios.Length} vanilla-engine scenarios in TerrariaBotTest; player slot={slot}, run={session.RunId}";
         }
         catch (Exception ex)
@@ -455,8 +516,9 @@ internal static class MobilityTestRunner
         session.GoalX = (session.OriginX + scenario.TargetOffset + 0.5f) * 16f;
         session.GoalY = (session.FloorY + scenario.TargetFloorDelta - 1 + 0.5f) * 16f;
 
-        ResetPlayer(player, session.StartX, session.StartY);
+        ResetPlayer(player, session.StartX, session.StartY, scenario.StartVelocityX);
         session.ScenarioTicks = 0;
+        session.ScenarioStartUtc = DateTime.UtcNow;
         session.RecoveryReplans = 0;
         session.WaypointIndex = 0;
         session.LastProgressTick = 0;
@@ -709,7 +771,7 @@ internal static class MobilityTestRunner
             player.velocity.Y,
             stopDistance,
             grounded,
-            DateTime.UtcNow,
+            ScenarioTime(session),
             session.SteeringMemory,
             jumpRequested);
 
@@ -764,14 +826,17 @@ internal static class MobilityTestRunner
         };
     }
 
-    private static void ResetPlayer(Player player, float x, float y)
+    private static DateTime ScenarioTime(Session session)
+        => session.ScenarioStartUtc.AddTicks((long)session.ScenarioTicks * TimeSpan.TicksPerSecond / 60);
+
+    private static void ResetPlayer(Player player, float x, float y, float initialVelocityX = 0f)
     {
         player.active = false;
         player.dead = false;
         player.direction = 1;
         player.gravDir = 1f;
         SetEntityVector(player, "position", new Vector2(x, y));
-        SetEntityVector(player, "velocity", Vector2.Zero);
+        SetEntityVector(player, "velocity", new Vector2(initialVelocityX, 0f));
         player.statLifeMax = 100;
         player.statLife = 100;
         player.statManaMax = 20;
@@ -823,6 +888,44 @@ internal static class MobilityTestRunner
             (floorY - ArenaAboveTiles) * 16,
             ArenaWidth * 16,
             ArenaHeight * 16);
+
+    private static string? FindUnsafeTileInArena(int originX, int floorY)
+    {
+        int topY = floorY - ArenaAboveTiles;
+        int bottomY = floorY + ArenaBelowTiles;
+        int framedCells = 0;
+        int liquidCells = 0;
+
+        for (int x = originX; x < originX + ArenaWidth; x++)
+        {
+            for (int y = topY; y <= bottomY; y++)
+            {
+                ITile tile = Main.tile[x, y]
+                    ?? throw new InvalidOperationException($"null tile at ({x},{y})");
+                if (tile.liquid > 0)
+                    liquidCells++;
+
+                if (!tile.active())
+                    continue;
+
+                int type = tile.type;
+                bool frameImportant = type < Main.tileFrameImportant.Length &&
+                                      Main.tileFrameImportant[type];
+                bool container = type < Main.tileContainer.Length &&
+                                 Main.tileContainer[type];
+                bool sign = type < Main.tileSign.Length &&
+                            Main.tileSign[type];
+                if (frameImportant || container || sign)
+                    framedCells++;
+            }
+        }
+
+        if (framedCells > 0)
+            return $"area contains {framedCells} frame-important/container/sign tile cells";
+        if (liquidCells > 0)
+            return $"area contains {liquidCells} liquid-filled cells";
+        return null;
+    }
 
     private static string? FindActiveEntityInArena(Rectangle bounds)
     {
@@ -1161,7 +1264,10 @@ internal static class MobilityTestRunner
     {
         if (!ReferenceEquals(_session, session) &&
             !ReferenceEquals(Main.player.ElementAtOrDefault(session.PlayerSlot), session.Player))
+        {
+            Main.autoSave = session.OriginalAutoSave;
             return;
+        }
 
         try
         {
@@ -1185,6 +1291,7 @@ internal static class MobilityTestRunner
         }
         finally
         {
+            Main.autoSave = session.OriginalAutoSave;
             if (ReferenceEquals(_session, session))
                 _session = null;
         }
