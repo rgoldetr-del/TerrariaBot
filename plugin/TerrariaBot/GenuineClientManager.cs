@@ -924,7 +924,6 @@ internal static class GenuineClientManager
             : waypoint.FootY - player.height * 0.5f;
         if (waypoint.MoveKind == SurfaceMoveKind.RunUp)
         {
-            float clientCenterX = clientX + player.width * 0.5f;
             int launchDirection = entry.Route != null &&
                                   entry.RouteIndex + 1 < entry.Route.Count &&
                                   entry.Route[entry.RouteIndex + 1].MoveKind == SurfaceMoveKind.Jump
