@@ -284,7 +284,16 @@ internal static class Program
 
         if (method.HasBody && IsLifecycleMethod(method.Name))
         {
-            int referenceLimit = method.Name.Equals("GetData", StringComparison.OrdinalIgnoreCase) ||
+            bool isPlayerOrMainTick =
+                (method.DeclaringType.FullName == "Terraria.Player" ||
+                 method.DeclaringType.FullName == "Terraria.Main") &&
+                method.Name.Contains("Update", StringComparison.OrdinalIgnoreCase);
+
+            // Player.Update and Main.DoUpdate have large bodies. Preserve enough
+            // direct calls to inspect the real tick chain instead of silently
+            // truncating movement/collision calls after the first 120 entries.
+            int referenceLimit = isPlayerOrMainTick ? 1600 :
+                method.Name.Equals("GetData", StringComparison.OrdinalIgnoreCase) ||
                 method.Name.Equals("SendData", StringComparison.OrdinalIgnoreCase) ? 600 : 120;
             calls = method.Body.Instructions
                 .Select(instruction => instruction.Operand)
