@@ -427,6 +427,15 @@ internal static class Program
             "surface graph must use a continuous rope to climb to an elevated platform; " +
             ropeDiagnostic + " " + ropeMoves);
 
+        // A gap in the rope must disconnect the climb graph. The planner may not
+        // bridge missing rope rows as if the character could hang in mid-air.
+        Terraria.Main.tile[30, 30] = new Terraria.Tile();
+        var brokenRopeRoute = SurfaceNavigator.FindRoute(
+            ropePlayer, ropePlayer.position.X, ropePlayer.position.Y, 0f, 0f,
+            30 * 16f + 8f, 20 * 16f - 21f, 12f, 16f);
+        Require(brokenRopeRoute == null,
+            "surface graph must reject a rope climb across a missing rope tile");
+
         // A full-height solid wall remains impassable for a bare character.
         ResetSurfaceWorld();
         for (int x = 0; x < 96; x++)
