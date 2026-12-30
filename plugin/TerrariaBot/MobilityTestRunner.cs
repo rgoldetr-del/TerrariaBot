@@ -491,12 +491,14 @@ internal static class MobilityTestRunner
                 return $"refusing to build the preview while player slot {i} is active; run the command from the TShock server console with an empty server";
         }
 
+        // Prefer an inspection area near the world spawn so an admin can
+        // reach it easily after the fixtures are built.
         int preferredOriginX = Math.Clamp(
-            Main.maxTilesX / 2 - ArenaWidth / 2,
+            Main.spawnTileX - ArenaWidth / 2,
             20,
             Main.maxTilesX - ArenaWidth - 20);
         int preferredFloorY = Math.Clamp(
-            (int)Main.worldSurface + 80,
+            Main.spawnTileY,
             ArenaAboveTiles + 10,
             Main.maxTilesY - ArenaBelowTiles - 10);
         if (!TryFindSafeArena(
