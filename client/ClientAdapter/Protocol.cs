@@ -135,6 +135,9 @@ namespace TerrariaBot.ClientAdapter
         [DataMember(Name = "blockMouse", Order = 44)] public bool BlockMouse { get; set; }
         [DataMember(Name = "inputMode", Order = 45)] public int InputMode { get; set; }
         [DataMember(Name = "cursorIsBusy", Order = 46)] public bool CursorIsBusy { get; set; }
+        [DataMember(Name = "triggerLeft", Order = 47)] public bool TriggerLeft { get; set; }
+        [DataMember(Name = "triggerRight", Order = 48)] public bool TriggerRight { get; set; }
+        [DataMember(Name = "triggerJump", Order = 49)] public bool TriggerJump { get; set; }
     }
 
     [DataContract]
