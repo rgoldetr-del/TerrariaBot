@@ -868,8 +868,11 @@ internal static class GenuineClientManager
                 horizontalStopDistance, dx, clientVelocityX);
         int direction = Math.Abs(dx) <= effectiveStopDistance ? 0 : dx > 0f ? 1 : -1;
         bool obstacle = moveKind == SurfaceMoveKind.Walk && direction != 0 && HasObstacleAhead(player, clientX, clientY, direction);
+        float steeringTargetY = moveKind == SurfaceMoveKind.Climb
+            ? clientCenterY
+            : targetY;
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
-            clientCenterX, clientCenterY, targetX, targetY, clientVelocityY,
+            clientCenterX, clientCenterY, targetX, steeringTargetY, clientVelocityY,
             effectiveStopDistance, grounded, obstacle, now,
             new GenuineSteeringMemory(
                 entry.NextJumpUtc, entry.JumpPulseUntilUtc,
@@ -883,7 +886,12 @@ internal static class GenuineClientManager
 
         AdapterInput input = plan.Input;
         if (moveKind == SurfaceMoveKind.Climb)
-            input = input with { Up = targetY < clientCenterY, Down = targetY > clientCenterY };
+            input = input with
+            {
+                Up = targetY < clientCenterY,
+                Down = targetY > clientCenterY,
+                Jump = false
+            };
         return input;
     }
 
