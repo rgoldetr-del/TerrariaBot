@@ -9,7 +9,7 @@ $reports = @(
     (Join-Path $ReportDirectory 'OTAPI-1.4.6.2.json')
 )
 
-$callPattern = 'Player::.*(Update|Movement|Physics|Collision|Jump|Fall|Controls)|Collision::.*Collision|Main::.*(Update|DoUpdate|NPC|Projectile|World_Players|mfwh_)|NPC::(Update|AI)|Projectile::(Update|AI)|MessageBuffer::.*(GetData|Read)|NetMessage::.*SendData|RemoteClient::.*'
+$callPattern = 'Player::.*(Update|Movement|Physics|Collision|Jump|Fall|Controls)|PlayerInput::.*(Update|Input)|Triggers::.*|Collision::.*Collision|Main::.*(Update|DoUpdate|NPC|Projectile|World_Players|mfwh_)|NPC::(Update|AI)|Projectile::(Update|AI)|MessageBuffer::.*(GetData|Read)|NetMessage::.*(SendData|TrySendData)|MessageID::|RemoteClient::.*'
 
 foreach ($reportPath in $reports) {
     if (-not (Test-Path -LiteralPath $reportPath -PathType Leaf)) {
@@ -45,6 +45,15 @@ foreach ($reportPath in $reports) {
         Write-Output ("  FROM {0}::{1}" -f $site.CallerType, $site.CallerMethod)
     }
 
+    Write-Output ''
+    Write-Output '--- Client input update / outbound network send call sites ---'
+    foreach ($site in @($report.RelevantCallSites | Where-Object {
+        $_.TargetMethod -match 'Terraria.GameInput.PlayerInput::|Terraria.NetMessage::(SendData|TrySendData)'
+    })) {
+        Write-Output ("TARGET {0}" -f $site.TargetMethod)
+        Write-Output ("  FROM {0}::{1}" -f $site.CallerType, $site.CallerMethod)
+    }
+
     $bodies = @($report.ImportantMethodBodies)
 
     Write-Output ''
@@ -59,6 +68,92 @@ foreach ($reportPath in $reports) {
         Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
         foreach ($instruction in $body.Instructions) {
             Write-Output ("  {0}" -f $instruction)
+        }
+    }
+
+    Write-Output ''
+    Write-Output '--- Main.DoUpdate and client input sampling IL ---'
+
+    $mainDoUpdateBodies = @(
+        $bodies | Where-Object { $_.Method -match 'Terraria.Main::DoUpdate\(' }
+    )
+    foreach ($body in $mainDoUpdateBodies) {
+        Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
+        $instructions = @($body.Instructions)
+        $printedUntil = -1
+        $windowCount = 0
+        for ($index = 0; $index -lt $instructions.Length; $index++) {
+            if ($instructions[$index] -match 'PlayerInput|UpdateInput|SendData|TrySendData|UpdateWorld|DoUpdateInWorld|ShouldUpdateEntities') {
+                $start = [Math]::Max(0, $index - 5)
+                $end = [Math]::Min($instructions.Length - 1, $index + 5)
+                if ($start -le $printedUntil) { continue }
+                for ($near = $start; $near -le $end; $near++) {
+                    Write-Output ("  {0}" -f $instructions[$near])
+                }
+                $printedUntil = $end
+                $windowCount++
+                if ($windowCount -ge 80) {
+                    Write-Output '  ... Main.DoUpdate input/tick window limit reached ...'
+                    break
+                }
+                Write-Output '  ...'
+            }
+        }
+    }
+
+    $playerInputBodies = @(
+        $bodies | Where-Object { $_.Method -match 'Terraria.GameInput.PlayerInput::' }
+    )
+    foreach ($body in $playerInputBodies) {
+        Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
+        $instructions = @($body.Instructions)
+        $printedUntil = -1
+        $windowCount = 0
+        for ($index = 0; $index -lt $instructions.Length; $index++) {
+            if ($instructions[$index] -match 'Triggers|KeyStatus|UpdateInput|Input|Mouse|Keyboard|GamePad|Main::|NetMessage|Player::control') {
+                $start = [Math]::Max(0, $index - 6)
+                $end = [Math]::Min($instructions.Length - 1, $index + 6)
+                if ($start -le $printedUntil) { continue }
+                for ($near = $start; $near -le $end; $near++) {
+                    Write-Output ("  {0}" -f $instructions[$near])
+                }
+                $printedUntil = $end
+                $windowCount++
+                if ($windowCount -ge 100) {
+                    Write-Output '  ... PlayerInput IL window limit reached ...'
+                    break
+                }
+                Write-Output '  ...'
+            }
+        }
+    }
+
+    Write-Output ''
+    Write-Output '--- NetMessage.SendData / TrySendData IL around PlayerControls and transform encoding ---'
+    $sendBodies = @(
+        $bodies | Where-Object { $_.Method -match 'Terraria.NetMessage::(SendData|TrySendData)\(' }
+    )
+    foreach ($body in $sendBodies) {
+        Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
+        $instructions = @($body.Instructions)
+        $printedUntil = -1
+        $windowCount = 0
+        for ($index = 0; $index -lt $instructions.Length; $index++) {
+            if ($instructions[$index] -match 'PlayerControls|MessageID|BinaryWriter|WriteByte|WriteInt|WriteSingle|WriteVector|controlLeft|controlRight|controlJump|Entity::(position|velocity)|myPlayer|remoteClient|ignoreClient') {
+                $start = [Math]::Max(0, $index - 8)
+                $end = [Math]::Min($instructions.Length - 1, $index + 8)
+                if ($start -le $printedUntil) { continue }
+                for ($near = $start; $near -le $end; $near++) {
+                    Write-Output ("  {0}" -f $instructions[$near])
+                }
+                $printedUntil = $end
+                $windowCount++
+                if ($windowCount -ge 100) {
+                    Write-Output '  ... NetMessage send IL window limit reached ...'
+                    break
+                }
+                Write-Output '  ...'
+            }
         }
     }
 
@@ -352,7 +447,7 @@ foreach ($reportPath in $reports) {
         }
     }
 
-    $typeNames = @('Terraria.Main', 'Terraria.Player')
+    $typeNames = @('Terraria.Main', 'Terraria.Player', 'Terraria.GameInput.PlayerInput', 'Terraria.GameInput.Triggers', 'Terraria.NetMessage')
 
     foreach ($typeName in $typeNames) {
         $type = $report.Types |
@@ -374,10 +469,31 @@ foreach ($reportPath in $reports) {
                     }
             )
         }
-        else {
+        elseif ($typeName -eq 'Terraria.Player') {
             $methods = @(
                 $type.CandidateMethods |
                     Where-Object { $_.Name -match '^(Update|Update_NPCCollision)$' }
+            )
+        }
+        elseif ($typeName -eq 'Terraria.GameInput.PlayerInput') {
+            $methods = @(
+                $type.CandidateMethods |
+                    Where-Object { $_.Name -match 'Update|Input|Mouse|Keyboard|GamePad|Trigger' } |
+                    Select-Object -First 80
+            )
+        }
+        elseif ($typeName -eq 'Terraria.GameInput.Triggers') {
+            $methods = @(
+                $type.CandidateMethods |
+                    Where-Object { $_.Name -match 'Update|Reset|Trigger|Current|Set' } |
+                    Select-Object -First 80
+            )
+        }
+        else {
+            $methods = @(
+                $type.CandidateMethods |
+                    Where-Object { $_.Name -match 'SendData|TrySendData' } |
+                    Select-Object -First 80
             )
         }
 
