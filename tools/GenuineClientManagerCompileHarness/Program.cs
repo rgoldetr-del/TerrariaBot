@@ -76,6 +76,24 @@ internal static class Program
         Require(twoTileRise.Input.Jump && twoTileRise.Memory.ClimbJumpHeld,
             "a two-tile A* climb step should hold Jump during ascent");
 
+        GenuineSteeringPlan levelJumpStart = GenuineClientSteering.Compute(
+            100, 100, 240, 100, 0f, 0f, grounded: true, obstacleAhead: false,
+            now, empty, jumpRequested: true);
+        Require(levelJumpStart.Input.Jump && levelJumpStart.Memory.ClimbJumpHeld,
+            "long same-height surface jump must hold Jump at takeoff");
+
+        GenuineSteeringPlan levelJumpAscent = GenuineClientSteering.Compute(
+            120, 95, 240, 100, -4f, 0f, grounded: false, obstacleAhead: false,
+            now.AddMilliseconds(100), levelJumpStart.Memory, jumpRequested: true);
+        Require(levelJumpAscent.Input.Jump && levelJumpAscent.Memory.ClimbJumpAirborne,
+            "same-height jump must keep Jump held during ascent instead of releasing because the target is level");
+
+        GenuineSteeringPlan levelJumpApex = GenuineClientSteering.Compute(
+            140, 95, 240, 100, 0.2f, 0f, grounded: false, obstacleAhead: false,
+            now.AddMilliseconds(250), levelJumpAscent.Memory, jumpRequested: true);
+        Require(!levelJumpApex.Input.Jump && !levelJumpApex.Memory.ClimbJumpHeld,
+            "same-height jump must release Jump at the observed apex");
+
         GenuineSteeringPlan highClimbStart = GenuineClientSteering.Compute(
             100, 120, 100, 20, 0f, 20, grounded: true, obstacleAhead: false, now, empty);
         Require(highClimbStart.Input.Jump && highClimbStart.Memory.ClimbJumpHeld,
@@ -389,6 +407,12 @@ internal static class Program
         for (int x = 29; x <= 33; x++)
             Terraria.Main.tile[x, 20] = new Terraria.Tile { type = 2, HasTile = true };
         Terraria.Main.tileSolidTop[2] = true;
+        var capturedRope = NavigationTile.Capture(Terraria.Main.tile[30, 21]);
+        Require(capturedRope.Active && capturedRope.Rope,
+            "server navigation snapshot must recognize an active rope tile");
+        var capturedPlatform = NavigationTile.Capture(Terraria.Main.tile[30, 20]);
+        Require(capturedPlatform.IsPlatform && capturedPlatform.IsSupportSurface,
+            "server navigation snapshot must recognize a one-way platform as a support surface");
         var ropePlayer = PlayerOnFloor(30, 40);
         var ropeRoute = SurfaceNavigator.FindRoute(
             ropePlayer, ropePlayer.position.X, ropePlayer.position.Y, 0f, 0f,
