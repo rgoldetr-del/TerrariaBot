@@ -76,7 +76,7 @@ foreach ($reportPath in $reports) {
 
     $inputPipelineBodies = @(
         $bodies | Where-Object {
-            $_.Method -match 'Terraria.Main::(DoUpdate_HandleInput|mfwh_DoUpdate_HandleInput)\\('
+            $_.Method -match 'Terraria.Main::(DoUpdate_HandleInput|mfwh_DoUpdate_HandleInput)\('
         }
     )
     foreach ($body in $inputPipelineBodies) {
@@ -108,7 +108,7 @@ foreach ($reportPath in $reports) {
     }
 
     $triggerResetBodies = @(
-        $bodies | Where-Object { $_.Method -match 'Terraria.GameInput.TriggersPack::Reset\\(' }
+        $bodies | Where-Object { $_.Method -match 'Terraria.GameInput.TriggersPack::Reset\(' }
     )
     foreach ($body in $triggerResetBodies) {
         Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
@@ -121,7 +121,7 @@ foreach ($reportPath in $reports) {
     Write-Output '--- Static initialization / constructors: client engine dependency hints ---'
     $initializationBodies = @(
         $bodies | Where-Object {
-            $_.Method -match 'Terraria\\.(Main|Player|NPC|Projectile|Item|GameInput\\.PlayerInput|GameInput\\.TriggersPack)::(\\.cctor|\\.ctor)\\('
+            $_.Method -match 'Terraria\.(Main|Player|NPC|Projectile|Item|GameInput\.PlayerInput|GameInput\.TriggersPack)::(\.cctor|\.ctor)\('
         }
     )
     foreach ($body in $initializationBodies) {
