@@ -509,7 +509,7 @@ function Get-ExternalTShockProcess {
                 [StringComparison]::OrdinalIgnoreCase)
             $argsMatch = $commandLine -match '(?i)"?-port"?\s+"?7777"?' -and $commandLine -match 'TerrariaBotTest\.wld'
             $dotnetServerMatches = $candidate.Name -ieq 'dotnet.exe' -and
-                $commandLine -match '(?i)(^|[\s"/])TShock\.Server\.dll([\s"]|$)'
+                $commandLine -match '(?i)TShock\.Server\.dll'
             if ($argsMatch -and ($pathMatches -or $dotnetServerMatches)) {
                 $instanceKey = Get-ExternalTShockInstanceKey $candidate
                 if ($script:RetiredExternalServerInstances.ContainsKey($instanceKey)) { continue }
