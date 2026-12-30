@@ -27,6 +27,7 @@ internal static class Program
             ("route terminal waypoint arrival envelope", TestRouteTerminalRange),
             ("waypoint distance progress detection", TestWaypointDistanceProgress),
             ("fall waypoint walks off solid support", TestFallWalkOffEdge),
+            ("lower Walk waypoint clears support before braking", TestLowerWalkWaypointClearsSupport),
             ("jump waypoint recovers from intermediate landing", TestJumpLandingOnIntermediateSurface),
             ("adapter input-block semantics", TestInputBlockSemantics),
             ("bounded route recovery budgets", TestRecoveryBudgets),
@@ -379,6 +380,45 @@ internal static class Program
                 targetCenterY: 3771f,
                 horizontalDelta: 6f),
             "edge departure must stop applying once the player is airborne");
+    }
+
+    private static void TestLowerWalkWaypointClearsSupport()
+    {
+        bool stepDown = GenuineClientSteering.ShouldWalkOffSupportForLowerWalkWaypoint(
+            walkWaypoint: true,
+            grounded: true,
+            currentCenterY: 100f,
+            targetCenterY: 116f,
+            horizontalDelta: 13.5f);
+        Require(stepDown,
+            "a grounded player 16px above a lower Walk waypoint must clear support even inside the normal 16px stop band");
+
+        GenuineSteeringPlan continueOffEdge = GenuineClientSteering.Compute(
+            100f, 113.5f, 0f,
+            stepDown ? 0f : 16f,
+            grounded: true, Epoch, EmptyMemory);
+        Require(continueOffEdge.Input.Right,
+            "the lower-step override must keep horizontal input active until the player leaves the ledge");
+
+        Require(!GenuineClientSteering.ShouldWalkOffSupportForLowerWalkWaypoint(
+            walkWaypoint: true, grounded: false,
+            currentCenterY: 100f, targetCenterY: 116f, horizontalDelta: 13.5f),
+            "an airborne player must not use grounded step-down steering");
+
+        Require(!GenuineClientSteering.ShouldWalkOffSupportForLowerWalkWaypoint(
+            walkWaypoint: false, grounded: true,
+            currentCenterY: 100f, targetCenterY: 116f, horizontalDelta: 13.5f),
+            "Jump and Fall waypoints must keep their dedicated steering rules");
+
+        Require(!GenuineClientSteering.ShouldWalkOffSupportForLowerWalkWaypoint(
+            walkWaypoint: true, grounded: true,
+            currentCenterY: 100f, targetCenterY: 108f, horizontalDelta: 13.5f),
+            "an 8px contour change must not be treated as a full ledge step");
+
+        Require(!GenuineClientSteering.ShouldWalkOffSupportForLowerWalkWaypoint(
+            walkWaypoint: true, grounded: true,
+            currentCenterY: 100f, targetCenterY: 116f, horizontalDelta: 2f),
+            "a near-vertical lower waypoint must not force horizontal movement");
     }
 
     private static void TestFallWalkOffEdge()
