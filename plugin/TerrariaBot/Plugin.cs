@@ -331,6 +331,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         }
 
         GenuineClientManager.Drive();
+        ManualRouteRunner.Update();
     }
     #endregion
 
