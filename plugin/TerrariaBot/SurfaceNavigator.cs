@@ -433,37 +433,68 @@ internal static class SurfaceNavigator
         }
 
         float flightDx = to.X - launchX;
-        float travel = Math.Max(20f, Math.Abs(flightDx) / RunSpeedEnvelope);
-        if (travel > 56f)
-            return false;
+        float horizontalFrames = Math.Abs(flightDx) / RunSpeedEnvelope;
 
-        // This is a conservative reachability envelope, not simulated player
-        // physics. Every sample is collision-tested; the live client executes the
-        // jump and telemetry decides whether the landing was actually achieved.
-        float extraArc = Math.Max(16f, MaxJumpHeight - up * 0.5f);
-        int samples = Math.Max(12, (int)Math.Ceiling(travel));
-        for (int i = 1; i <= samples; i++)
+        // Try the smallest useful vanilla jump arc first. Short block hops should
+        // not be planned with a full-height jump, while long gaps can use the
+        // character's full base jump envelope. The parabolic envelope is bounded
+        // by maxHeight and the collision map; it is a reachability filter, not a
+        // replacement for Terraria's real jump physics.
+        float firstHeight = Math.Max(24f, (float)Math.Ceiling((up + 8f) / 8f) * 8f);
+        bool arcClear = false;
+        for (float maxHeight = firstHeight;
+             maxHeight <= MaxJumpHeight + 0.01f && !arcClear;
+             maxHeight += 8f)
         {
-            float u = i / (float)samples;
-            float x = Lerp(launch.X, to.X, u);
-            float footY = Lerp(launch.FootY, to.FootY, u) -
-                          4f * extraArc * u * (1f - u);
-            FindSupportTile(map, x, footY, player.width,
-                out int supportX, out int supportY, out _, out _);
-            if (i < samples * 0.18f)
+            float discriminant = maxHeight * (maxHeight - up);
+            if (discriminant < 0f)
+                continue;
+
+            float arcExtra = 0.5f *
+                (maxHeight - up * 0.5f + (float)Math.Sqrt(discriminant));
+            float initialVerticalSpeed = (float)Math.Sqrt(2f * GravityEnvelope * maxHeight);
+            float descendingTime = (
+                initialVerticalSpeed +
+                (float)Math.Sqrt(Math.Max(0f,
+                    initialVerticalSpeed * initialVerticalSpeed -
+                    2f * GravityEnvelope * up))) / GravityEnvelope;
+
+            if (horizontalFrames > descendingTime + 2f)
+                continue;
+
+            int samples = Math.Max(12, (int)Math.Ceiling(Math.Max(horizontalFrames, descendingTime)));
+            bool clear = true;
+            for (int i = 1; i <= samples; i++)
             {
-                supportX = launch.SupportX;
-                supportY = launch.SupportY;
-            }
-            else if (i > samples * 0.86f)
-            {
-                supportX = to.SupportX;
-                supportY = to.SupportY;
+                float u = i / (float)samples;
+                float x = Lerp(launch.X, to.X, u);
+                float footY = Lerp(launch.FootY, to.FootY, u) -
+                              4f * arcExtra * u * (1f - u);
+                FindSupportTile(map, x, footY, player.width,
+                    out int supportX, out int supportY, out _, out _);
+                if (i < samples * 0.18f)
+                {
+                    supportX = launch.SupportX;
+                    supportY = launch.SupportY;
+                }
+                else if (i > samples * 0.86f)
+                {
+                    supportX = to.SupportX;
+                    supportY = to.SupportY;
+                }
+
+                if (!PoseClear(player, map, x, footY, supportX, supportY))
+                {
+                    clear = false;
+                    break;
+                }
             }
 
-            if (!PoseClear(player, map, x, footY, supportX, supportY))
-                return false;
+            arcClear = clear;
         }
+
+        if (!arcClear)
+            return false;
 
         return HasStableSupport(player, map, to) &&
                PoseClear(player, map, to.X, to.FootY, to.SupportX, to.SupportY);
