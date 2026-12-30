@@ -597,7 +597,7 @@ internal static class Program
             {
                 type = 1,
                 HasTile = true,
-                Liquid = byte.MaxValue,
+                liquid = byte.MaxValue,
                 LiquidType = 1
             };
         for (int x = 44; x < 96; x++)
