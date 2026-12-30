@@ -239,7 +239,7 @@ internal static class MobilityTestRunner
             // climbs past the rope top, then exits right onto supported ground.
             // Extend above the exit platform so the player can keep genuine
             // rope contact until its feet reach the platform's landing height.
-            SetRopeColumn(x + 18, y - 13, y - 1);
+            SetRopeColumn(x + 18, y - 14, y - 1);
             SetPlatform(x + 20, y - 10);
             SetPlatform(x + 21, y - 10);
             SetPlatform(x + 22, y - 10);
