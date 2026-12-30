@@ -1362,7 +1362,8 @@ internal static class SurfaceNavigator
         int ignoredSupportY)
     {
         var position = new Vector2(centerX - player.width * 0.5f, footY - player.height);
-        if (Collision.LavaCollision(position, player.width, player.height) ||
+        if (map.IntersectsUnknown(position, player.width, player.height) ||
+            Collision.LavaCollision(position, player.width, player.height) ||
             map.IntersectsLava(position, player.width, player.height))
             return false;
 

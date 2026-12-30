@@ -425,6 +425,11 @@ try {
         $manager -notmatch 'recovered to last safe surface') {
         throw 'Bounded recovery must return only to a previously verified safe landing using the production surface planner.'
     }
+    if ($navigationMap -notmatch 'position\.X < MinX \* 16f' -or
+        $navigationMap -notmatch 'right > \(MaxX \+ 1\) \* 16f' -or
+        $surfaceNavigator -notmatch 'map\.IntersectsUnknown\(position, player\.width, player\.height\)') {
+        throw 'Player-sized collision probes must reject unknown terrain both inside and beyond the captured tile window.'
+    }
     if ($manager -match 'PathFinder\.' -or $needs -match 'PathFinder\.') {
         throw 'The legacy tile-center A* planner must not remain in any live navigation or goal-selection path.'
     }

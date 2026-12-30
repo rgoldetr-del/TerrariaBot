@@ -258,6 +258,10 @@ internal sealed class NavigationMap
 
         float right = position.X + width;
         float bottom = position.Y + height;
+        if (position.X < MinX * 16f || position.Y < MinY * 16f ||
+            right > (MaxX + 1) * 16f || bottom > (MaxY + 1) * 16f)
+            return true;
+
         int minX = Math.Max(MinX, (int)Math.Floor(position.X / 16f));
         int maxX = Math.Min(MaxX, (int)Math.Floor((right - 0.001f) / 16f));
         int minY = Math.Max(MinY, (int)Math.Floor(position.Y / 16f));
