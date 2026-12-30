@@ -200,7 +200,7 @@ try {
         throw 'A graph-planned jump must hold the real Jump key through its validated vanilla arc; reactive jumps must not override walk/step-up edges.'
     }
     if ($manager -match 'PathFinder\.FindPath\(') {
-        throw 'Live movement must not use the legacy tile-center A* path; it is retained only for exploration candidate validation.'
+        throw 'Live movement must not use the legacy tile-center A* path; it may only prefilter candidate goals before SurfaceNavigator replans the real route.'
     }
     if ($needs -match 'Main\.rand\.Next\(12\)\s*-\s*6') {
         throw 'Autonomous exploration must not choose an arbitrary airborne Y coordinate.'
