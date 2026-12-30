@@ -74,6 +74,14 @@ internal static class ManualRouteRunner
         }
     }
 
+    internal static bool ControlsBot(string name)
+    {
+        Challenge? challenge = _challenge;
+        return challenge != null &&
+            (challenge.Phase is "approaching-start" or "running") &&
+            string.Equals(challenge.BotName, name, StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static void Update()
     {
         Challenge? challenge = _challenge;
