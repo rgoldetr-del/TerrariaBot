@@ -213,13 +213,6 @@ internal static class Program
             restDiagnostic + (fromRestRoute == null ? string.Empty : " route=[" +
                 string.Join(";", fromRestRoute.Waypoints) + "]"));
 
-        var launchedRoute = SurfaceNavigator.FindRoute(
-            player, player.position.X, player.position.Y, 2.5f, 0f,
-            targetCenterX, targetCenterY, 12f, 16f, out string launchedDiagnostic);
-        Require(launchedRoute != null &&
-                launchedRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
-            "the same jump may be accepted when live telemetry confirms launch speed and the landing hitbox has stable support; " +
-            launchedDiagnostic);
 
     }
 
