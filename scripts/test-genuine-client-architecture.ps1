@@ -152,6 +152,12 @@ try {
         throw 'Autonomous exploration must not choose an arbitrary airborne Y coordinate.'
     }
 
+    if (-not $needs.Contains('if (plr.dead) return;') -or
+        -not $needs.Contains('nightThreat = FindNearestEnemy(plr);') -or
+        -not $needs.Contains('night rest interrupted by hostile npc=')) {
+        throw 'Night rest must be interrupted by nearby hostile NPCs, and hybrid orders must wait until the player respawns.'
+    }
+
     $hybrid = Get-Content 'plugin/TerrariaBot/HybridBodies.cs' -Raw
     if ($hybrid -notmatch 'Main\.ServerSideCharacter' -or $hybrid -notmatch 'serverInventory=') {
         throw 'Body binding must log authoritative inventory slots and TShock SSC state.'
