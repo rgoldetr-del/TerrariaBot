@@ -196,6 +196,22 @@ internal static class MobilityTestRunner
             SetSlopeTile(x + 13, y - 1, 4);
         }),
         new("M027-half-block-step", 30, true, static (x, y) => SetHalfBlock(x + 12, y - 1)),
+        new("M028-zigzag-maze", 44, true, static (x, y) =>
+        {
+            SetMazeGate(x + 10, y, highOpening: false);
+            SetMazeGate(x + 18, y, highOpening: true);
+            SetMazeGate(x + 26, y, highOpening: false);
+            SetMazeGate(x + 34, y, highOpening: true);
+        }),
+        new("M029-maze-dead-end", 52, false, static (x, y) =>
+        {
+            SetMazeGate(x + 10, y, highOpening: false);
+            SetMazeGate(x + 18, y, highOpening: true);
+            SetMazeGate(x + 26, y, highOpening: false);
+            SetMazeGate(x + 34, y, highOpening: true);
+            for (int tileY = 1; tileY <= 8; tileY++)
+                SetSolid(x + 42, y - tileY);
+        }),
         new("M011-low-ceiling-over-gap", 30, true, static (x, y) =>
         {
             SetFloorGap(x, y, 12, 2);
@@ -796,6 +812,18 @@ internal static class MobilityTestRunner
     {
         for (int x = originX + offset; x < originX + offset + length; x++)
             SetTile(Main.tile[x, floorY] ?? throw new InvalidOperationException($"null tile at ({x},{floorY})"), false);
+    }
+
+    private static void SetMazeGate(int wallX, int floorY, bool highOpening)
+    {
+        for (int tileY = 1; tileY <= 8; tileY++)
+        {
+            bool opening = highOpening
+                ? tileY >= 6 && tileY <= 8
+                : tileY <= 3;
+            if (!opening)
+                SetSolid(wallX, floorY - tileY);
+        }
     }
 
     private static void SetPlatform(int x, int y)
