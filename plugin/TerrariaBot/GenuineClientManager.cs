@@ -1018,6 +1018,11 @@ internal static class GenuineClientManager
         // edge may be a vanilla StepUp/slope contour, so do not inject a second,
         // reactive jump that would fight Terraria's own collision response.
         // Jump keys are requested only by explicit Jump waypoints.
+        float arrivalTolerance = moveKind == SurfaceMoveKind.Climb
+            ? GenuineClientSteering.ClimbHorizontalArrivalTolerance
+            : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
+        effectiveStopDistance = GenuineClientSteering.GetWaypointBrakingStopDistance(
+            horizontalStopDistance, dx, clientVelocityX, arrivalTolerance);
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
             clientCenterX, targetX, clientVelocityY,
             effectiveStopDistance, grounded, now,
