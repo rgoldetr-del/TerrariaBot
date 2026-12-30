@@ -428,7 +428,7 @@ internal static class SurfaceNavigator
         float dy = to.FootY - from.FootY;
         if (from.Rope || to.Rope)
         {
-            if (!CanClimb(map, from, to))
+            if (!CanClimb(player, map, from, to))
                 return false;
 
             move = SurfaceMoveKind.Climb;
@@ -746,7 +746,7 @@ internal static class SurfaceNavigator
         return false;
     }
 
-    private static bool CanClimb(NavigationMap map, Node from, Node to)
+    private static bool CanClimb(Player player, NavigationMap map, Node from, Node to)
     {
         if (Math.Abs(to.X - from.X) > 16f ||
             Math.Abs(to.FootY - from.FootY) > 40f)
