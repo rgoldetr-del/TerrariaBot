@@ -41,7 +41,7 @@ if ([string]::IsNullOrWhiteSpace($ServerAssemblyPath)) {
 
 if ([string]::IsNullOrWhiteSpace($ClientAssemblyPath) -and
     [string]::IsNullOrWhiteSpace($ServerAssemblyPath)) {
-    throw 'Не найдены Terraria.exe и TerrariaServer.dll. Передай -ClientAssemblyPath и/или -ServerAssemblyPath.'
+    throw 'Terraria.exe and TerrariaServer.dll were not found. Pass -ClientAssemblyPath and/or -ServerAssemblyPath.'
 }
 
 $arguments = @(
@@ -54,25 +54,25 @@ $arguments = @(
 
 if (-not [string]::IsNullOrWhiteSpace($ClientAssemblyPath)) {
     if (-not (Test-Path -LiteralPath $ClientAssemblyPath -PathType Leaf)) {
-        throw "Клиентская сборка не найдена: $ClientAssemblyPath"
+        throw "Client assembly not found: $ClientAssemblyPath"
     }
     $arguments += @('--client', (Resolve-Path -LiteralPath $ClientAssemblyPath).Path)
 }
 
 if (-not [string]::IsNullOrWhiteSpace($ServerAssemblyPath)) {
     if (-not (Test-Path -LiteralPath $ServerAssemblyPath -PathType Leaf)) {
-        throw "Серверная сборка не найдена: $ServerAssemblyPath"
+        throw "Server assembly not found: $ServerAssemblyPath"
     }
     $arguments += @('--server', (Resolve-Path -LiteralPath $ServerAssemblyPath).Path)
 }
 
-Write-Host 'Игра и сервер не запускаются: анализируются только метаданные файлов сборок.'
-Write-Host "Отчёты: $OutputDirectory"
+Write-Host 'The game and server will NOT be started. Only assembly metadata is inspected.'
+Write-Host "Reports: $OutputDirectory"
 Push-Location $repoRoot
 try {
     & dotnet @arguments
     if ($LASTEXITCODE -ne 0) {
-        throw "Engine API probe завершился с кодом $LASTEXITCODE."
+        throw "Engine API probe failed with exit code $LASTEXITCODE."
     }
 }
 finally {
