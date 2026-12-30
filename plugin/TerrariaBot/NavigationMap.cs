@@ -1,3 +1,4 @@
+using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
 
@@ -72,6 +73,28 @@ internal readonly struct NavigationTile
     internal bool IsSupportSurface => Active && !Actuated && (Solid || SolidTop);
     internal bool IsClosedDoorBlocking => Active && !Actuated && ClosedDoor;
     internal bool IsBlockingSolid => Active && !Actuated && Solid && !SolidTop && !Rope;
+
+    /// <summary>
+    /// Tests positive-area intersection with this tile's exact vanilla shape.
+    /// Coordinates are clipped to the tile's local 0..16 pixel rectangle.
+    /// Slope inequalities mirror Terraria.Collision.IsWorldPointSolid.
+    /// </summary>
+    internal bool IntersectsLocalRect(float left, float top, float right, float bottom)
+    {
+        if (right <= left || bottom <= top)
+            return false;
+
+        return Shape switch
+        {
+            NavigationTileShape.FullBlock => true,
+            NavigationTileShape.HalfBlock => bottom > 8f && top < 16f,
+            NavigationTileShape.SlopeDownRight => bottom > left,
+            NavigationTileShape.SlopeDownLeft => right + bottom > 16f,
+            NavigationTileShape.SlopeUpRight => left + top < 16f,
+            NavigationTileShape.SlopeUpLeft => top < right,
+            _ => false
+        };
+    }
 
     internal static NavigationTile Capture(ITile? tile)
     {
@@ -173,5 +196,45 @@ internal sealed class NavigationMap
             return default;
 
         return _tiles[x - MinX, y - MinY];
+    }
+
+    /// <summary>
+    /// Checks a player-sized rectangle against every solid tile shape it overlaps.
+    /// Platforms/ropes are intentionally not body blockers; platform landing is
+    /// handled separately by the support query.
+    /// </summary>
+    internal bool IntersectsSolid(Vector2 position, int width, int height)
+    {
+        if (width <= 0 || height <= 0)
+            return false;
+
+        float right = position.X + width;
+        float bottom = position.Y + height;
+        int minX = Math.Max(MinX, (int)Math.Floor(position.X / 16f));
+        int maxX = Math.Min(MaxX, (int)Math.Floor((right - 0.001f) / 16f));
+        int minY = Math.Max(MinY, (int)Math.Floor(position.Y / 16f));
+        int maxY = Math.Min(MaxY, (int)Math.Floor((bottom - 0.001f) / 16f));
+
+        for (int x = minX; x <= maxX; x++)
+        {
+            for (int y = minY; y <= maxY; y++)
+            {
+                NavigationTile tile = Get(x, y);
+                if (!tile.IsBlockingSolid)
+                    continue;
+
+                float tileLeft = x * 16f;
+                float tileTop = y * 16f;
+                float localLeft = Math.Max(0f, position.X - tileLeft);
+                float localTop = Math.Max(0f, position.Y - tileTop);
+                float localRight = Math.Min(16f, right - tileLeft);
+                float localBottom = Math.Min(16f, bottom - tileTop);
+
+                if (tile.IntersectsLocalRect(localLeft, localTop, localRight, localBottom))
+                    return true;
+            }
+        }
+
+        return false;
     }
 }
