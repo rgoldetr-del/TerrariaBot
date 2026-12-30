@@ -394,8 +394,9 @@ internal static class Program
                     method.Body != null &&
                     method.Body.Instructions.Any(instruction =>
                         (instruction.Operand is FieldReference field &&
-                         field.DeclaringType.FullName == "Terraria.Player" &&
-                         field.Name.StartsWith("control", StringComparison.OrdinalIgnoreCase)) ||
+                         ((field.DeclaringType.FullName == "Terraria.Player" &&
+                           field.Name.StartsWith("control", StringComparison.OrdinalIgnoreCase)) ||
+                          field.DeclaringType.FullName.StartsWith("Terraria.GameInput.Triggers", StringComparison.Ordinal))) ||
                         (instruction.Operand is MethodReference call &&
                          call.DeclaringType.FullName.StartsWith("Terraria.GameInput.Triggers", StringComparison.Ordinal)));
                 bool isMainUpdatePipeline =
