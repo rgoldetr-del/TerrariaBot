@@ -614,8 +614,32 @@ try {
 
     $serverProcesses = @(Get-Process -Name "TShock.Server" -ErrorAction SilentlyContinue)
     if ($serverProcesses.Count -gt 0) {
+        $panelScript = Join-Path $PSScriptRoot 'terrariabot-control-panel.ps1'
+        Ensure-ControlPanelOpen -PanelScript $panelScript
         $ids = ($serverProcesses | ForEach-Object { $_.Id }) -join ", "
-        throw "TShock.Server ещё запущен (PID: $ids). Штатно останови сервер перед заменой DLL и повтори скрипт."
+        Write-Host "TShock ещё работает (PID: $ids)." -ForegroundColor Yellow
+        Write-Host 'Выключи переключатель TShock в панели управления. Скрипт дождётся штатного завершения и продолжит сам.' -ForegroundColor Yellow
+
+        $shutdownDeadline = (Get-Date).AddMinutes(10)
+        $lastShutdownNotice = [DateTime]::MinValue
+        while ((Get-Date) -lt $shutdownDeadline) {
+            $serverProcesses = @(Get-Process -Name "TShock.Server" -ErrorAction SilentlyContinue)
+            if ($serverProcesses.Count -eq 0) { break }
+
+            if (((Get-Date) - $lastShutdownNotice).TotalSeconds -ge 15) {
+                $activeIds = ($serverProcesses | ForEach-Object { $_.Id }) -join ', '
+                Write-Host "Ожидаю штатную остановку TShock (PID: $activeIds)..." -ForegroundColor DarkYellow
+                $lastShutdownNotice = Get-Date
+            }
+            Start-Sleep -Seconds 2
+        }
+
+        $serverProcesses = @(Get-Process -Name "TShock.Server" -ErrorAction SilentlyContinue)
+        if ($serverProcesses.Count -gt 0) {
+            $activeIds = ($serverProcesses | ForEach-Object { $_.Id }) -join ', '
+            throw "TShock не завершился за 10 минут (PID: $activeIds). DLL не заменялись. Останови сервер через панель и повтори скрипт."
+        }
+        Write-Host 'TShock штатно остановлен через панель. Продолжаю сборку.' -ForegroundColor Green
     }
 
     Write-Stage "4/7: сборка плагина против DLL установленного TShock"
