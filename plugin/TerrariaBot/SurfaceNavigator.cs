@@ -282,7 +282,8 @@ internal static class SurfaceNavigator
                         edgeVelocityX, edgeVelocityY,
                         out SurfaceMoveKind move, out float moveCost, out string transitionRejection))
                     {
-                        if (transitionRejection.StartsWith("fall:", StringComparison.Ordinal))
+                        if (transitionRejection.StartsWith("fall:", StringComparison.Ordinal) ||
+                            transitionRejection.StartsWith("jump:", StringComparison.Ordinal))
                             lastFallRejection = transitionRejection;
                         continue;
                     }
@@ -493,13 +494,16 @@ internal static class SurfaceNavigator
         // surface. Same-height jumps are essential for crossing gaps and blocks.
         if (dy <= 8f && dy >= -MaxJumpHeight &&
             Math.Abs(dx) <= MaxJumpHorizontal &&
-            !from.Rope && HasStableSupport(player, map, from) &&
-            CanJump(player, map, from, to, liveVelocityX))
+            !from.Rope && HasStableSupport(player, map, from))
         {
-            move = SurfaceMoveKind.Jump;
-            float launchPenalty = Math.Abs(liveVelocityX) < 1.5f && Math.Abs(dx) > 48f ? 12f : 0f;
-            cost = 24f + Math.Abs(dx) / 8f + Math.Max(0f, -dy) / 10f + launchPenalty;
-            return true;
+            if (CanJump(player, map, from, to, liveVelocityX, out string jumpRejection))
+            {
+                move = SurfaceMoveKind.Jump;
+                float launchPenalty = Math.Abs(liveVelocityX) < 1.5f && Math.Abs(dx) > 48f ? 12f : 0f;
+                cost = 24f + Math.Abs(dx) / 8f + Math.Max(0f, -dy) / 10f + launchPenalty;
+                return true;
+            }
+            rejection = "jump: " + jumpRejection;
         }
 
         if (dy > 8f && dy <= MaxSafeDrop)
@@ -551,16 +555,24 @@ internal static class SurfaceNavigator
         NavigationMap map,
         Node from,
         Node to,
-        float liveVelocityX)
+        float liveVelocityX,
+        out string rejection)
     {
+        rejection = string.Empty;
         // Ropes are traversal surfaces, not collision-supported landing surfaces.
         // A jump must never "land" in mid-air on a rope node.
         if (from.Rope || to.Rope)
+        {
+            rejection = "rope endpoint is not a grounded landing";
             return false;
+        }
 
         float up = Math.Max(0f, from.FootY - to.FootY);
         if (up > MaxJumpHeight)
+        {
+            rejection = $"vertical rise {up:0.0}px exceeds {MaxJumpHeight:0.0}px";
             return false;
+        }
 
         float totalDx = to.X - from.X;
         int runUpDirection = Math.Sign(totalDx);
@@ -579,10 +591,21 @@ internal static class SurfaceNavigator
             // sufficient measured speed and position within the launch window.
             // From rest, acceleration may require more than marker - tolerance;
             // at an already-ready speed, the window boundary is the earliest launch.
-            if (from.Rope || from.Slope ||
-                !CanWalk(player, map, from, launch) ||
-                !HasStableSupport(player, map, launch))
+            if (from.Rope || from.Slope)
+            {
+                rejection = "run-up cannot start from rope or slope";
                 return false;
+            }
+            if (!CanWalk(player, map, from, launch))
+            {
+                rejection = $"no supported run-up corridor to launch x={launchX:0.0} marker={runUpMarkerX:0.0}";
+                return false;
+            }
+            if (!HasStableSupport(player, map, launch))
+            {
+                rejection = $"earliest launch x={launchX:0.0} has no stable support";
+                return false;
+            }
         }
 
         float flightDx = to.X - launchX;
@@ -614,7 +637,10 @@ internal static class SurfaceNavigator
         float availableHorizontalDistance =
             CalculateBaseJumpHorizontalDistance(initialHorizontalSpeed, landingTime + 1f);
         if (flightDistance > availableHorizontalDistance + 0.01f)
+        {
+            rejection = $"horizontal reach {availableHorizontalDistance:0.0}px < required {flightDistance:0.0}px (launch={launchX:0.0}, target={to.X:0.0}, runUp={runUp:0.0}, speed={initialHorizontalSpeed:0.00})";
             return false;
+        }
 
         int samples = Math.Max(12, (int)Math.Ceiling(landingTime));
         bool arcClear = true;
@@ -655,6 +681,7 @@ internal static class SurfaceNavigator
                 map, x, player.width, previousFootY, footY,
                 from.FootY, to.FootY))
             {
+                rejection = $"arc crosses intermediate one-way platform at sample={i}/{samples} x={x:0.0}";
                 arcClear = false;
                 break;
             }
@@ -674,6 +701,7 @@ internal static class SurfaceNavigator
 
             if (!PoseClear(player, map, x, footY, supportX, supportY))
             {
+                rejection = $"arc body/hazard collision at sample={i}/{samples} x={x:0.0} foot={footY:0.0}";
                 arcClear = false;
                 break;
             }
@@ -682,9 +710,17 @@ internal static class SurfaceNavigator
 
         if (!arcClear)
             return false;
-
-        return HasStableSupport(player, map, to) &&
-               PoseClear(player, map, to.X, to.FootY, to.SupportX, to.SupportY);
+        if (!HasStableSupport(player, map, to))
+        {
+            rejection = $"target x={to.X:0.0} foot={to.FootY:0.0} has no stable support";
+            return false;
+        }
+        if (!PoseClear(player, map, to.X, to.FootY, to.SupportX, to.SupportY))
+        {
+            rejection = $"target x={to.X:0.0} foot={to.FootY:0.0} is not pose-clear";
+            return false;
+        }
+        return true;
     }
 
     private static bool CanFall(
