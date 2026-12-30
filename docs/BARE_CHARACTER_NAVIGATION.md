@@ -14,7 +14,7 @@ The live movement path uses a **surface graph**, not the former tile-center move
 
 `SurfaceNavigator` snapshots the route area from the server's loaded world and builds player-sized stance nodes over actual supporting surfaces. It records full blocks, half blocks, hammered slopes, one-way platforms, ropes, actuated tiles, closed doors, liquids, and lava. A stance is accepted only when the real player hitbox is clear and a stable support surface exists (rope nodes are the intentional exception).
 
-The exact live player pose is inserted as the graph's start node. It is not rounded to a tile center or rejected merely because the body is marginally supported at an edge. Positive vertical client velocity takes precedence over a tiny residual tile-probe overlap when deciding whether the player is already airborne. Every candidate transition is swept through the captured tile geometry and checked against vanilla lava collision; the liquid probe also covers the feet below the body rectangle and respects partial liquid fill height.
+The exact live player pose is inserted as the graph's start node. It is not rounded to a tile center or rejected merely because the body is marginally supported at an edge. Positive/negative vertical client velocity takes precedence over a residual tile-probe overlap when deciding whether the player is already airborne. An airborne start node cannot launch a Jump edge, even if the map probe still clips the floor; it must first reach a stable landing surface. Every candidate transition is swept through the captured tile geometry and checked against vanilla lava collision; the liquid probe also covers the feet below the body rectangle and respects partial liquid fill height.
 
 ## Movement primitives
 
