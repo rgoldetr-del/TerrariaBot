@@ -19,6 +19,11 @@ namespace FakePlayer
         internal static void LogError(string message, Exception? exception = null) { }
     }
 
+    internal static class NeedsDriver
+    {
+        internal static void MarkNavigationBlocked(string name, int tileX, int tileY) { }
+    }
+
     internal sealed class FInfo
     {
         public string Password { get; set; } = "";
