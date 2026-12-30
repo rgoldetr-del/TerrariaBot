@@ -173,6 +173,11 @@ internal static class NeedsDriver
         // Do not issue gather/rest/combat orders until the client is alive again.
         if (plr.dead) return;
 
+        // A player-marked Stage 1 route owns the genuine client's movement order
+        // until the route runner consumes its terminal telemetry. In particular,
+        // do not replace a just-blocked goto with night rest before it is recorded.
+        if (ManualRouteRunner.ControlsBot(name)) return;
+
         // Active work orders are stable while safe, but they must not suppress
         // emergency healing or the normal hostile-NPC response.
         var activeOrder = BrainHttp.CurrentOrder(name);
