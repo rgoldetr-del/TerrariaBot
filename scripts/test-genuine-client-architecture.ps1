@@ -319,11 +319,13 @@ try {
         $steering -notmatch 'deltaToLaunch \* launchDirection < -RunUpOvershootTolerance') {
         throw 'Run-up movement must reach the planned take-off marker at launch speed and correct overshoots.'
     }
-    if ($steering -notmatch 'if \(!jumpHeld && !releasedJumpThisTick && grounded' -or
+    if ($steering -notmatch 'if \(!jumpHeld && !releasedJumpThisTick && \(grounded \|\| jumpEligible\) &&\s*now >= nextJump && jumpRequested\)' -or
         $steering -notmatch 'reachedApex = jumpAirborne && verticalVelocity >= -0.15f' -or
+        $manager -notmatch 'moveKind == SurfaceMoveKind\.Jump &&\s*SurfaceNavigator\.IsPlayerOnRope\(player, clientX, clientY\)' -or
+        $surfaceNavigator -notmatch 'internal static bool IsPlayerOnRope\(' -or
         $manager -match 'HasObstacleAhead|CompactRoute|JumpPulseUntilUtc|ClimbTargetY|ClimbStartY' -or
         $steering -match 'CompactRoute|obstacleAhead|ShortJumpPulse|reachedTargetHeight') {
-        throw 'Jump execution must follow explicit surface-graph edges and hold the validated vanilla arc until the observed apex.'
+        throw 'Jump execution must follow an explicit surface-graph edge, require grounded support or verified rope contact, and hold the validated vanilla arc until the observed apex.'
     }
     if ($manager -match 'PathFinder\.' -or $needs -match 'PathFinder\.') {
         throw 'The legacy tile-center A* planner must not remain in any live navigation or goal-selection path.'
