@@ -136,6 +136,13 @@ internal static class BotCmd
                 Plugin.Log($"[mobility-test] command='{action}' result='{result}'");
                 break;
             }
+            case "route":
+            {
+                string result = ManualRouteRunner.Handle(args);
+                Reply(args, result);
+                Plugin.Log($"[manual-route] command='{(args.Parameters.Count > 1 ? args.Parameters[1] : "help")}' result='{result}'");
+                break;
+            }
             case "creds":
             {
                 // Выдача реквизитов аккаунта бота из DummyInfo для ручного запуска тела (P0).
@@ -167,7 +174,7 @@ internal static class BotCmd
                 break;
             }
             default:
-                Reply(args, "usage: /bot add [count] | /bot remove <index> | /bot list | /bot creds [name] | /bot mobility start|status|stop|preview [clear]  (permission: fake.admin)");
+                Reply(args, "usage: /bot add [count] | /bot remove <index> | /bot list | /bot creds [name] | /bot mobility start|status|stop|preview [clear] | /bot route start|finish|approach|run|status|stop|clear (permission: fake.admin)");
                 break;
         }
     }
