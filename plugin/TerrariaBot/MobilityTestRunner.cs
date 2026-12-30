@@ -89,7 +89,8 @@ internal static class MobilityTestRunner
         string? LastWaypointMoveKind,
         float? LastWaypointCenterX,
         float? LastWaypointFootY,
-        string RouteDiagnostic);
+        string RouteDiagnostic,
+        string RouteWaypoints);
 
     private sealed record RunReport(
         string RunId,
@@ -1522,7 +1523,9 @@ internal static class MobilityTestRunner
             session.WaypointIndex < session.Waypoints.Count
                 ? session.Waypoints[session.WaypointIndex].FootY
                 : null,
-            session.RouteDiagnostic);
+            session.RouteDiagnostic,
+            string.Join(";", session.Waypoints.Select(waypoint =>
+                $"{waypoint.MoveKind}@{waypoint.CenterX:0.0},{waypoint.FootY:0.0}")));
 
         session.Results.Add(result);
         Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; ticks={session.ScenarioTicks} pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
