@@ -135,7 +135,7 @@ foreach ($reportPath in $reports) {
     Write-Output ''
     Write-Output '--- MessageBuffer.GetData: incoming player-control packet IL ---'
     $packetBodies = @(
-        $bodies | Where-Object { $_.Method -match 'Terraria.MessageBuffer::GetData\\(' }
+        $bodies | Where-Object { $_.Method -match 'Terraria.MessageBuffer::GetData\(' }
     )
     foreach ($body in $packetBodies) {
         Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
