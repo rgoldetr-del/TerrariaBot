@@ -1,8 +1,8 @@
 [CmdletBinding()]
 param(
     [switch]$SkipBuild,
-    [ValidateSet("Debug", "$Configuration")]
-    [string]$Configuration = "$Configuration"
+    [ValidateSet("Debug", "Release")]
+    [string]$Configuration = "Release"
 )
 
 $ErrorActionPreference = "Stop"
