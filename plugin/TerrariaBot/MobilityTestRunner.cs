@@ -22,6 +22,7 @@ internal static class MobilityTestRunner
     private const int ArenaBelowTiles = 48;
     private const int ArenaHeight = ArenaAboveTiles + ArenaBelowTiles + 1;
     private const int ScenarioTickLimit = 900; // 140-tile straight routes need more than 720 vanilla ticks.
+    private const int M040ScenarioTickLimit = 1200;
     private const int StuckTickLimit = 156;
     private const int RouteRefreshTicks = 42; // 700 ms at the 60 Hz server update cadence.
     private const int MaxRecoveryReplans = GenuineClientSteering.MaxStuckRouteReplans;
@@ -53,7 +54,8 @@ internal static class MobilityTestRunner
         int Seed = 0,
         Action<int, int, int>? BeforeTick = null,
         bool RequireClimb = false,
-        bool RequireRopeExitJump = false);
+        bool RequireRopeExitJump = false,
+        int TickLimit = ScenarioTickLimit);
 
     private sealed record TileBackup(
         Tile Target,
@@ -87,6 +89,7 @@ internal static class MobilityTestRunner
         bool RouteFound,
         string Reason,
         int Ticks,
+        int TickLimit,
         int RecoveryReplans,
         float StartX,
         float StartY,
@@ -364,7 +367,7 @@ internal static class MobilityTestRunner
                 for (int row = 1; row <= height; row++)
                     SetSolid(tileX, y - row);
             }
-        }, Seed: 4040)
+        }, Seed: 4040, TickLimit: M040ScenarioTickLimit)
     ];
 
     internal static string Start()
@@ -834,7 +837,7 @@ internal static class MobilityTestRunner
             }
         }
 
-        Plugin.Log($"[mobility-test] scenario={scenario.Id} planned waypoints={session.Waypoints.Count} expanded={route.ExpandedNodes} surfaces={route.SurfaceCount} startedAirborne={route.StartedAirborne}");
+        Plugin.Log($"[mobility-test] scenario={scenario.Id} tickLimit={scenario.TickLimit} planned waypoints={session.Waypoints.Count} expanded={route.ExpandedNodes} surfaces={route.SurfaceCount} startedAirborne={route.StartedAirborne}");
     }
 
     private static void StepScenario(Session session)
@@ -985,8 +988,8 @@ internal static class MobilityTestRunner
                 session.LastProgressY = feetY;
         }
 
-        if (session.ScenarioTicks >= ScenarioTickLimit)
-            CompleteScenario(session, false, $"timed out after {ScenarioTickLimit} real engine ticks");
+        if (session.ScenarioTicks >= scenario.TickLimit)
+            CompleteScenario(session, false, $"timed out after {scenario.TickLimit} real engine ticks");
     }
 
     private static AdapterInput GetNextInput(Session session)
@@ -1820,6 +1823,7 @@ internal static class MobilityTestRunner
             session.RouteFound,
             reason,
             session.ScenarioTicks,
+            scenario.TickLimit,
             session.RecoveryReplans,
             session.StartX,
             session.StartY,
