@@ -69,6 +69,7 @@ internal static class GenuineClientManager
         internal float RouteLastProgressX;
         internal float RouteLastProgressY;
         internal int RouteReplans;
+        internal long RouteLastDiagnosticUtcTicks;
     }
 
     private static readonly object Gate = new();
@@ -752,6 +753,17 @@ internal static class GenuineClientManager
         Plugin.Log(path == null
             ? $"[genuine-client] no walkable route name='{entry.Name}' kind='{kind}' from=({startX},{startY}) to=({target.X},{target.Y}){searchInfo}"
             : $"[genuine-client] route planned name='{entry.Name}' kind='{kind}' points={path.Count} waypoints={compactedPath!.Count} from=({startX},{startY}) to=({target.X},{target.Y}){searchInfo}");
+
+        if (path == null && approach &&
+            (entry.RouteLastDiagnosticUtcTicks == 0 ||
+             now.Ticks - entry.RouteLastDiagnosticUtcTicks >= TimeSpan.FromSeconds(15).Ticks))
+        {
+            entry.RouteLastDiagnosticUtcTicks = now.Ticks;
+            string geometry = PathFinder.DescribeApproachFailure(player, start, target);
+            Plugin.Log($"[genuine-client] route geometry name='{entry.Name}' " +
+                $"clientPos=({clientX:0.0},{clientY:0.0}) " +
+                $"serverPos=({player.position.X:0.0},{player.position.Y:0.0}) {geometry}");
+        }
     }
 
     internal static List<Microsoft.Xna.Framework.Point>? FindApproachPath(
