@@ -1,6 +1,6 @@
 # Bare-character navigation
 
-The live movement path uses a **surface graph**, not the former tile-center movement A*. The old tile search remains only for selecting candidate exploration destinations; it is no longer used to execute `goto`, `explore`, `gather`, `mine`, or combat approach routes.
+The live movement path uses a **surface graph**, not the former tile-center movement A*. The old tile search remains only as a cheap candidate-reachability prefilter when `NeedsDriver` selects exploration, resource-gathering, or retreat destinations. It is never used to execute movement, generate live waypoints, or control the genuine client; `SurfaceNavigator` revalidates and plans every actual route for `goto`, `explore`, `gather`, `mine`, and combat approach.
 
 ## Ownership and invariants
 
