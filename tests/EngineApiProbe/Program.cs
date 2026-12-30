@@ -266,11 +266,10 @@ internal static class Program
                 AddDirectory(child);
         }
 
-        if (!string.IsNullOrWhiteSpace(parentDirectory) && Directory.Exists(parentDirectory))
-        {
-            foreach (string sibling in Directory.EnumerateDirectories(parentDirectory))
-                AddDirectory(sibling);
-        }
+        // Do not enumerate every sibling of the parent directory. For a Steam
+        // install this would pull every installed game into the resolver search
+        // path; the assembly directory, its parent and its own child folders are
+        // sufficient for the layouts supported by this probe.
 
         foreach (string directory in extraSearchDirectories)
             AddDirectory(directory);
