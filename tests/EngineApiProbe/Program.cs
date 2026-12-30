@@ -665,7 +665,8 @@ internal static class Program
         if (!IsLifecycleMethod("UpdatePlayer"))
             throw new InvalidOperationException("Lifecycle method filter rejected UpdatePlayer.");
         if (TargetTypes.All(type => type.FullName != "Terraria.Player") ||
-            TargetTypes.All(type => type.FullName != "Terraria.NPC"))
+            TargetTypes.All(type => type.FullName != "Terraria.NPC") ||
+            TargetTypes.All(type => type.FullName != "Terraria.GameInput.TriggersSet"))
             throw new InvalidOperationException("Player/NPC type catalog is incomplete.");
 
         var fixture = new AssemblyReport(
