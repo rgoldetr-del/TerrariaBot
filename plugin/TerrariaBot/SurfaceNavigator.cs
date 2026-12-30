@@ -28,19 +28,22 @@ internal sealed class SurfaceRouteResult
     internal int SurfaceCount { get; }
     internal bool StartedAirborne { get; }
     internal bool IsIntermediateSegment { get; }
+    internal string PathTrace { get; }
 
     internal SurfaceRouteResult(
         IReadOnlyList<SurfaceWaypoint> waypoints,
         int expandedNodes,
         int surfaceCount,
         bool startedAirborne,
-        bool isIntermediateSegment)
+        bool isIntermediateSegment,
+        string pathTrace)
     {
         Waypoints = waypoints;
         ExpandedNodes = expandedNodes;
         SurfaceCount = surfaceCount;
         StartedAirborne = startedAirborne;
         IsIntermediateSegment = isIntermediateSegment;
+        PathTrace = pathTrace;
     }
 }
 
@@ -351,11 +354,24 @@ internal static class SurfaceNavigator
         }
 
         List<SurfaceWaypoint> route = Reconstruct(nodes, parents, parentMoves, goalIndex);
+        var pathTrace = new List<string>();
+        int traceIndex = goalIndex;
+        while (traceIndex > 0)
+        {
+            int parentIndex = parents[traceIndex];
+            Node source = nodes[parentIndex];
+            Node destination = nodes[traceIndex];
+            pathTrace.Add(
+                $"{parentMoves[traceIndex]}@{source.X:0},{source.FootY:0}>{destination.X:0},{destination.FootY:0}");
+            traceIndex = parentIndex;
+        }
+        pathTrace.Reverse();
+
         diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes} " +
             $"segmented={intermediateSegment} originalTarget=({originalTargetX:0},{originalTargetY:0}) " +
             $"segmentTarget=({targetX:0},{targetY:0})";
         return new SurfaceRouteResult(route, expanded, count,
-            startedAirborne, intermediateSegment);
+            startedAirborne, intermediateSegment, string.Join(";", pathTrace));
     }
 
     private static bool IntersectsRope(
