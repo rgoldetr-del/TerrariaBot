@@ -230,9 +230,12 @@ internal static class SurfaceNavigator
 
         if (goalIndex < 0)
         {
+            string nearbyNodes = string.Join(";", nodes
+                .Where(node => Math.Abs(node.X - targetX) <= 120f)
+                .Select(node => $"{node.X:0},{node.FootY:0}{(node.Rope ? "R" : node.Platform ? "P" : node.Slope ? "S" : "")}"));
             diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes} " +
                 $"edges(walk/jump/fall/climb)={walkEdges}/{jumpEdges}/{fallEdges}/{climbEdges} " +
-                $"openRemaining={open.Count} trail=[{string.Join(";", expandedTrail)}]";
+                $"openRemaining={open.Count} trail=[{string.Join(";", expandedTrail)}] nearby=[{nearbyNodes}]";
             return null;
         }
 
