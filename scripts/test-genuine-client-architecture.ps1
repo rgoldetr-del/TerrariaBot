@@ -153,7 +153,7 @@ try {
     if ($navigationMap -notmatch 'tile\.halfBrick\(\)' -or
         $navigationMap -notmatch 'tile\.slope\(\)' -or
         $navigationMap -notmatch 'tile\.liquidType\(\)' -or
-        $navigationMap -notmatch 'NavigationMap\.Capture') {
+        $navigationMap -notmatch 'return new NavigationMap\(left, top, right, bottom\)') {
         throw 'Navigation map must preserve hammered tile geometry and liquid metadata.'
     }
     if ($pathFinder -notmatch 'NavigationMap\.Capture' -or
