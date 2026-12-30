@@ -31,7 +31,8 @@ internal static class MobilityTestRunner
         string Id,
         int TargetOffset,
         bool ExpectRoute,
-        Action<int, int> Build);
+        Action<int, int> Build,
+        float StartCenterOffset = 2.5f);
 
     private sealed record TileBackup(
         Tile Target,
@@ -121,7 +122,7 @@ internal static class MobilityTestRunner
     private static readonly Scenario[] Scenarios =
     [
         new("M002-flat-walk-right", 30, true, static (_, _) => { }),
-        new("M003-flat-walk-left", 1, true, static (_, _) => { }),
+        new("M003-flat-walk-left", 1, true, static (_, _) => { }, StartCenterOffset: 4.5f),
         new("M009-one-block", 30, true, static (x, y) => SetSolid(x + 12, y - 1)),
         new("M010-two-block-wall", 30, true, static (x, y) =>
         {
@@ -353,7 +354,7 @@ internal static class MobilityTestRunner
         scenario.Build(session.OriginX, session.FloorY);
 
         Player player = session.Player;
-        float startCenterX = (session.OriginX + 2.5f) * 16f;
+        float startCenterX = (session.OriginX + scenario.StartCenterOffset) * 16f;
         float startFootY = session.FloorY * 16f;
         session.StartX = startCenterX - player.width * 0.5f;
         session.StartY = startFootY - player.height;
