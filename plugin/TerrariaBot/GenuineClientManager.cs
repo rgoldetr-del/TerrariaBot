@@ -870,8 +870,12 @@ internal static class GenuineClientManager
             : GenuineClientSteering.GetBrakingStopDistance(
                 horizontalStopDistance, dx, clientVelocityX);
         int direction = Math.Abs(dx) <= effectiveStopDistance ? 0 : dx > 0f ? 1 : -1;
-        bool obstacle = moveKind == SurfaceMoveKind.Walk && direction != 0 && HasObstacleAhead(player, clientX, clientY, direction);
-        float steeringTargetY = moveKind == SurfaceMoveKind.Climb
+        // The surface graph has already classified this transition. A walk
+        // edge may be a vanilla StepUp/slope contour, so do not inject a second,
+        // reactive jump that would fight Terraria's own collision response.
+        // Jump keys are requested only by explicit Jump waypoints.
+        bool obstacle = false;
+        float steeringTargetY = moveKind is SurfaceMoveKind.Walk or SurfaceMoveKind.RunUp or SurfaceMoveKind.Climb
             ? clientCenterY
             : targetY;
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
@@ -916,29 +920,6 @@ internal static class GenuineClientManager
         return map.HasSupportBelow(
             new Microsoft.Xna.Framework.Vector2(clientX, clientY + player.height - 1f),
             player.width, 4);
-    }
-
-    private static bool HasObstacleAhead(Player player, float clientX, float clientY, int direction)
-    {
-        float probeX = clientX + (direction > 0 ? player.width + 1f : -7f);
-        int tileX = (int)Math.Floor(probeX / 16f);
-        int minY = (int)Math.Floor((clientY + 5f) / 16f);
-        int maxY = (int)Math.Floor((clientY + player.height - 5f) / 16f);
-        NavigationMap map = NavigationMap.Capture(tileX - 1, minY - 1, tileX + 1, maxY + 1);
-        float left = direction > 0 ? clientX + player.width - 2f : clientX - 5f;
-        return map.IntersectsSolid(
-            new Microsoft.Xna.Framework.Vector2(left, clientY + 4f),
-            7, Math.Max(1, player.height - 8));
-    }
-
-    private static bool TryReadFightTarget(string arg, out int npcSlot, out int npcType, out int weaponSlot)
-    {
-        npcSlot = npcType = weaponSlot = 0;
-        string[] parts = (arg ?? string.Empty).Split(',');
-        return parts.Length >= 11 &&
-               int.TryParse(parts[0], out npcSlot) &&
-               int.TryParse(parts[1], out npcType) &&
-               int.TryParse(parts[2], out weaponSlot) && weaponSlot is >= 0 and <= 9;
     }
 
     private static bool TryReadGatherTool(string arg, out int toolSlot)
