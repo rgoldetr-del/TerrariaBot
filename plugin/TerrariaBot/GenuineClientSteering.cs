@@ -25,6 +25,10 @@ internal static class GenuineClientSteering
     internal const float RunUpLaunchTolerancePixels = 18f;
     private const float RunUpOvershootTolerance = 6f;
     internal const float WaypointHorizontalArrivalTolerance = 14f;
+    // Rope nodes require actual player-hitbox overlap; the generic 14px
+    // waypoint tolerance can stop just outside the rope tile.
+    internal const float ClimbHorizontalArrivalTolerance = 4f;
+    internal const float ClimbHorizontalStopDistance = 2f;
     internal const float ResourceInteractionRangePixels = 80f;
     private const float MinimumTowardSpeedForBraking = 0.65f;
     internal const int MaxRoutePlanFailures = 3;
