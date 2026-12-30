@@ -763,7 +763,11 @@ internal static class SurfaceNavigator
         float clientY,
         float velocityY)
     {
-        if (velocityY < -0.15f)
+        // A player with positive vertical velocity has already left the
+        // support surface, even if the broad collision probe still clips a ledge
+        // by one or two pixels. This is exactly the edge case reported by the
+        // genuine client's post-physics telemetry.
+        if (velocityY > 0.65f || velocityY < -0.15f)
             return true;
         var probe = new Vector2(clientX, clientY + player.height - 1f);
         return !map.HasSupportBelow(probe, player.width, 4);
