@@ -563,13 +563,13 @@ internal static class SurfaceNavigator
             return false;
 
         float totalDx = to.X - from.X;
-        int direction = Math.Sign(totalDx);
+        int runUpDirection = Math.Sign(totalDx);
         float runUp = CalculateRunUpDistance(from, to);
         float runUpLaunchOffset = runUp > 0f
             ? CalculateEarliestRunUpLaunchOffset(runUp)
             : 0f;
-        float launchX = from.X + direction * runUpLaunchOffset;
-        float runUpMarkerX = from.X + direction * runUp;
+        float launchX = from.X + runUpDirection * runUpLaunchOffset;
+        float runUpMarkerX = from.X + runUpDirection * runUp;
         Node launch = new Node(launchX, from.FootY, from.SupportX, from.SupportY, from.Platform, from.Rope, from.Slope);
         if (runUp > 0f)
         {
