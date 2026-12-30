@@ -178,6 +178,23 @@ internal static class GenuineClientSteering
         return baseStopDistance + brakingMargin;
     }
 
+    internal static float GetWaypointSteeringStopDistance(
+        float baseStopDistance,
+        float deltaX,
+        float horizontalVelocity,
+        float arrivalTolerance,
+        bool landingPending)
+    {
+        // Jump waypoints are consumed only after a grounded landing. Until the
+        // vertical landing envelope is reached, horizontal braking must not
+        // stop the player short of an obstacle while the jump is still underway.
+        if (landingPending)
+            return 0f;
+
+        return GetWaypointBrakingStopDistance(
+            baseStopDistance, deltaX, horizontalVelocity, arrivalTolerance);
+    }
+
     internal static float GetWaypointBrakingStopDistance(
         float baseStopDistance,
         float deltaX,
