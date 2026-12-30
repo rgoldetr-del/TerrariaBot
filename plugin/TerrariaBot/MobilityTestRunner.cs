@@ -923,6 +923,34 @@ internal static class MobilityTestRunner
             return;
         }
 
+        if (session.WaypointIndex < session.Waypoints.Count)
+        {
+            SurfaceWaypoint activeWaypoint = session.Waypoints[session.WaypointIndex];
+            bool groundedOnCurrentSurface = GenuineClientManager.IsGrounded(
+                player, player.position.X, player.position.Y, player.velocity.Y);
+            if (GenuineClientSteering.ShouldReplanAfterUnexpectedJumpLanding(
+                activeWaypoint.MoveKind == SurfaceMoveKind.Jump,
+                groundedOnCurrentSurface,
+                feetY,
+                activeWaypoint.FootY))
+            {
+                if (session.RecoveryReplans >= MaxRecoveryReplans)
+                {
+                    CompleteScenario(session, false,
+                        $"unexpected jump landings exhausted {session.RecoveryReplans} recovery replans");
+                    return;
+                }
+
+                session.RecoveryReplans++;
+                if (!Replan(session))
+                {
+                    CompleteScenario(session, false,
+                        $"replan after unexpected jump landing failed: {session.RouteDiagnostic}");
+                    return;
+                }
+            }
+        }
+
         float currentWaypointDistance = GetActiveWaypointDistance(session, player);
             if (session.WaypointIndex != session.LastProgressWaypointIndex ||
                 GenuineClientSteering.IsMeaningfulWaypointProgress(
