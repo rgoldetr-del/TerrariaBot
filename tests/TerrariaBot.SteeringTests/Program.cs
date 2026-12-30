@@ -178,11 +178,14 @@ internal static class Program
     private static void TestVelocityAwareBraking()
     {
         float movingToward = GenuineClientSteering.GetBrakingStopDistance(20f, 30f, 4f);
-        Require(movingToward == 68f,
-            "the stopping envelope must include the capped vanilla no-input coast distance");
+        Require(movingToward == 48f,
+            "the stopping envelope must use the capped vanilla no-input coast distance without adding arrival tolerance");
         float normalRunSpeed = GenuineClientSteering.GetBrakingStopDistance(16f, 60f, 3f);
-        Require(normalRunSpeed >= 60f && normalRunSpeed <= 62f,
-            "normal run speed must brake roughly one passive coast distance before a landing");
+        Require(normalRunSpeed == 45f,
+            "normal run speed must brake one passive coast distance before a landing");
+        float lowSpeed = GenuineClientSteering.GetBrakingStopDistance(16f, 60f, 0.5f);
+        Require(lowSpeed == 16f,
+            "at low speed, the normal waypoint arrival distance must remain the minimum stop envelope");
 
         float movingAway = GenuineClientSteering.GetBrakingStopDistance(20f, 30f, -4f);
         Require(movingAway == 20f,
@@ -237,14 +240,24 @@ internal static class Program
             "a planned jump must keep moving toward a nearby landing point instead of pogoing in place");
 
         float ascendingBrake = GenuineClientSteering.GetWaypointSteeringStopDistance(
-            16f, 60f, 3f,
+            16f, 40f, 3f,
             GenuineClientSteering.WaypointHorizontalArrivalTolerance,
             landingPending: true);
         GenuineSteeringPlan brakeBeforeApex = GenuineClientSteering.Compute(
-            100f, 160f, -2f, ascendingBrake, grounded: false,
+            100f, 140f, -2f, ascendingBrake, grounded: false,
             Epoch, EmptyMemory, jumpRequested: false);
-        Require(ascendingBrake >= 60f && !brakeBeforeApex.Input.Right,
-            "horizontal braking must begin during ascent when vanilla momentum can coast through the landing point");
+        Require(ascendingBrake == 45f && !brakeBeforeApex.Input.Right,
+            "horizontal braking must begin during ascent when vanilla coast distance reaches the landing point");
+
+        float notYetBraking = GenuineClientSteering.GetWaypointSteeringStopDistance(
+            16f, 60f, 3f,
+            GenuineClientSteering.WaypointHorizontalArrivalTolerance,
+            landingPending: true);
+        GenuineSteeringPlan keepApproaching = GenuineClientSteering.Compute(
+            100f, 160f, -2f, notYetBraking, grounded: false,
+            Epoch, EmptyMemory, jumpRequested: false);
+        Require(notYetBraking == 45f && keepApproaching.Input.Right,
+            "the player must keep horizontal input while farther away than the actual coast distance");
 
         float landedStopDistance = GenuineClientSteering.GetWaypointSteeringStopDistance(
             16f, 14f, 0f,
