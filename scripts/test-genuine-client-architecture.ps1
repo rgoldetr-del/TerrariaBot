@@ -172,7 +172,7 @@ try {
         'SurfaceMoveKind\.DropThrough',
         'SurfaceMoveKind\.Climb',
         'CalculateRunUpDistance',
-        'MaxJumpHeight = 112f',
+        'MaxJumpHeight = 98.07f',
         'MaxSegmentSpanPixels = 96f \* 16f',
         'map\.HasSupportBelow',
         'map\.IntersectsSolid',
