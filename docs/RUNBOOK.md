@@ -24,21 +24,27 @@ Terraria.exe — единственный исполнитель движени�
 
 Старые BotClient, TrClient, GoalDriver, PathExecutor, TileDigger и серверный Builder удалены. Fallback на самодельную физику отсутствует. UseGenuineClient и HybridMode сохраняются для совместимости старых конфигов, но принудительно устанавливаются в true.
 
-## Сборка и установка плагина с адаптером
+## Сборка, проверки и установка одной командой
 
-Нужен .NET 9 SDK, Git и локальная сборка TShock 1.4.6.2. Перед установкой штатно останови TShock и закрой активный клиент бота. Из корня репозитория выполни одну команду:
+Перед обновлением останови настоящий игровой клиент бота. Если TShock работает, основной скрипт откроет панель управления и будет ждать, пока ты выключишь переключатель TShock. Он не завершает процесс сервера принудительно.
+
+Из корня репозитория выполни:
 
 ~~~powershell
 .\scripts\update-build-deploy.ps1
 ~~~
 
-Скрипт:
+Единый сценарий:
 
-1. Проверяет, что отслеживаемые файлы Git не изменены, переключается на `main` и выполняет `git pull --ff-only origin main`.
-2. Находит `TShockAPI.dll` и `TerrariaServer.dll` в локальном каталоге `vendor/TShock-1.4.6`.
-3. Читает `GenuineClientLauncherPath` из `peizhiwenjian.json`, чтобы найти реальный каталог `ClientLauncher.exe` и `ClientAdapter.dll`.
-4. Собирает плагин против точных DLL твоей сборки TShock и отдельно собирает ClientAdapter (.NET Framework 4.8, x86).
-5. Сохраняет предыдущие DLL в `local/deploy-backups/<дата-время>` и заменяет `TerrariaBot.dll` в `ServerPlugins` и `ClientAdapter.dll` рядом с `ClientLauncher.exe`.
+1. Проверяет Git и обновляет `main`, затем находит DLL локальной сборки TShock.
+2. Читает `GenuineClientLauncherPath` и `GenuineClientGameDirectory` из `peizhiwenjian.json`.
+3. Собирает плагин против локальных `TShockAPI.dll` и `TerrariaServer.dll`.
+4. Собирает и выполняет ClientAdapter, ClientLauncher, IPC и steering tests, а также статические архитектурные проверки.
+5. Анализирует API/IL `OTAPI.dll` и доступной клиентской `Terraria.exe`; отчёты сохраняются в `local/tests/engine-api`.
+6. Создаёт резервные копии и устанавливает `TerrariaBot.dll` и `ClientAdapter.dll`.
+7. Открывает `scripts/terrariabot-control-panel.ps1` (или использует уже открытую панель). Когда скрипт попросит, включи переключатель TShock в панели. После готовности сервера он отправит `/bot mobility start`, дождётся JSON-отчёта 40 сценариев и покажет PASS/FAIL. Сервер останется запущенным под управлением панели.
+
+Для физического прогона заранее нужен отдельный файл мира `vendor/TShock-1.4.6/TShockLauncher/bin/Release/net9.0/worlds/TerrariaBotTest.wld`. Не используй основное сохранение. В конфиге тестового сервера оставь `"AutoStart": false`. Во время прогона не должно быть подключённых игроков или активного игрового бота. Runner создаёт отдельного временного naked Player и восстанавливает сохранённые ячейки арены после прогона.
 
 При нестандартном расположении TShock передай `-TShockRoot`; если конфиг плагина хранится вне каталога TShock, передай `-PluginConfigPath`. Например:
 
@@ -47,18 +53,20 @@ Terraria.exe — единственный исполнитель движени�
 .\scripts\update-build-deploy.ps1 -PluginConfigPath "D:\TShock\tshock\TerrariaBot\peizhiwenjian.json"
 ~~~
 
-Не используй DLL из `obj/ref`, тестовых проектов или другой версии Terraria/TShock. Для отдельных сборочных проверок без Git pull можно выполнить `.scripts\update-build-deploy.ps1 -SkipGitPull`.
+Для пропуска только физического прогона добавь `-SkipMobilityTests`. Лимит ожидания live-тестов задаётся параметром `-MobilityTimeoutMinutes`. Для работы без Git pull добавь `-SkipGitPull`.
 
-## Автоматические проверки
+Не используй DLL из `obj/ref`, тестовых проектов или другой версии Terraria/TShock.
+
+## Автоматические проверки отдельно
+
+Чтобы запустить только сборки и unit/IPC/architecture tests без установки DLL:
 
 ~~~powershell
 Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\test-client-adapter.ps1
 ~~~
 
-Скрипт собирает ClientAdapter, ClientLauncher, IPC harness и GenuineClientManagerCompileHarness, выполняет protocol/navigation self-test и проверяет отсутствие исходников старой имитации движения. Ожидаются строки Adapter protocol selftest passed, Client runtime pipe selftest passed, Genuine client navigation selftest passed и Genuine-client architecture check passed.
-
-Эти проверки не запускают реальную игру и не заменяют локальный игровой тест.
+Эти тесты не симулируют физику мира. 40 сценариев движения исполняются отдельно внутри реального TShock dedicated server через оригинальный серверный `Terraria.Player.Update(slot)`.
 
 ## Подготовка и запуск
 
@@ -89,15 +97,9 @@ if (-not (Test-Path (Join-Path $gameCopy 'Content\PixelShader.xnb'))) { throw 'G
 
 Оставь актуальные остальные поля. ServerPassword должен быть пустым: поддерживается TShock account /login, но пока не отдельный пароль игрового сервера. Если AutoRegister=false, аккаунт бота должен быть создан заранее. Пароль хранится в профиле DummyInfo; не присылай его и другие секреты.
 
-Запусти TShock:
+Для запуска сервера используй `scripts/terrariabot-control-panel.ps1`: включи переключатель TShock. Панель сама запускает сервер на `TerrariaBotTest.wld`, включает локальный REST-канал для управления и штатно останавливает сервер при выключении переключателя.
 
-~~~powershell
-$wd = (Resolve-Path ".\vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0").Path
-Push-Location $wd
-.\TShock.Server.exe -world worlds\TerrariaBotTest.wld -port 7777 -maxplayers 8 -forceupdate
-~~~
-
-Для штатной остановки введи exit и дождись сохранения мира. После перезапуска сервера выполни:
+Для обычной проверки настоящего игрового клиента после загрузки TShock выполни:
 
 ~~~text
 /bot add
