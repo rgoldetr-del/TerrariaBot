@@ -58,8 +58,11 @@ internal static class GenuineClientSteering
                                   Math.Abs(dx) <= horizontalStopDistance + 112f;
         // A high route step needs sustained Jump input. Terraria decides the actual
         // jump arc; this controller only holds the real key while the player ascends.
+        // A graph-planned Jump edge is validated with the complete vanilla
+        // held-jump profile. Keep the real Jump key held until the observed
+        // target height or apex; a 110ms tap would execute a different arc.
         bool wantsSustainedClimb =
-            (jumpRequested && (dy <= -16f || Math.Abs(dx) >= 56f)) ||
+            jumpRequested ||
             (dy <= -32f && Math.Abs(dx) <= horizontalStopDistance + 112f);
 
         if (climbHeld)
