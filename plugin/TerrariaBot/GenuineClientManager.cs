@@ -1121,7 +1121,7 @@ internal static class GenuineClientManager
         if (desired.Length == 0)
             desired = "none";
 
-        string key = $"{order.Kind}|{entry.RouteIndex}|{waypoint}|{desired}|{adapterStatus}|{adapterBlockReason}|{adapterAppliedKeys}|{adapterInputBlockers}|{adapterMouseBlockers}|{adapterInputMode}|{adapterCursorIsBusy}|{adapterTriggerLeft}|{adapterTriggerRight}|{adapterTriggerJump}|{adapterControlLeft}|{adapterControlRight}|{adapterControlJump}|{adapterGravity:0.00}|{adapterRunAcceleration:0.00}|{adapterRunSlowdown:0.00}|{adapterMaxRunSpeed:0.00}|{adapterAccRunSpeed:0.00}|{adapterJumpSpeed:0.00}|{adapterJumpHeight}|{adapterJumpCounter}|{adapterReleaseJump}|{adapterOnWrongGround}|{adapterSliding}";
+        string key = $"{order.Kind}|{entry.RouteIndex}|{waypoint}|{desired}|{adapterStatus}|{adapterBlockReason}|{adapterAppliedKeys}|{adapterInputBlockers}|{adapterMouseBlockers}|{adapterInputMode}|{adapterCursorIsBusy}|{adapterTriggerLeft}|{adapterTriggerRight}|{adapterTriggerJump}|{adapterControlLeft}|{adapterControlRight}|{adapterControlJump}|{adapterGravity:0.00}|{adapterRunAcceleration:0.00}|{adapterRunSlowdown:0.00}|{adapterMaxRunSpeed:0.00}|{adapterAccRunSpeed:0.00}|{adapterJumpSpeed:0.00}|{adapterJumpHeight}|{(adapterJumpCounter > 0)}|{adapterReleaseJump}|{adapterOnWrongGround}|{adapterSliding}";
         bool changed = !string.Equals(key, entry.LastDriveDiagnosticKey, StringComparison.Ordinal);
         if (!changed &&
             now.Ticks - entry.LastDriveDiagnosticUtcTicks < TimeSpan.FromMilliseconds(600).Ticks)
