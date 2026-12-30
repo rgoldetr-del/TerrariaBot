@@ -199,7 +199,7 @@ internal static class Program
                 .Where(method => ContainsAny(method.Name, InterestingMethodFragments))
                 .OrderBy(method => MethodSortKey(method.Name))
                 .ThenBy(method => method.Name, StringComparer.Ordinal)
-                .Take(180)
+                .Take(600)
                 .Select(DescribeMethod)
                 .ToArray();
 
@@ -333,18 +333,34 @@ internal static class Program
     private static int MethodSortKey(string methodName)
     {
         string name = methodName.ToLowerInvariant();
-        if (name == "update" || name == "updatenpc" || name == "itemcheck")
+
+        // Keep the actual tick entry points ahead of the many ItemCheck_* helpers.
+        // The previous ordering put ItemCheck first and the 180-method cap could
+        // hide Player.Update / Main.Update from the report.
+        if (name == "update")
             return 0;
+        if (name == "updatemovement")
+            return 1;
+        if (name == "playercontrols")
+            return 2;
+        if (name == "updateplayer")
+            return 3;
+        if (name == "updatenpc" || name == "updatenpcs" || name == "update_npcs")
+            return 4;
+        if (name.StartsWith("update", StringComparison.Ordinal))
+            return 5;
         if (name.Contains("movement", StringComparison.Ordinal) ||
             name.Contains("physics", StringComparison.Ordinal))
-            return 1;
+            return 6;
         if (name.Contains("collision", StringComparison.Ordinal))
-            return 2;
+            return 7;
         if (name.Contains("jump", StringComparison.Ordinal))
-            return 3;
+            return 8;
+        if (name.Contains("itemcheck", StringComparison.Ordinal))
+            return 30;
         if (name.Contains("ai", StringComparison.Ordinal))
-            return 4;
-        return 5;
+            return 40;
+        return 50;
     }
 
     private static void PrintSummary(AssemblyReport report, string reportPath)
