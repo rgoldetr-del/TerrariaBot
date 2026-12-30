@@ -229,7 +229,7 @@ internal static class PathFinder
     /// standability around a failed gather route. This is diagnostic only and
     /// never changes route selection.
     /// </summary>
-    internal static string DescribeApproachFailure(Player player, Point start, Point target)
+    internal static string DescribeApproachFailure(Player player, Point start, Point target, float clientX, float clientY)
     {
         int minX = Math.Max(1, Math.Min(start.X - 5, target.X - 4));
         int maxX = Math.Min(Main.maxTilesX - 2, Math.Max(start.X + 5, target.X + 4));
@@ -285,9 +285,78 @@ internal static class PathFinder
             }
         }
 
+        output.Append(" firstHops=").Append(DescribeFirstHops(player, map, start));
+        int feetTileY = (int)Math.Floor((clientY + player.height + 1f) / 16f);
+        int leftGroundX = (int)Math.Floor((clientX + 3f) / 16f);
+        int rightGroundX = (int)Math.Floor((clientX + player.width - 3f) / 16f);
+        bool steeringGrounded =
+            IsSolidServerTile(leftGroundX, feetTileY) ||
+            IsSolidServerTile(rightGroundX, feetTileY);
+        output.Append(" steeringGrounded=").Append(steeringGrounded)
+            .Append(" groundedProbe=(").Append(leftGroundX).Append(',').Append(rightGroundX)
+            .Append(',').Append(feetTileY).Append(')');
         output.Append(" tilesGoal=");
         AppendTileRows(output, map, target.X - 4, target.X + 4, target.Y - 4, target.Y + 4);
         return output.ToString();
+    }
+
+    private static string DescribeFirstHops(Player player, NavigationMap map, Point start)
+    {
+        var output = new StringBuilder(80);
+        for (int dy = -2; dy <= 2; dy++)
+        {
+            if (dy != -2) output.Append('/');
+            output.Append(dy).Append(':');
+            for (int dx = -1; dx <= 1; dx++)
+                output.Append(DescribeFirstHop(player, map, start, dx, dy));
+        }
+        return output.ToString();
+    }
+
+    private static char DescribeFirstHop(
+        Player player, NavigationMap map, Point start, int dx, int dy)
+    {
+        int x = start.X + dx;
+        int y = start.Y + dy;
+        if (!WorldGen.InWorld(x, y, 2))
+            return '!';
+
+        if (dy < 0)
+        {
+            int columnCost = VerticalColumnCost(map, x, y, start.Y - 1, allowDigging: false);
+            if (columnCost >= CostImpassable)
+                return 'V';
+        }
+        else if (dy > 0)
+        {
+            int columnCost = VerticalColumnCost(map, x, start.Y + 1, y, allowDigging: false);
+            if (columnCost >= CostImpassable)
+                return 'V';
+        }
+
+        if (CellCost(player, map, x, y, allowDigging: false) >= CostImpassable)
+            return '#';
+
+        if (!HasSupport(player, map, x, y))
+            return 'o';
+
+        return 'S';
+    }
+
+    private static bool IsSolidServerTile(int x, int y)
+    {
+        if (!WorldGen.InWorld(x, y, 2) || Main.tile == null)
+            return false;
+
+        ITile? tile = Main.tile[x, y];
+        if (tile == null || !tile.active() || tile.inActive())
+            return false;
+
+        int type = tile.type;
+        if (type < 0 || type >= Main.tileSolid.Length)
+            return false;
+
+        return Main.tileSolid[type];
     }
 
     private static void AppendTileRows(
