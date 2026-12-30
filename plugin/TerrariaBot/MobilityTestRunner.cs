@@ -475,8 +475,9 @@ internal static class MobilityTestRunner
     {
         if (_session != null)
             return "a mobility test is running; stop it before building the visual preview";
-        if (_preview != null)
-            return $"visual preview already exists at tile origin=({_preview.OriginX},{_preview.FloorY}); use /bot mobility preview clear first";
+        PreviewSession? existingPreview = _preview;
+        if (existingPreview != null)
+            return $"visual preview already exists at tile origin=({existingPreview.OriginX},{existingPreview.FloorY}); use /bot mobility preview clear first";
         if (Main.netMode != 2)
             return "visual preview requires a Terraria dedicated server (netMode=2)";
         if (Plugin.Config.AutoStart)
@@ -642,10 +643,11 @@ internal static class MobilityTestRunner
     internal static string Status()
     {
         Session? session = _session;
+        PreviewSession? preview = _preview;
         if (session == null)
-            return _preview == null
+            return preview == null
                 ? "no mobility test is running"
-                : $"no mobility test is running; visual preview active at tile origin=({_preview.OriginX},{_preview.FloorY}); clear with /bot mobility preview clear";
+                : $"no mobility test is running; visual preview active at tile origin=({preview.OriginX},{preview.FloorY}); clear with /bot mobility preview clear";
 
         string current = session.ScenarioIndex < Scenarios.Length
             ? Scenarios[session.ScenarioIndex].Id
