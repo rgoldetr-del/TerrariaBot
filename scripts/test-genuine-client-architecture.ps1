@@ -144,6 +144,9 @@ try {
 
     $needs = Get-Content 'plugin/TerrariaBot/NeedsDriver.cs' -Raw
     if ($needs -notmatch 'FindSurfaceRouteToTile' -or
+        $needs -notmatch 'NavigationBlockedUntilTicks' -or
+        $needs -notmatch 'MarkNavigationBlocked' -or
+        $needs -notmatch 'IsNavigationTargetBlocked' -or
         $needs -notmatch 'SurfaceNavigator\.FindRoute' -or
         $needs -match 'PathFinder\.' -or
         $needs -notmatch 'scanStep = tileType == TileID\.Trees \? 1 : 4' -or
@@ -195,6 +198,7 @@ try {
     if ($manager -notmatch 'SurfaceNavigator\.FindRoute' -or
         $manager -notmatch 'RoutePlanFailures' -or
         $manager -notmatch 'RouteTerminalFailure' -or
+        $manager -notmatch 'NeedsDriver\.MarkNavigationBlocked' -or
         $manager -notmatch 'route blocked after' -or
         $manager -notmatch 'SurfaceWaypoint' -or
         $manager -notmatch 'jumpRequested' -or
@@ -227,7 +231,7 @@ try {
     }
 
     if (-not $needs.Contains('if (plr.dead) return;') -or
-        -not $needs.Contains('nightThreat = FindNearestEnemy(plr);') -or
+        -not $needs.Contains('nightThreat = FindNearestEnemy(plr, name);') -or
         -not $needs.Contains('night rest interrupted by hostile npc=')) {
         throw 'Night rest must be interrupted by nearby hostile NPCs, and hybrid orders must wait until the player respawns.'
     }

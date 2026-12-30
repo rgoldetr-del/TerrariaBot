@@ -27,6 +27,57 @@ internal static class NeedsDriver
     private const float LowHpFraction = 0.35f;
     private const float EnemyNearTiles = 20f;
     private static readonly ConcurrentDictionary<string, long> HybridLogTicks = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, long> NavigationBlockedUntilTicks = new(StringComparer.OrdinalIgnoreCase);
+    private const int NavigationBlockRadiusX = 2;
+    private const int NavigationBlockRadiusY = 10;
+
+    internal static void MarkNavigationBlocked(string name, int tileX, int tileY)
+    {
+        if (string.IsNullOrWhiteSpace(name) || !WorldGen.InWorld(tileX, tileY, 2))
+            return;
+
+        string key = $"{name}|{tileX}|{tileY}";
+        NavigationBlockedUntilTicks[key] = Plugin.Tick + FailBackoffTicks;
+
+        // Keep this lightweight map bounded during long-running worlds.
+        long now = Plugin.Tick;
+        foreach (var pair in NavigationBlockedUntilTicks)
+            if (pair.Value <= now)
+                NavigationBlockedUntilTicks.TryRemove(pair.Key, out _);
+    }
+
+    private static bool IsNavigationTargetBlocked(string name, int tileX, int tileY)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return false;
+
+        long now = Plugin.Tick;
+        for (int dx = -NavigationBlockRadiusX; dx <= NavigationBlockRadiusX; dx++)
+        {
+            for (int dy = -NavigationBlockRadiusY; dy <= NavigationBlockRadiusY; dy++)
+            {
+                string key = $"{name}|{tileX + dx}|{tileY + dy}";
+                if (!NavigationBlockedUntilTicks.TryGetValue(key, out long until))
+                    continue;
+                if (until > now)
+                    return true;
+                NavigationBlockedUntilTicks.TryRemove(key, out _);
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsExactNavigationTargetBlocked(string name, int tileX, int tileY)
+    {
+        string key = $"{name}|{tileX}|{tileY}";
+        if (!NavigationBlockedUntilTicks.TryGetValue(key, out long until))
+            return false;
+        if (until > Plugin.Tick)
+            return true;
+        NavigationBlockedUntilTicks.TryRemove(key, out _);
+        return false;
+    }
 
     private enum ActResult { Ready, Started, Failed }
 
@@ -68,7 +119,7 @@ internal static class NeedsDriver
             "platinum" => TileID.Platinum,
             _ => -1,
         };
-        if (tileType < 0 || !FindNearestTile(player, tileType, out int x, out int y))
+        if (tileType < 0 || !FindNearestTile(player, tileType, dp.Name, out int x, out int y))
             return false;
 
         string arg = GatherOrderArg(player, trade);
@@ -138,7 +189,7 @@ internal static class NeedsDriver
         // or retreat instead of dying repeatedly at the same position.
         NPC? nightThreat = null;
         if (dp.NeedsAutoHold && !Main.dayTime && IsSurface(plr))
-            nightThreat = FindNearestEnemy(plr);
+            nightThreat = FindNearestEnemy(plr, name);
 
         if (dp.NeedsAutoHold)
         {
@@ -179,10 +230,10 @@ internal static class NeedsDriver
                 return;
             }
 
-            var retreatEnemy = nightThreat ?? FindNearestEnemy(plr);
+            var retreatEnemy = nightThreat ?? FindNearestEnemy(plr, name);
             if (retreatEnemy != null)
             {
-                if (TryGetRetreatTarget(plr, retreatEnemy, out int retreatX, out int retreatY))
+                if (TryGetRetreatTarget(plr, retreatEnemy, name, out int retreatX, out int retreatY))
                 {
                     if (BrainHttp.SetOrder(name, "goto", retreatX, retreatY, "retreat", RetreatHoldTicks))
                         LogHybrid(name, $"retreat from npc={retreatEnemy.whoAmI} -> ({retreatX},{retreatY})");
@@ -198,14 +249,14 @@ internal static class NeedsDriver
             }
         }
 
-        var enemy = nightThreat ?? FindNearestEnemy(plr);
+        var enemy = nightThreat ?? FindNearestEnemy(plr, name);
         if (enemy != null)
         {
             int ex = (int)(enemy.Center.X / 16f), ey = (int)(enemy.Center.Y / 16f);
             string fightArg = BuildFightOrderArg(plr, enemy);
             if (string.IsNullOrWhiteSpace(fightArg))
             {
-                if (TryGetRetreatTarget(plr, enemy, out int retreatX, out int retreatY))
+                if (TryGetRetreatTarget(plr, enemy, name, out int retreatX, out int retreatY))
                 {
                     if (BrainHttp.SetOrder(name, "goto", retreatX, retreatY, "no-weapon-retreat", RetreatHoldTicks))
                         LogHybrid(name, $"no usable weapon; retreat from npc={enemy.whoAmI} -> ({retreatX},{retreatY})");
@@ -245,34 +296,43 @@ internal static class NeedsDriver
         // Do not place stations through server-side WorldGen. This runtime only
         // uses the real Terraria client for placement/movement; continue with goals
         // that do not require a missing workbench.
-        if (FindNearestOre(plr, state.CurrentStage, out int oreX, out int oreY, out string oreTrade) &&
+        if (FindNearestOre(plr, state.CurrentStage, name, out int oreX, out int oreY, out string oreTrade) &&
             TryQueueGather(name, plr, oreX, oreY, oreTrade, $"ore {oreTrade} ({oreX},{oreY})"))
             return;
 
-        if (FindNearestWoodOrStone(plr, out int tx, out int ty, out string trade) &&
+        if (FindNearestWoodOrStone(plr, name, out int tx, out int ty, out string trade) &&
             TryQueueGather(name, plr, tx, ty, trade, $"gather {trade} ({tx},{ty})"))
             return;
 
         if (CopperUnits(plr) < 15 &&
-            FindNearestTile(plr, TileID.Copper, out tx, out ty) &&
+            FindNearestTile(plr, TileID.Copper, name, out tx, out ty) &&
             TryQueueGather(name, plr, tx, ty, "copper", $"gather copper ({tx},{ty})"))
             return;
 
         int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
-        int direction = Main.rand.Next(2) == 0 ? -1 : 1;
-        int preferredX = cx + direction * Main.rand.Next(8, 19);
-        SurfaceRouteResult? exploreRoute =
-            FindSurfaceRouteToTile(plr, preferredX, cy, horizontalRange: 28f, verticalRange: 40f);
-        if (exploreRoute != null)
+        bool queuedExplore = false;
+        int preferredX = cx;
+        for (int attempt = 0; attempt < 6; attempt++)
         {
-            if (BrainHttp.SetOrder(name, "explore", preferredX, cy, state.CurrentStage, 900))
+            int direction = Main.rand.Next(2) == 0 ? -1 : 1;
+            preferredX = cx + direction * Main.rand.Next(8, 19);
+            if (IsNavigationTargetBlocked(name, preferredX, cy))
+                continue;
+
+            SurfaceRouteResult? exploreRoute =
+                FindSurfaceRouteToTile(plr, preferredX, cy, horizontalRange: 28f, verticalRange: 40f);
+            if (exploreRoute == null)
+                continue;
+
+            queuedExplore = BrainHttp.SetOrder(name, "explore", preferredX, cy, state.CurrentStage, 900);
+            if (queuedExplore)
                 LogHybrid(name, $"explore surface-reachable ground ({preferredX},{cy})");
+            break;
         }
-        else
-        {
-            if (BrainHttp.SetOrder(name, "rest", 0, 0, "no-reachable-explore-ground", 300))
-                LogHybrid(name, $"explore paused: no reachable supported ground near ({preferredX},{cy})");
-        }
+
+        if (!queuedExplore &&
+            BrainHttp.SetOrder(name, "rest", 0, 0, "no-reachable-explore-ground", 300))
+            LogHybrid(name, $"explore paused: no reachable supported ground near ({preferredX},{cy})");
     }
 
     private static void LogHybrid(string name, string message)
@@ -381,7 +441,7 @@ internal static class NeedsDriver
             npcHeight.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    private static bool TryGetRetreatTarget(Player plr, NPC enemy, out int targetX, out int targetY)
+    private static bool TryGetRetreatTarget(Player plr, NPC enemy, string name, out int targetX, out int targetY)
     {
         int cx = (int)(plr.Center.X / 16f);
         int cy = (int)(plr.Center.Y / 16f);
@@ -395,7 +455,8 @@ internal static class NeedsDriver
         foreach (int distance in new[] { 8, 12, 16, 20 })
         {
             int x = cx + direction * distance;
-            if (!WorldGen.InWorld(x, cy, 3)) continue;
+            if (!WorldGen.InWorld(x, cy, 3) || IsNavigationTargetBlocked(name, x, cy))
+                continue;
             if (FindSurfaceRouteToTile(plr, x, cy, horizontalRange: 28f, verticalRange: 40f) == null)
                 continue;
             targetX = x;
@@ -408,7 +469,7 @@ internal static class NeedsDriver
         return false;
     }
 
-    private static NPC? FindNearestEnemy(Player plr)
+    private static NPC? FindNearestEnemy(Player plr, string name)
     {
         NPC? result = null;
         float best = EnemyNearTiles * 16f;
@@ -417,13 +478,17 @@ internal static class NeedsDriver
             var npc = Main.npc[i];
             if (npc == null || !npc.active || npc.friendly || npc.townNPC || npc.life <= 0) continue;
             if (npc.type == NPCID.TargetDummy || npc.catchItem > 0) continue;
+            int npcTileX = (int)(npc.Center.X / 16f);
+            int npcTileY = (int)(npc.Center.Y / 16f);
+            if (IsExactNavigationTargetBlocked(name, npcTileX, npcTileY))
+                continue;
             float distance = Vector2.Distance(npc.Center, plr.Center);
             if (distance <= best) { best = distance; result = npc; }
         }
         return result;
     }
 
-    private static bool FindNearestOre(Player plr, string stage, out int tx, out int ty, out string trade)
+    private static bool FindNearestOre(Player plr, string stage, string name, out int tx, out int ty, out string trade)
     {
         int cx = (int)(plr.Center.X / 16f);
         int cy = (int)(plr.Center.Y / 16f);
@@ -472,6 +537,9 @@ internal static class NeedsDriver
                      .OrderBy(c => c.DistanceSquared)
                      .Take(8))
         {
+            if (IsNavigationTargetBlocked(name, candidate.X, candidate.Y))
+                continue;
+
             // The candidate itself is a resource tile, not a standing position.
             // Check the same interaction range using the runtime surface graph.
             if (!IsResourceReachableFromCurrentPosition(plr, candidate.X, candidate.Y))
@@ -514,15 +582,15 @@ internal static class NeedsDriver
         return true;
     }
 
-    private static bool FindNearestWoodOrStone(Player plr, out int tx, out int ty, out string trade)
+    private static bool FindNearestWoodOrStone(Player plr, string name, out int tx, out int ty, out string trade)
     {
         int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
-        if (FindNearestTile(plr, TileID.Trees, out tx, out ty)) { trade = "wood"; return true; }
-        if (FindNearestTile(plr, TileID.Stone, out tx, out ty)) { trade = "stone"; return true; }
+        if (FindNearestTile(plr, TileID.Trees, name, out tx, out ty)) { trade = "wood"; return true; }
+        if (FindNearestTile(plr, TileID.Stone, name, out tx, out ty)) { trade = "stone"; return true; }
         tx = cx; ty = cy; trade = ""; return false;
     }
 
-    private static bool FindNearestTile(Player plr, int tileType, out int tx, out int ty)
+    private static bool FindNearestTile(Player plr, int tileType, string name, out int tx, out int ty)
     {
         int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
         tx = cx; ty = cy;
@@ -568,6 +636,8 @@ internal static class NeedsDriver
 
         foreach (var candidate in orderedCandidates.Take(8))
         {
+            if (IsNavigationTargetBlocked(name, candidate.X, candidate.Y))
+                continue;
             if (!IsResourceReachableFromCurrentPosition(plr, candidate.X, candidate.Y))
                 continue;
 

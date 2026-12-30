@@ -758,6 +758,7 @@ internal static class GenuineClientManager
                 entry.Route = null;
                 entry.RouteTerminalFailure = true;
                 entry.RouteLastPlanUtcTicks = now.Ticks;
+                NeedsDriver.MarkNavigationBlocked(entry.Name, target.X, target.Y);
                 Plugin.Log($"[genuine-client] route blocked after {entry.RouteReplans} recovery replans name='{entry.Name}' kind='{kind}' target=({target.X},{target.Y})");
                 return false;
             }
@@ -858,6 +859,7 @@ internal static class GenuineClientManager
             if (GenuineClientSteering.ShouldTerminateRouteAfterPlanningFailure(entry.RoutePlanFailures))
             {
                 entry.RouteTerminalFailure = true;
+                NeedsDriver.MarkNavigationBlocked(entry.Name, target.X, target.Y);
                 Plugin.Log($"[genuine-client] route blocked after {entry.RoutePlanFailures} planning attempts name='{entry.Name}' kind='{kind}' target=({target.X},{target.Y})");
             }
         }
