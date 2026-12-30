@@ -237,7 +237,9 @@ internal static class MobilityTestRunner
         {
             // Keep the rope's upper exit clear of side platforms. The player
             // climbs past the rope top, then exits right onto supported ground.
-            SetRopeColumn(x + 18, y - 9, y - 1);
+            // Extend above the exit platform so the player can keep genuine
+            // rope contact until its feet reach the platform's landing height.
+            SetRopeColumn(x + 18, y - 13, y - 1);
             SetPlatform(x + 20, y - 10);
             SetPlatform(x + 21, y - 10);
             SetPlatform(x + 22, y - 10);
@@ -899,14 +901,17 @@ internal static class MobilityTestRunner
         float arrivalTolerance = waypoint.MoveKind == SurfaceMoveKind.Climb
             ? GenuineClientSteering.ClimbHorizontalArrivalTolerance
             : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
+        float targetCenterY = waypoint.FootY - player.height * 0.5f;
         bool walkingOffEdge = waypoint.MoveKind == SurfaceMoveKind.Fall &&
             GenuineClientSteering.ShouldWalkOffEdgeForFall(
-                grounded, centerY,
-                waypoint.FootY - player.height * 0.5f, dx);
+                grounded, centerY, targetCenterY, dx);
+        bool landingPending = waypoint.MoveKind == SurfaceMoveKind.Jump &&
+            Math.Abs(targetCenterY - centerY) > 12f;
         float stopDistance = walkingOffEdge
             ? 0f
-            : GenuineClientSteering.GetWaypointBrakingStopDistance(
-                baseStopDistance, dx, player.velocity.X, arrivalTolerance);
+            : GenuineClientSteering.GetWaypointSteeringStopDistance(
+                baseStopDistance, dx, player.velocity.X, arrivalTolerance,
+                landingPending);
 
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
             centerX,
@@ -1006,8 +1011,24 @@ internal static class MobilityTestRunner
             }
         }
 
+        var allStacks = new List<string>();
+        for (int dx = 10; dx < 118; dx++)
+        {
+            var rows = new List<int>();
+            for (int row = 1; row <= 3; row++)
+            {
+                NavigationTile tile = NavigationTile.Capture(
+                    Main.tile[session.OriginX + dx, session.FloorY - row]);
+                if (tile.Active && tile.Solid && !tile.Actuated && !tile.SolidTop)
+                    rows.Add(row);
+            }
+            if (rows.Count > 0)
+                allStacks.Add($"{dx}:{string.Join(",", rows)}");
+        }
+
         return $"firstWallTile={wallTileX} probeX={blockedProbe.X:0.0} " +
-               $"mapBlocksProbe={mapBlocksPlayer} cells={string.Join(";", cells)}";
+               $"mapBlocksProbe={mapBlocksPlayer} cells={string.Join(";", cells)} " +
+               $"parkourStacks={string.Join(";", allStacks)}";
     }
 
     private static Player CreateBarePlayer(int slot)
