@@ -657,6 +657,7 @@ internal static class MobilityTestRunner
             session.LastProgressTick = session.ScenarioTicks;
             session.LastProgressX = centerX;
             session.LastProgressY = feetY;
+            session.RecoveryReplans = 0;
         }
         else if (session.ScenarioTicks - session.LastProgressTick >= StuckTickLimit)
         {
