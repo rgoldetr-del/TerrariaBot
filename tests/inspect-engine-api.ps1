@@ -545,7 +545,7 @@ foreach ($reportPath in $reports) {
         }
     }
 
-    $typeNames = @('Terraria.Main', 'Terraria.Player', 'Terraria.GameInput.PlayerInput', 'Terraria.GameInput.Triggers', 'Terraria.GameInput.TriggersPack', 'Terraria.NetMessage')
+    $typeNames = @('Terraria.Main', 'Terraria.Player', 'Terraria.GameInput.PlayerInput', 'Terraria.GameInput.Triggers', 'Terraria.GameInput.TriggersPack', 'Terraria.GameInput.TriggersSet', 'Terraria.NetMessage')
 
     foreach ($typeName in $typeNames) {
         $type = $report.Types |
@@ -580,7 +580,7 @@ foreach ($reportPath in $reports) {
                     Select-Object -First 80
             )
         }
-        elseif ($typeName -eq 'Terraria.GameInput.Triggers' -or $typeName -eq 'Terraria.GameInput.TriggersPack') {
+        elseif ($typeName -eq 'Terraria.GameInput.Triggers' -or $typeName -eq 'Terraria.GameInput.TriggersPack' -or $typeName -eq 'Terraria.GameInput.TriggersSet') {
             $methods = @(
                 $type.CandidateMethods |
                     Where-Object { $_.Name -match 'Update|Reset|Trigger|Current|Set' } |
