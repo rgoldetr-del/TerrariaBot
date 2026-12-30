@@ -228,13 +228,14 @@ internal static class MobilityTestRunner
             SetSlopeTile(x + 13, y - 1, 4);
         }),
         new("M027-half-block-step", 30, true, static (x, y) => SetHalfBlock(x + 12, y - 1)),
-        new("M041-rope-climb-up", 17, true, static (x, y) =>
+        new("M041-rope-climb-up", 20, true, static (x, y) =>
         {
-            // Leave the top of the rope unobstructed. Climb up, then exit
-            // sideways onto a short platform rather than pushing through one.
-            SetPlatform(x + 16, y - 10);
-            SetPlatform(x + 17, y - 10);
+            // Keep the rope's upper exit clear of side platforms. The player
+            // climbs past the rope top, then exits right onto supported ground.
             SetRopeColumn(x + 18, y - 9, y - 1);
+            SetPlatform(x + 19, y - 10);
+            SetPlatform(x + 20, y - 10);
+            SetPlatform(x + 21, y - 10);
         }, TargetFloorDelta: -10, RequireClimb: true),
         new("M042-rope-climb-down", 17, true, static (x, y) =>
         {
@@ -857,6 +858,7 @@ internal static class MobilityTestRunner
             session,
             next,
             centerX,
+            centerY,
             grounded,
             jumpRequested: next.MoveKind == SurfaceMoveKind.Jump);
 
@@ -875,6 +877,7 @@ internal static class MobilityTestRunner
         Session session,
         SurfaceWaypoint waypoint,
         float centerX,
+        float centerY,
         bool grounded,
         bool jumpRequested)
     {
@@ -886,8 +889,14 @@ internal static class MobilityTestRunner
         float arrivalTolerance = waypoint.MoveKind == SurfaceMoveKind.Climb
             ? GenuineClientSteering.ClimbHorizontalArrivalTolerance
             : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
-        float stopDistance = GenuineClientSteering.GetWaypointBrakingStopDistance(
-            baseStopDistance, dx, player.velocity.X, arrivalTolerance);
+        bool walkingOffEdge = waypoint.MoveKind == SurfaceMoveKind.Fall &&
+            GenuineClientSteering.ShouldWalkOffEdgeForFall(
+                grounded, centerY,
+                waypoint.FootY - player.height * 0.5f, dx);
+        float stopDistance = walkingOffEdge
+            ? 0f
+            : GenuineClientSteering.GetWaypointBrakingStopDistance(
+                baseStopDistance, dx, player.velocity.X, arrivalTolerance);
 
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
             centerX,
