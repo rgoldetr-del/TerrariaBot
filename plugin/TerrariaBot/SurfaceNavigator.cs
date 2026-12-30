@@ -391,7 +391,16 @@ internal static class SurfaceNavigator
         {
             float u = i / (float)samples;
             float x = Lerp(from.X, to.X, u);
-            float footY = Lerp(from.FootY, to.FootY, u);
+            float expectedFootY = Lerp(from.FootY, to.FootY, u);
+
+            // A walking edge follows the actual support contour beneath the
+            // entire moving hitbox. Linear interpolation alone floats above a
+            // flat edge or clips a slope when the body first overlaps its tile.
+            float footY = HighestSurfaceUnderHitbox(
+                map, x, player.width, expectedFootY);
+            if (Math.Abs(footY - expectedFootY) > WalkHeightDelta + 4f)
+                return false;
+
             FindSupportTile(map, x, footY, player.width,
                 out int supportX, out int supportY, out _, out _);
             if (!PoseClear(player, map, x, footY, supportX, supportY))
@@ -694,9 +703,9 @@ internal static class SurfaceNavigator
         float right = centerX + playerWidth * 0.5f;
         int minX = (int)Math.Floor(left / 16f);
         int maxX = (int)Math.Floor((right - 0.001f) / 16f);
-        int minY = (int)Math.Floor((candidateFootY - WalkHeightDelta - 4f) / 16f);
-        int maxY = (int)Math.Floor((candidateFootY + 4f) / 16f);
-        float highest = candidateFootY;
+        int minY = (int)Math.Floor((candidateFootY - 4f) / 16f);
+        int maxY = (int)Math.Floor((candidateFootY + WalkHeightDelta + 4f) / 16f);
+        float highest = float.PositiveInfinity;
 
         for (int x = minX; x <= maxX; x++)
         {
@@ -731,13 +740,14 @@ internal static class SurfaceNavigator
                 }
 
                 float surfaceY = y * 16f + offset;
-                if (surfaceY < highest &&
-                    candidateFootY - surfaceY <= WalkHeightDelta + 4f)
+                if (surfaceY >= candidateFootY - 4f &&
+                    surfaceY <= candidateFootY + WalkHeightDelta + 4f &&
+                    surfaceY < highest)
                     highest = surfaceY;
             }
         }
 
-        return highest;
+        return float.IsFinite(highest) ? highest : candidateFootY;
     }
 
     private static bool HasStableSupport(Player player, NavigationMap map, Node node)
