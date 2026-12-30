@@ -771,9 +771,12 @@ internal static class GenuineClientManager
             SurfaceWaypoint waypoint = entry.Route[entry.RouteIndex];
             float dx = waypoint.CenterX - clientCenterX;
             float dy = waypoint.FootY - clientFeetY;
-            float horizontalTolerance = waypoint.MoveKind == SurfaceMoveKind.RunUp
-                ? 10f
-                : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
+            float horizontalTolerance = waypoint.MoveKind switch
+            {
+                SurfaceMoveKind.RunUp => 10f,
+                SurfaceMoveKind.Climb => GenuineClientSteering.ClimbHorizontalArrivalTolerance,
+                _ => GenuineClientSteering.WaypointHorizontalArrivalTolerance
+            };
             float verticalTolerance = waypoint.MoveKind is SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough
                 ? 12f : 8f;
 
@@ -895,7 +898,9 @@ internal static class GenuineClientManager
                 IsGrounded(player, clientX, clientY, clientVelocityY));
         }
 
-        float stopDistance = Math.Clamp(horizontalStopDistance, 10f, 18f);
+        float stopDistance = waypoint.MoveKind == SurfaceMoveKind.Climb
+            ? GenuineClientSteering.ClimbHorizontalStopDistance
+            : Math.Clamp(horizontalStopDistance, 10f, 18f);
 
         if (waypoint.MoveKind == SurfaceMoveKind.DropThrough)
         {
