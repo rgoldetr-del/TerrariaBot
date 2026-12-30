@@ -171,6 +171,11 @@ internal static class Program
         Require(!GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(3) &&
                 GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(4),
             "a stalled physical route must stop after its bounded recovery budget");
+        Require(GenuineClientSteering.IsAdapterInputBlocked("blocked") &&
+                GenuineClientSteering.IsAdapterInputBlocked("BLOCKED") &&
+                !GenuineClientSteering.IsAdapterInputBlocked("active") &&
+                !GenuineClientSteering.IsAdapterInputBlocked("active_use_blocked"),
+            "only a full adapter block must pause navigation; partial use-item blocking must preserve movement");
     }
 
     private static void RunJumpPhysicsModelSelfTest()
