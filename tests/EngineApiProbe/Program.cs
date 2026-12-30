@@ -281,6 +281,7 @@ internal static class Program
 
         var targets = new HashSet<string>(StringComparer.Ordinal)
         {
+            "Terraria.Main::DoUpdate",
             "Terraria.Main::DoUpdateInWorld",
             "Terraria.Main::DoUpdateInWorld_Inner",
             "Terraria.Main::UpdateWorld_Players",
@@ -293,7 +294,9 @@ internal static class Program
             "Terraria.Player::DryCollision",
             "Terraria.Player::TileCollision",
             "Terraria.Player::SlopingCollision",
-            "Terraria.MessageBuffer::GetData"
+            "Terraria.MessageBuffer::GetData",
+            "Terraria.NetMessage::SendData",
+            "Terraria.NetMessage::TrySendData"
         };
 
         foreach (TypeDefinition type in EnumerateTypes(module.Types))
@@ -301,7 +304,10 @@ internal static class Program
             foreach (MethodDefinition method in type.Methods)
             {
                 string key = type.FullName + "::" + method.Name;
-                if (!targets.Contains(key) || !method.HasBody)
+                bool isPlayerInputUpdate =
+                    type.FullName == "Terraria.GameInput.PlayerInput" &&
+                    method.Name.Contains("Update", StringComparison.OrdinalIgnoreCase);
+                if ((!targets.Contains(key) && !isPlayerInputUpdate) || !method.HasBody)
                     continue;
 
                 string[] instructions = method.Body.Instructions
@@ -341,6 +347,14 @@ internal static class Program
 
         if (target.DeclaringType.FullName == "Terraria.MessageBuffer" &&
             target.Name == "GetData")
+            return true;
+
+        if (target.DeclaringType.FullName == "Terraria.GameInput.PlayerInput" &&
+            target.Name.Contains("Update", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (target.DeclaringType.FullName == "Terraria.NetMessage" &&
+            target.Name is "SendData" or "TrySendData")
             return true;
 
         if (target.DeclaringType.FullName != "Terraria.Main")
