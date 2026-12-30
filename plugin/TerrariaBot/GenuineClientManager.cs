@@ -668,7 +668,8 @@ internal static class GenuineClientManager
             PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
                 kind, target, approach, now);
         }
-        else if (entry.Route == null &&
+        else if (!entry.RouteTerminalFailure &&
+                 entry.Route == null &&
                  now.Ticks - entry.RouteLastPlanUtcTicks > TimeSpan.FromSeconds(2).Ticks)
         {
             PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
