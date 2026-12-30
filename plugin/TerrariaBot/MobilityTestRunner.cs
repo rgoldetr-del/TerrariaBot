@@ -240,6 +240,9 @@ internal static class MobilityTestRunner
             // Extend above the exit platform so the player can keep genuine
             // rope contact until its feet reach the platform's landing height.
             SetRopeColumn(x + 18, y - 14, y - 1);
+            // Terraria's pulley moves horizontally only along adjacent rope.
+            // Give the player a real one-tile connector to ride off the column.
+            SetRopeColumn(x + 19, y - 11, y - 11);
             SetPlatform(x + 20, y - 10);
             SetPlatform(x + 21, y - 10);
             SetPlatform(x + 22, y - 10);
@@ -913,7 +916,7 @@ internal static class MobilityTestRunner
             ? GenuineClientSteering.GetClimbSteeringTargetCenterY(
                 waypoint.FootY, player.height, dx)
             : waypoint.FootY - player.height * 0.5f;
-        bool walkingOffEdge = waypoint.MoveKind == SurfaceMoveKind.Fall &&
+        bool walkingOffEdge = waypoint.MoveKind is SurfaceMoveKind.Fall or SurfaceMoveKind.Jump &&
             GenuineClientSteering.ShouldWalkOffEdgeForFall(
                 grounded, centerY, targetCenterY, dx);
         bool landingPending = waypoint.MoveKind == SurfaceMoveKind.Jump &&
