@@ -138,18 +138,18 @@ foreach ($reportPath in $reports) {
 
     $mobilityBodies = @(
         $bodies | Where-Object {
-            $_.Method -match 'Terraria\\.Main::(Initialize|Initialize_AlmostEverything|Initialize_Entities|Initialize_Items|Initialize_TileAndNPCData1|Initialize_TileAndNPCData2|PostContentLoadInitialize|SetTileValue)\\(' -or
-            $_.Method -match 'Terraria\\.Player::(HorizontalMovement|JumpMovement|SlopeDownMovement|StepUp|ResetFloorFlags|Spawn)\\(' -or
-            $_.Method -match 'Terraria\\.Tile::' -or
-            $_.Method -match 'Terraria\\.WorldGen::(PlaceTile|KillTile|InWorld)\\(' -or
-            $_.Method -match 'Terraria\\.Collision::(TileCollision|SolidCollision|IsWorldPointSolid)\\('
+            $_.Method -match 'Terraria\.Main::(Initialize|Initialize_AlmostEverything|Initialize_Entities|Initialize_Items|Initialize_TileAndNPCData1|Initialize_TileAndNPCData2|PostContentLoadInitialize|SetTileValue)\(' -or
+            $_.Method -match 'Terraria\.Player::(HorizontalMovement|JumpMovement|SlopeDownMovement|StepUp|ResetFloorFlags|Spawn)\(' -or
+            $_.Method -match 'Terraria\.Tile::' -or
+            $_.Method -match 'Terraria\.WorldGen::(PlaceTile|KillTile|InWorld)\(' -or
+            $_.Method -match 'Terraria\.Collision::(TileCollision|SolidCollision|IsWorldPointSolid)\('
         }
     )
 
     foreach ($body in $mobilityBodies) {
         Write-Output ("MOBILITY IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
         $instructions = @($body.Instructions)
-        $limit = if ($body.Method -match 'Terraria\\.Main::Initialize_AlmostEverything\\(') { 500 } else { 400 }
+        $limit = if ($body.Method -match 'Terraria\.Main::Initialize_AlmostEverything\(') { 500 } else { 400 }
         $count = [Math]::Min($instructions.Length, $limit)
         for ($index = 0; $index -lt $count; $index++) {
             Write-Output ("  {0}" -f $instructions[$index])
