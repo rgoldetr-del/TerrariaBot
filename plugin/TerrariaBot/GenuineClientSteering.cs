@@ -45,6 +45,18 @@ internal static class GenuineClientSteering
 
     internal const float MinimumWaypointProgressPixels = 8f;
 
+    internal static bool ShouldWalkOffEdgeForFall(
+        bool grounded,
+        float currentCenterY,
+        float targetCenterY,
+        float horizontalDelta)
+        => grounded &&
+           float.IsFinite(currentCenterY) &&
+           float.IsFinite(targetCenterY) &&
+           float.IsFinite(horizontalDelta) &&
+           targetCenterY - currentCenterY > 12f &&
+           Math.Abs(horizontalDelta) > ClimbHorizontalArrivalTolerance;
+
     internal static bool IsMeaningfulWaypointProgress(
         float bestDistance,
         float currentDistance,
