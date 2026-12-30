@@ -1050,7 +1050,10 @@ internal static class GenuineClientManager
         float arrivalTolerance = moveKind == SurfaceMoveKind.Climb
             ? GenuineClientSteering.ClimbHorizontalArrivalTolerance
             : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
-        float effectiveStopDistance = moveKind == SurfaceMoveKind.RunUp
+        bool walkingOffEdge = moveKind == SurfaceMoveKind.Fall &&
+            GenuineClientSteering.ShouldWalkOffEdgeForFall(
+                grounded, clientCenterY, targetY, dx);
+        float effectiveStopDistance = moveKind == SurfaceMoveKind.RunUp || walkingOffEdge
             ? 0f
             : GenuineClientSteering.GetWaypointBrakingStopDistance(
                 horizontalStopDistance, dx, clientVelocityX, arrivalTolerance);
