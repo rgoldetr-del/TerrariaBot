@@ -46,11 +46,38 @@ internal static class PathFinder
     /// the controller can walk through tiles it has not explicitly mined.
     /// </summary>
     internal static List<Point>? FindPath(Player plr, Point start, Point target, bool allowDigging)
+        => FindPathInternal(plr, start, target, allowDigging, 0, 0, out _);
+
+    /// <summary>
+    /// Finds the nearest grounded, collision-free point inside an axis-aligned
+    /// interaction range of a resource. A single A* search explores all valid
+    /// approach stances instead of retrying a small, arbitrary candidate list.
+    /// </summary>
+    internal static List<Point>? FindPathToRange(
+        Player player, Point start, Point target,
+        int horizontalReachTiles, int verticalReachTiles,
+        out int expandedNodes)
     {
+        expandedNodes = 0;
+        if (horizontalReachTiles < 0 || verticalReachTiles < 0)
+            return null;
+
+        return FindPathInternal(
+            player, start, target, allowDigging: false,
+            horizontalReachTiles, verticalReachTiles, out expandedNodes);
+    }
+
+    private static List<Point>? FindPathInternal(
+        Player plr, Point start, Point target, bool allowDigging,
+        int horizontalReachTiles, int verticalReachTiles,
+        out int expandedNodes)
+    {
+        expandedNodes = 0;
         if (!WorldGen.InWorld(start.X, start.Y, 1)) return null;
         if (!WorldGen.InWorld(target.X, target.Y, 1)) return null;
 
-        if (start == target) return new List<Point>();
+        if (horizontalReachTiles == 0 && verticalReachTiles == 0 && start == target)
+            return new List<Point>();
 
         int minX = Math.Max(1, Math.Min(start.X, target.X) - MaxSearchRadius);
         int maxX = Math.Min(Main.maxTilesX - 2, Math.Max(start.X, target.X) + MaxSearchRadius);
@@ -84,19 +111,24 @@ internal static class PathFinder
 
         var open = new PriorityQueue<(int x, int y), int>();
         g[sx, sy] = 0;
-        open.Enqueue((sx, sy), Heuristic(sx, sy, tx, ty));
+        open.Enqueue((sx, sy), Heuristic(
+            sx, sy, tx, ty, horizontalReachTiles, verticalReachTiles));
 
         int steps = 0;
-        while (open.Count > 0 && steps++ < MaxSteps)
+        while (open.Count > 0 && steps < MaxSteps)
         {
+            steps++;
+            expandedNodes = steps;
             var (cx, cy) = open.Dequeue();
             if (closed[cx, cy]) continue;
             closed[cx, cy] = true;
 
-            if (cx == tx && cy == ty)
-                return Reconstruct(cameX, cameY, sx, sy, cx, cy, minX, minY);
-
             int wx = cx + minX, wy = cy + minY;
+            bool insideGoalRange =
+                Math.Abs(wx - target.X) <= horizontalReachTiles &&
+                Math.Abs(wy - target.Y) <= verticalReachTiles;
+            if (insideGoalRange && (cx != sx || cy != sy))
+                return Reconstruct(cameX, cameY, sx, sy, cx, cy, minX, minY);
 
             for (int dx = -1; dx <= 1; dx++)
             {
@@ -104,7 +136,7 @@ internal static class PathFinder
                 if (nwx < minX || nwx > maxX) continue;
 
                 // 1) горизонтальный шаг (dy = 0)
-                TryRelax(plr, map, cx, cy, dx, 0, 0, dx != 0, false, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
+                TryRelax(plr, map, cx, cy, dx, 0, 0, dx != 0, false, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty, horizontalReachTiles, verticalReachTiles);
 
                 // 2) вверх: прыжок на 1–2 тайла (в т.ч. вертикально — верёвка/прыжок)
                 for (int up = 1; up <= MaxJumpUp; up++)
@@ -112,7 +144,7 @@ internal static class PathFinder
                     int targetY = wy - up;
                     int columnCost = VerticalColumnCost(map, nwx, targetY, wy - 1, allowDigging);
                     if (columnCost < CostImpassable)
-                        TryRelax(plr, map, cx, cy, dx, -up, columnCost + up, dx != 0, false, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
+                        TryRelax(plr, map, cx, cy, dx, -up, columnCost + up, dx != 0, false, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty, horizontalReachTiles, verticalReachTiles);
                 }
 
                 // 3) вниз: падение/спуск до MaxFallDown тайлов через свободные клетки
@@ -123,7 +155,7 @@ internal static class PathFinder
                     int columnCost = VerticalColumnCost(map, nwx, wy + 1, targetY, allowDigging);
                     if (columnCost >= CostImpassable) break;
                     if (!Standable(plr, map, nwx, targetY)) continue;
-                    if (!TryRelax(plr, map, cx, cy, dx, down, columnCost + down, dx != 0, true, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty))
+                    if (!TryRelax(plr, map, cx, cy, dx, down, columnCost + down, dx != 0, true, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty, horizontalReachTiles, verticalReachTiles))
                         break;
                 }
             }
@@ -194,7 +226,8 @@ internal static class PathFinder
     private static bool TryRelax(Player player, NavigationMap map, int cx, int cy, int dx, int dy, int extraCost, bool diagonal, bool falling,
         bool allowDigging, int minX, int minY, int maxX, int maxY, int w, int h,
         int[,] g, bool[,] closed, int[,] cameX, int[,] cameY,
-        PriorityQueue<(int x, int y), int> open, int tx, int ty)
+        PriorityQueue<(int x, int y), int> open, int tx, int ty,
+        int horizontalReachTiles, int verticalReachTiles)
     {
         int nx = cx + dx, ny = cy + dy;
         if (nx < 0 || nx >= w || ny < 0 || ny >= h) return false;
@@ -219,7 +252,8 @@ internal static class PathFinder
             g[nx, ny] = tentativeG;
             cameX[nx, ny] = cx;
             cameY[nx, ny] = cy;
-            open.Enqueue((nx, ny), tentativeG + Heuristic(nx, ny, tx, ty));
+            open.Enqueue((nx, ny), tentativeG + Heuristic(
+                nx, ny, tx, ty, horizontalReachTiles, verticalReachTiles));
         }
         return true;
     }
@@ -240,10 +274,12 @@ internal static class PathFinder
         return path;
     }
 
-    private static int Heuristic(int x1, int y1, int x2, int y2)
+    private static int Heuristic(
+        int x1, int y1, int x2, int y2,
+        int horizontalReachTiles, int verticalReachTiles)
     {
-        int dx = Math.Abs(x1 - x2);
-        int dy = Math.Abs(y1 - y2);
+        int dx = Math.Max(0, Math.Abs(x1 - x2) - horizontalReachTiles);
+        int dy = Math.Max(0, Math.Abs(y1 - y2) - verticalReachTiles);
         return (dx + dy) * CostEmpty;
     }
 
