@@ -217,18 +217,21 @@ internal static class MobilityTestRunner
             SetSlopeTile(x + 13, y - 1, 4);
         }),
         new("M027-half-block-step", 30, true, static (x, y) => SetHalfBlock(x + 12, y - 1)),
-        new("M041-rope-climb-up", 18, true, static (x, y) =>
+        new("M041-rope-climb-up", 17, true, static (x, y) =>
         {
-            for (int tileX = x + 15; tileX <= x + 21; tileX++)
-                SetPlatform(tileX, y - 10);
+            // Leave the top of the rope unobstructed. Climb up, then exit
+            // sideways onto a short platform rather than pushing through one.
+            SetPlatform(x + 16, y - 10);
+            SetPlatform(x + 17, y - 10);
             SetRopeColumn(x + 18, y - 9, y - 1);
         }, TargetFloorDelta: -10, RequireClimb: true),
-        new("M042-rope-climb-down", 18, true, static (x, y) =>
+        new("M042-rope-climb-down", 17, true, static (x, y) =>
         {
-            // Start inside the rope column, not on a platform above it. This
-            // forces a genuine Climb edge instead of passing Down+Jump through
-            // a one-way platform and incorrectly claiming a rope-down PASS.
+            // Begin inside the rope and descend to an adjacent platform so
+            // the final landing still has real support.
             SetRopeColumn(x + 18, y - 9, y - 1);
+            SetPlatform(x + 16, y - 3);
+            SetPlatform(x + 17, y - 3);
         }, StartCenterOffset: 18.5f, StartFloorDelta: -5,
             TargetFloorDelta: -3, RequireClimb: true),
         new("M028-zigzag-maze", 44, true, static (x, y) =>
