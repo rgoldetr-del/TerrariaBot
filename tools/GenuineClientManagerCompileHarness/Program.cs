@@ -397,23 +397,31 @@ internal static class Program
                 gapRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
             "long jump across a gap must include an explicit collision-checked run-up waypoint");
 
-        // A seven-tile vertical rise is within the planned vanilla jump envelope.
+        // The bare character reaches 98.07px (6.12 tiles), not seven full
+        // tiles. A one-way platform at row 34 is a valid six-tile landing.
         ResetSurfaceWorld();
         Terraria.Main.tileSolidTop[2] = true;
         for (int x = 0; x < 96; x++)
             Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
-        // A one-way platform directly above the player provides a physically
-        // valid seven-tile vertical landing: vanilla Jump can pass through it
-        // from below and the real client lands when the jump arc reaches it.
+        for (int x = 30; x <= 36; x++)
+            Terraria.Main.tile[x, 34] = new Terraria.Tile { type = 2, HasTile = true };
+        var tallJumpPlayer = PlayerOnFloor(33, 40);
+        var sixTileJumpRoute = SurfaceNavigator.FindRoute(
+            tallJumpPlayer, tallJumpPlayer.position.X, tallJumpPlayer.position.Y, 0f, 0f,
+            33 * 16f + 8f, 34 * 16f - 21f, 12f, 16f);
+        Require(sixTileJumpRoute != null &&
+                sixTileJumpRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
+            "bare-character surface graph must plan a six-tile vertical jump within its 6.12-tile base reach");
+
+        // Seven full tiles are above the unassisted jump reach and must be
+        // rejected unless the character later receives a mobility upgrade.
         for (int x = 30; x <= 36; x++)
             Terraria.Main.tile[x, 33] = new Terraria.Tile { type = 2, HasTile = true };
-        var tallJumpPlayer = PlayerOnFloor(33, 40);
-        var tallJumpRoute = SurfaceNavigator.FindRoute(
+        var sevenTileJumpRoute = SurfaceNavigator.FindRoute(
             tallJumpPlayer, tallJumpPlayer.position.X, tallJumpPlayer.position.Y, 0f, 0f,
             33 * 16f + 8f, 33 * 16f - 21f, 12f, 16f);
-        Require(tallJumpRoute != null &&
-                tallJumpRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
-            "bare-character surface graph must plan a jump up to seven tiles when the landing geometry is clear");
+        Require(sevenTileJumpRoute == null,
+            "bare-character surface graph must reject a seven-tile vertical rise above the vanilla jump envelope");
 
         // Platform drop-through is a dedicated movement edge and may not be
         // mistaken for walking through a one-way platform.
