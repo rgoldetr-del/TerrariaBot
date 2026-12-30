@@ -545,6 +545,24 @@ internal static class Program
                 stackedPlatformRoute.Waypoints.Count(x => x.MoveKind == SurfaceMoveKind.DropThrough) >= 2,
             "fall planning must stop at the first intermediate platform and plan a separate drop-through from it");
 
+        // If navigation begins during an existing jump arc, the initial fall
+        // estimate must use the live upward velocity and still allow a safe
+        // platform drop after the character regains its footing.
+        ResetSurfaceWorld();
+        Terraria.Main.tileSolidTop[2] = true;
+        for (int x = 20; x <= 40; x++)
+        {
+            Terraria.Main.tile[x, 10] = new Terraria.Tile { type = 2, HasTile = true };
+            Terraria.Main.tile[x, 28] = new Terraria.Tile { type = 1, HasTile = true };
+        }
+        var risingStartPlayer = PlayerOnFloor(30, 10);
+        var risingStartRoute = SurfaceNavigator.FindRoute(
+            risingStartPlayer, risingStartPlayer.position.X, risingStartPlayer.position.Y,
+            0f, -5f, 30 * 16f + 8f, 28 * 16f - 21f, 12f, 16f);
+        Require(risingStartRoute != null && risingStartRoute.StartedAirborne &&
+                risingStartRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.DropThrough),
+            "safe fall planning must account for a live upward start velocity and retain the separate platform drop-through action");
+
         // Rope links a lower floor to an elevated landing surface without assuming
         // wings, hooks, potions or any other mobility effect.
         ResetSurfaceWorld();
