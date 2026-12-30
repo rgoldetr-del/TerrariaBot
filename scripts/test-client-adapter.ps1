@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param(
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [ValidateSet("Debug", "$Configuration")]
+    [string]$Configuration = "$Configuration"
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,43 +36,43 @@ Invoke-Checked -FilePath $dotnet -Arguments @("--version")
 if (-not $SkipBuild) {
     Invoke-Checked -FilePath $dotnet -Arguments @(
         "build", "client/ClientAdapter/ClientAdapter.csproj",
-        "--configuration", "Release"
+        "--configuration", "$Configuration"
     )
 
     Invoke-Checked -FilePath $dotnet -Arguments @(
         "build", "client/ClientLauncher/ClientLauncher.csproj",
-        "--configuration", "Release"
+        "--configuration", "$Configuration"
     )
 
     Invoke-Checked -FilePath $dotnet -Arguments @(
         "build", $harnessProject,
-        "--configuration", "Release"
+        "--configuration", "$Configuration"
     )
 
     Invoke-Checked -FilePath $dotnet -Arguments @(
         "build", $runtimeHarnessProject,
-        "--configuration", "Release"
+        "--configuration", "$Configuration"
     )
 
     Invoke-Checked -FilePath $dotnet -Arguments @(
         "build", $steeringTestsProject,
-        "--configuration", "Release"
+        "--configuration", "$Configuration"
     )
 }
 
 Invoke-Checked -FilePath $dotnet -Arguments @(
     "run", "--project", $harnessProject,
-    "--configuration", "Release", "--no-build", "--", "--selftest"
+    "--configuration", "$Configuration", "--no-build", "--", "--selftest"
 )
 
 Invoke-Checked -FilePath $dotnet -Arguments @(
     "run", "--project", $runtimeHarnessProject,
-    "--configuration", "Release", "--no-build", "--", "--selftest"
+    "--configuration", "$Configuration", "--no-build", "--", "--selftest"
 )
 
 Invoke-Checked -FilePath $dotnet -Arguments @(
     "run", "--project", $steeringTestsProject,
-    "--configuration", "Release", "--no-build"
+    "--configuration", "$Configuration", "--no-build"
 )
 
 & (Join-Path $PSScriptRoot "test-genuine-client-architecture.ps1")
@@ -78,9 +80,9 @@ if ($LASTEXITCODE -ne 0) {
     throw "Genuine-client architecture check failed with exit code $LASTEXITCODE"
 }
 
-$launcher = Join-Path $repoRoot "client/ClientLauncher/bin/Release/net48/ClientLauncher.exe"
-$harness = Join-Path $repoRoot "tools/AdapterPipeHarness/bin/Release/net9.0/AdapterPipeHarness.dll"
-$runtimeHarness = Join-Path $repoRoot "tools/ClientRuntimePipeHarness/bin/Release/net9.0/ClientRuntimePipeHarness.dll"
+$launcher = Join-Path $repoRoot "client/ClientLauncher/bin/$Configuration/net48/ClientLauncher.exe"
+$harness = Join-Path $repoRoot "tools/AdapterPipeHarness/bin/$Configuration/net9.0/AdapterPipeHarness.dll"
+$runtimeHarness = Join-Path $repoRoot "tools/ClientRuntimePipeHarness/bin/$Configuration/net9.0/ClientRuntimePipeHarness.dll"
 
 Write-Host ""
 Write-Host "Build and protocol checks passed." -ForegroundColor Green
