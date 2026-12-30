@@ -563,16 +563,25 @@ internal static class SurfaceNavigator
             return false;
 
         float totalDx = to.X - from.X;
+        int direction = Math.Sign(totalDx);
         float runUp = CalculateRunUpDistance(from, to);
-        float launchX = from.X + Math.Sign(totalDx) * runUp;
+        float runUpLaunchOffset = runUp > 0f
+            ? CalculateEarliestRunUpLaunchOffset(runUp)
+            : 0f;
+        float launchX = from.X + direction * runUpLaunchOffset;
+        float runUpMarkerX = from.X + direction * runUp;
         Node launch = new Node(launchX, from.FootY, from.SupportX, from.SupportY, from.Platform, from.Rope, from.Slope);
         if (runUp > 0f)
         {
-            // The run-up is part of this edge: require continuous ground support
-            // and a collision-free player-sized corridor before the actual jump.
+            Node runUpMarker = new Node(runUpMarkerX, from.FootY,
+                from.SupportX, from.SupportY, from.Platform, from.Rope, from.Slope);
+            // The route controller may fire as early as marker - launch tolerance
+            // once measured speed is sufficient. Model that earliest launch point,
+            // but require a continuous supported corridor all the way to the marker.
             if (from.Rope || from.Slope ||
-                !CanWalk(player, map, from, launch) ||
-                !HasStableSupport(player, map, launch))
+                !CanWalk(player, map, from, runUpMarker) ||
+                !HasStableSupport(player, map, launch) ||
+                !HasStableSupport(player, map, runUpMarker))
                 return false;
         }
 
@@ -1127,6 +1136,14 @@ internal static class SurfaceNavigator
         float dx = Math.Max(0f, Math.Abs(node.X - targetX) - rangeX);
         float dy = Math.Max(0f, Math.Abs((node.FootY - 21f) - targetY) - rangeY);
         return (dx + dy) / 16f;
+    }
+
+    internal static float CalculateEarliestRunUpLaunchOffset(float runUpDistance)
+    {
+        if (!float.IsFinite(runUpDistance) || runUpDistance <= 0f)
+            return 0f;
+        return Math.Max(0f,
+            runUpDistance - GenuineClientSteering.RunUpLaunchTolerancePixels);
     }
 
     private static float CalculateRunUpDistance(Node from, Node to)
