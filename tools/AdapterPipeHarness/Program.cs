@@ -321,7 +321,11 @@ internal static class Program
                 JumpCounter = 8,
                 ReleaseJump = false,
                 OnWrongGround = false,
-                Sliding = false
+                Sliding = false,
+                Wet = true,
+                HoneyWet = false,
+                LavaWet = false,
+                GravDir = -1f
             };
             TelemetryDto decodedTelemetry = JsonCodec.Deserialize<TelemetryDto>(
                 JsonCodec.Serialize(telemetry));
@@ -340,7 +344,9 @@ internal static class Program
                 decodedTelemetry.JumpHeight != 15 ||
                 decodedTelemetry.JumpCounter != 8 ||
                 decodedTelemetry.ReleaseJump || decodedTelemetry.OnWrongGround ||
-                decodedTelemetry.Sliding)
+                decodedTelemetry.Sliding || !decodedTelemetry.Wet ||
+                decodedTelemetry.HoneyWet || decodedTelemetry.LavaWet ||
+                decodedTelemetry.GravDir != -1f)
                 throw new InvalidOperationException("Input and movement telemetry did not round-trip.");
 
             var adapterConfig = new AdapterConfig
