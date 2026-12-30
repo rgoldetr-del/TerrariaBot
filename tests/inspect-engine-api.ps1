@@ -169,7 +169,7 @@ foreach ($reportPath in $reports) {
     foreach ($body in $playerInputBodies) {
         Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
         $instructions = @($body.Instructions)
-        if ($body.Method -match 'Terraria.GameInput.PlayerInput::UpdateInput\\(') {
+        if ($body.Method -match 'Terraria.GameInput.PlayerInput::UpdateInput\(') {
             foreach ($instruction in $instructions) {
                 Write-Output ("  {0}" -f $instruction)
             }
