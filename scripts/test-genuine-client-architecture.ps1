@@ -183,6 +183,7 @@ try {
         'MaxFallSpeed = 10f',
         'MaxFallFrames = 90f',
         'MaxSafeDrop = 320f',
+        'velocityY < -0.15f || velocityY > 0.65f',
         'MaxSegmentSpanPixels = 96f \* 16f',
         'map\.HasSupportBelow',
         'map\.IntersectsSolid',
@@ -200,7 +201,8 @@ try {
         $manager -notmatch 'jumpRequested' -or
         $manager -notmatch 'Down = dropPressed' -or
         $manager -notmatch 'Up = targetY' -or
-        $manager -notmatch 'intermediateSegment') {
+        $manager -notmatch 'intermediateSegment' -or
+        $manager -notmatch 'verticalVelocity < -0.15f || verticalVelocity > 0.65f') {
         throw 'Genuine client movement must execute surface waypoints using live telemetry and real directional/jump/drop inputs.'
     }
     if ($steering -notmatch 'bool wantsSustainedClimb\s*=\s*jumpRequested\s*\|\|' -or
