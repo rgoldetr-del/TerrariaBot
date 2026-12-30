@@ -420,7 +420,10 @@ internal static class SurfaceNavigator
             return true;
         }
 
-        if (Math.Abs(dx) <= 24f && Math.Abs(dy) <= WalkHeightDelta &&
+        // Prefer one collision-checked continuous walk edge across the whole
+        // local horizon. This avoids testing dozens of ballistic jumps between
+        // points on the same supported floor.
+        if (Math.Abs(dx) <= MaxJumpHorizontal && Math.Abs(dy) <= WalkHeightDelta &&
             CanWalk(player, map, from, to))
         {
             move = SurfaceMoveKind.Walk;
