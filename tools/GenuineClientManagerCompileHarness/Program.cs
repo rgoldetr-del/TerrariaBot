@@ -201,7 +201,8 @@ internal static class Program
             Terraria.Main.tile[x, 34] = new Terraria.Tile { type = 2, HasTile = true };
 
         var player = PlayerOnFloor(19, 40);
-        float targetCenterX = 23 * 16f + 8f;
+        player.position.X += 8f; // Center the 20px hitbox at the floor tile's right edge.
+        float targetCenterX = 24 * 16f;
         float targetCenterY = 34 * 16f - player.height * 0.5f;
         var fromRestRoute = SurfaceNavigator.FindRoute(
             player, player.position.X, player.position.Y, 0f, 0f,
@@ -210,6 +211,14 @@ internal static class Program
             "surface graph must reject a 64px near-maximum-rise jump from rest when vanilla air acceleration can cover only about 40px; " +
             restDiagnostic + (fromRestRoute == null ? string.Empty : " route=[" +
                 string.Join(";", fromRestRoute.Waypoints) + "]"));
+
+        var launchedRoute = SurfaceNavigator.FindRoute(
+            player, player.position.X, player.position.Y, 2.5f, 0f,
+            targetCenterX, targetCenterY, 12f, 16f, out string launchedDiagnostic);
+        Require(launchedRoute != null &&
+                launchedRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
+            "the same jump may be accepted when live telemetry confirms launch speed and the landing hitbox has stable support; " +
+            launchedDiagnostic);
 
     }
 
