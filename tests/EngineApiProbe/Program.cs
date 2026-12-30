@@ -22,7 +22,7 @@ internal static class Program
         "itemcheck", "useitem", "checkmana", "newprojectile",
         "projectile", "strike", "checkdead", "ai", "spawn",
         "inworld", "placetile", "killtile", "initialize",
-        "dedserv", "playerinput", "triggers", "mount", "grapple",
+        "dedserv", "playerinput", "triggers", "cursorisbusy", "currentinputmode", "mount", "grapple",
         "wing", "accessor", "buff", "equipment"
     ];
 
@@ -52,6 +52,7 @@ internal static class Program
         new("Terraria.GameInput.Triggers", "client control trigger state"),
         new("Terraria.GameInput.TriggersPack", "trigger collection reset and key state"),
         new("Terraria.GameInput.TriggersSet", "trigger values and key status backing store"),
+        new("Terraria.GameInput.InputMode", "input modes and movement-copy gating"),
         new("Terraria.ID.ItemID", "item identifiers"),
         new("Terraria.ID.NPCID", "NPC identifiers")
     ];
@@ -188,10 +189,10 @@ internal static class Program
             }
 
             var fields = type.Fields
-                .Where(field => type.FullName == "Terraria.ID.MessageID" ||
+                .Where(field => type.IsEnum || type.FullName == "Terraria.ID.MessageID" ||
                     ContainsAny(field.Name, InterestingFieldFragments))
                 .OrderBy(field => field.Name, StringComparer.Ordinal)
-                .Take(type.FullName == "Terraria.ID.MessageID" ? 512 : 160)
+                .Take(type.FullName == "Terraria.ID.MessageID" ? 512 : type.IsEnum ? 128 : 160)
                 .Select(field => new FieldReport(
                     field.Name,
                     field.FieldType.FullName,
@@ -355,6 +356,11 @@ internal static class Program
             "Terraria.GameInput.PlayerInput::KeyboardInput",
             "Terraria.GameInput.PlayerInput::GamePadInput",
             "Terraria.GameInput.PlayerInput::PostInput",
+            "Terraria.GameInput.PlayerInput::get_CursorIsBusy",
+            "Terraria.GameInput.PlayerInput::get_CurrentInputMode",
+            "Terraria.GameInput.PlayerInput::get_InBuildingMode",
+            "Terraria.GameInput.TriggersSet::CopyInto",
+            "Terraria.GameInput.TriggersSet::CopyIntoDuringChat",
             "Terraria.Main::DoUpdateInWorld",
             "Terraria.Main::DoUpdateInWorld_Inner",
             "Terraria.Main::UpdateWorld_Players",
