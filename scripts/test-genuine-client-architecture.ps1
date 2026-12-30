@@ -156,14 +156,13 @@ try {
         $navigationMap -notmatch 'return new NavigationMap\(left, top, right, bottom\)') {
         throw 'Navigation map must preserve hammered tile geometry and liquid metadata.'
     }
-    if ($pathFinder -notmatch 'NavigationMap\.Capture' -or
-        $pathFinder -notmatch 'map\.IntersectsSolid' -or
-        $pathFinder -notmatch 'map\.HasSupportBelow' -or
-        $pathFinder -notmatch 'Collision\.LavaCollision') {
-        throw 'Pathfinding must use captured tile geometry for body clearance and landing support, plus vanilla lava collision checks.'
-    }
-
     $surfaceNavigator = Get-Content 'plugin/TerrariaBot/SurfaceNavigator.cs' -Raw
+    if ($surfaceNavigator -notmatch 'NavigationMap\.Capture' -or
+        $surfaceNavigator -notmatch 'map\.IntersectsSolid' -or
+        $surfaceNavigator -notmatch 'map\.HasSupportBelow' -or
+        $surfaceNavigator -notmatch 'Collision\.LavaCollision') {
+        throw 'Surface navigation must use captured tile geometry for body clearance and landing support, plus vanilla lava collision checks.'
+    }
     $manager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
     foreach ($required in @(
