@@ -286,11 +286,36 @@ foreach ($reportPath in $reports) {
                 }
                 if ($targetIndex -ge 0) {
                     Write-Output ("MESSAGE_ID {0} (switch slot {1}) entry:" -f $candidateMessageId, $candidateSlot)
-                    $end = [Math]::Min($instructions.Length - 1, $targetIndex + 120)
+
+                    # The handler normally runs until the next distinct switch
+                    # target in IL order. Dump the complete case range instead
+                    # of a fixed 120-instruction excerpt.
+                    $nextTargetOffsets = @(
+                        $switchTargets |
+                            Where-Object { $_ -gt $targetOffset } |
+                            Sort-Object -Unique
+                    )
+                    $end = $instructions.Length - 1
+                    if ($nextTargetOffsets.Count -gt 0) {
+                        $nextTargetOffset = [int]$nextTargetOffsets[0]
+                        for ($scan = $targetIndex + 1; $scan -lt $instructions.Length; $scan++) {
+                            if ($instructions[$scan] -match ("^IL_{0:x4}:" -f $nextTargetOffset)) {
+                                $end = $scan - 1
+                                Write-Output ("  [handler range ends before next switch target IL_{0:x4}]" -f $nextTargetOffset)
+                                break
+                            }
+                        }
+                    }
+
                     for ($near = $targetIndex; $near -le $end; $near++) {
                         Write-Output ("  {0}" -f $instructions[$near])
                     }
-                    Write-Output '  ...'
+                    if ($end -lt $instructions.Length - 1) {
+                        Write-Output '  [end of selected switch case]'
+                    }
+                    else {
+                        Write-Output '  [reached end of method; no later switch target found]'
+                    }
                 }
                 else {
                     Write-Warning ("Could not find IL target IL_{0:x4} for message ID {1} / slot {2}." -f $targetOffset, $candidateMessageId, $candidateSlot)
