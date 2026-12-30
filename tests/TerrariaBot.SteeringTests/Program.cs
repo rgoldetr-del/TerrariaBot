@@ -704,6 +704,16 @@ internal static class Program
         float recovered = store.GetSnapshot("bot-a", world)
             .GetLandingCostAdjustment(160f, 320f, "Fall", now);
         Require(recovered < 0f, "successful use must earn a small route-cost preference and clear one failure");
+        Require(store.TryGetLastSafeSpot("bot-a", world, out NavigationSafeSpot safeSpot) &&
+                Math.Abs(safeSpot.CenterX - 160f) < 0.01f &&
+                Math.Abs(safeSpot.FootY - 320f) < 0.01f,
+            "a grounded successful landing must become the remembered safe recovery surface");
+
+        store.RecordLandingOutcome("bot-a", world, 200f, 360f, "Fall",
+            success: true, utcNow: now, grounded: false);
+        Require(store.TryGetLastSafeSpot("bot-a", world, out NavigationSafeSpot unchangedSafeSpot) &&
+                Math.Abs(unchangedSafeSpot.CenterX - 160f) < 0.01f,
+            "an airborne waypoint must never overwrite the last safe surface");
 
         NavigationFrontierCandidate[] initialFrontiers = store.GetFrontierCandidates(
             "bot-a", world, 100, 200).ToArray();

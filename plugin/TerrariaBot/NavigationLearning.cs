@@ -20,12 +20,22 @@ internal sealed class NavigationFrontierMemory
     public DateTime LastVisitedUtc { get; set; }
 }
 
+internal sealed class NavigationSafeSpotMemory
+{
+    public float CenterX { get; set; }
+    public float FootY { get; set; }
+    public DateTime UpdatedUtc { get; set; }
+}
+
+internal readonly record struct NavigationSafeSpot(float CenterX, float FootY, DateTime UpdatedUtc);
+
 internal sealed class NavigationLearningDocument
 {
     public int SchemaVersion { get; set; } = 1;
     public string WorldKey { get; set; } = "";
     public Dictionary<string, NavigationLandingMemory> Landings { get; set; } = new();
     public Dictionary<string, NavigationFrontierMemory> Frontiers { get; set; } = new();
+    public NavigationSafeSpotMemory? LastSafeSpot { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTime LastSavedUtc { get; set; }
 }
@@ -111,9 +121,29 @@ internal sealed class NavigationLearningStore
             return new NavigationLearningSnapshot(GetDocumentLocked(botName, worldKey).Landings);
     }
 
+    internal bool TryGetLastSafeSpot(
+        string botName, string worldKey, out NavigationSafeSpot safeSpot)
+    {
+        lock (_gate)
+        {
+            NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
+            NavigationSafeSpotMemory? memory = document.LastSafeSpot;
+            if (memory == null || !float.IsFinite(memory.CenterX) ||
+                !float.IsFinite(memory.FootY) || memory.UpdatedUtc == DateTime.MinValue ||
+                DateTime.UtcNow - memory.UpdatedUtc > TimeSpan.FromDays(30))
+            {
+                safeSpot = default;
+                return false;
+            }
+
+            safeSpot = new NavigationSafeSpot(memory.CenterX, memory.FootY, memory.UpdatedUtc);
+            return true;
+        }
+    }
+
     internal void RecordLandingOutcome(
         string botName, string worldKey, float centerX, float footY,
-        string moveKind, bool success, DateTime? utcNow = null)
+        string moveKind, bool success, DateTime? utcNow = null, bool grounded = true)
     {
         if (string.IsNullOrWhiteSpace(botName) ||
             !float.IsFinite(centerX) || !float.IsFinite(footY) ||
@@ -137,6 +167,16 @@ internal sealed class NavigationLearningStore
                 memory.Successes = Math.Min(1000, memory.Successes + 1);
                 memory.LastSuccessUtc = now;
                 memory.Failures = Math.Max(0, memory.Failures - 1);
+
+                if (grounded && moveKind is "Walk" or "Jump" or "Fall" or "DropThrough")
+                {
+                    document.LastSafeSpot = new NavigationSafeSpotMemory
+                    {
+                        CenterX = centerX,
+                        FootY = footY,
+                        UpdatedUtc = now
+                    };
+                }
             }
             else
             {
@@ -409,11 +449,20 @@ internal static class NavigationLearning
             return _store.GetFrontierCandidates(botName, worldKey, centerTileX, centerTileY);
     }
 
-    internal static void RecordLandingOutcome(
-        string botName, string worldKey, float centerX, float footY, string moveKind, bool success)
+    internal static bool TryGetLastSafeSpot(
+        string botName, string worldKey, out NavigationSafeSpot safeSpot)
     {
         lock (Gate)
-            _store.RecordLandingOutcome(botName, worldKey, centerX, footY, moveKind, success);
+            return _store.TryGetLastSafeSpot(botName, worldKey, out safeSpot);
+    }
+
+    internal static void RecordLandingOutcome(
+        string botName, string worldKey, float centerX, float footY,
+        string moveKind, bool success, bool grounded = true)
+    {
+        lock (Gate)
+            _store.RecordLandingOutcome(
+                botName, worldKey, centerX, footY, moveKind, success, grounded: grounded);
     }
 
     internal static void RecordFrontierAttempt(

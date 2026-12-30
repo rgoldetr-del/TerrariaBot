@@ -73,6 +73,9 @@ internal static class GenuineClientManager
         internal int RouteReplans;
         internal int RoutePlanFailures;
         internal bool RouteTerminalFailure;
+        internal bool RecoveryGoalActive;
+        internal Microsoft.Xna.Framework.Point RecoveryGoal;
+        internal Microsoft.Xna.Framework.Point RecoveryBlockedGoal;
         internal DateTime DropPulseUntilUtc;
         internal DateTime NextDropUtc;
         internal long LastDriveDiagnosticUtcTicks;
@@ -573,6 +576,7 @@ internal static class GenuineClientManager
             entry.RoutePlanFailures = 0;
             entry.RouteTerminalFailure = false;
             entry.RoutePlanned = false;
+            entry.RecoveryGoalActive = false;
         }
 
         AdapterInput input;
@@ -770,6 +774,14 @@ internal static class GenuineClientManager
     {
         input = default;
         arrived = false;
+        if (entry.RecoveryGoalActive)
+        {
+            kind = "recovery";
+            target = entry.RecoveryGoal;
+            approach = false;
+            horizontalStopDistance = 20f;
+        }
+
         float clientCenterX = clientX + player.width * 0.5f;
         float clientCenterY = clientY + player.height * 0.5f;
         float clientFeetY = clientY + player.height;
@@ -796,7 +808,13 @@ internal static class GenuineClientManager
         }
 
         if (entry.RouteTerminalFailure || entry.Route == null)
+        {
+            if (!entry.RecoveryGoalActive &&
+                TryStartSafeRecovery(entry, player, clientX, clientY,
+                    clientVelocityX, clientVelocityY, target, now))
+                return false;
             return false;
+        }
 
         // A jump may land on an intermediate raised surface even when the
         // planned destination is lower. That is a valid new stance, not a
@@ -821,6 +839,10 @@ internal static class GenuineClientManager
 
                 if (GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(entry.RouteReplans))
                 {
+                    if (TryStartSafeRecovery(entry, player, clientX, clientY,
+                        clientVelocityX, clientVelocityY, target, now))
+                        return false;
+
                     entry.Route = null;
                     entry.RouteTerminalFailure = true;
                     entry.RouteLastPlanUtcTicks = now.Ticks;
@@ -878,7 +900,9 @@ internal static class GenuineClientManager
                 NavigationLearning.RecordLandingOutcome(
                     entry.Name,
                     NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY),
-                    waypoint.CenterX, waypoint.FootY, waypoint.MoveKind.ToString(), success: true);
+                    waypoint.CenterX, waypoint.FootY, waypoint.MoveKind.ToString(),
+                    success: true,
+                    grounded: IsGrounded(player, clientX, clientY, clientVelocityY));
 
             entry.RouteIndex++;
             entry.RouteLastProgressUtcTicks = now.Ticks;
@@ -906,6 +930,20 @@ internal static class GenuineClientManager
                 : kind == "fight" ? 280f : 40f;
             arrived = Math.Abs(targetX - clientCenterX) <= rangeX &&
                       Math.Abs(targetY - clientCenterY) <= rangeY;
+
+            if (arrived && entry.RecoveryGoalActive)
+            {
+                Microsoft.Xna.Framework.Point blockedGoal = entry.RecoveryBlockedGoal;
+                entry.RecoveryGoalActive = false;
+                entry.Route = null;
+                entry.RoutePlanned = false;
+                entry.RouteTerminalFailure = true;
+                entry.RouteLastPlanUtcTicks = now.Ticks;
+                NeedsDriver.MarkNavigationBlocked(entry.Name, blockedGoal.X, blockedGoal.Y);
+                Plugin.Log($"[genuine-client] recovered to last safe surface name='{entry.Name}' safe=({target.X},{target.Y}); original target blocked=({blockedGoal.X},{blockedGoal.Y})");
+                arrived = false;
+                return false;
+            }
 
             if (!arrived &&
                 (entry.RouteIntermediateSegment ||
@@ -962,6 +1000,10 @@ internal static class GenuineClientManager
 
             if (GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(entry.RouteReplans))
             {
+                if (TryStartSafeRecovery(entry, player, clientX, clientY,
+                    clientVelocityX, clientVelocityY, target, now))
+                    return false;
+
                 entry.Route = null;
                 entry.RouteTerminalFailure = true;
                 entry.RouteLastPlanUtcTicks = now.Ticks;
@@ -981,6 +1023,61 @@ internal static class GenuineClientManager
                 horizontalStopDistance, now);
 
         return entry.Route != null;
+    }
+
+    private static bool TryStartSafeRecovery(
+        RuntimeEntry entry,
+        Player player,
+        float clientX,
+        float clientY,
+        float clientVelocityX,
+        float clientVelocityY,
+        Microsoft.Xna.Framework.Point blockedGoal,
+        DateTime now)
+    {
+        if (entry.RecoveryGoalActive)
+            return false;
+
+        string worldKey = NavigationLearning.WorldKey(
+            Main.worldName, Main.maxTilesX, Main.maxTilesY);
+        if (!NavigationLearning.TryGetLastSafeSpot(entry.Name, worldKey, out NavigationSafeSpot safeSpot))
+            return false;
+
+        float centerX = clientX + player.width * 0.5f;
+        float feetY = clientY + player.height;
+        if (Math.Abs(safeSpot.CenterX - centerX) <= 28f &&
+            Math.Abs(safeSpot.FootY - feetY) <= 40f)
+            return false;
+
+        int safeTileX = (int)Math.Floor((safeSpot.CenterX - 8f) / 16f);
+        int safeTileY = (int)Math.Floor((safeSpot.FootY - player.height * 0.5f - 8f) / 16f);
+        if (!WorldGen.InWorld(safeTileX, safeTileY, 4))
+            return false;
+
+        var safeTarget = new Microsoft.Xna.Framework.Point(safeTileX, safeTileY);
+        entry.RecoveryGoalActive = true;
+        entry.RecoveryGoal = safeTarget;
+        entry.RecoveryBlockedGoal = blockedGoal;
+        entry.Route = null;
+        entry.RoutePlanned = false;
+        entry.RouteTerminalFailure = false;
+        entry.RoutePlanFailures = 0;
+        entry.RouteReplans = 0;
+
+        PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
+            "recovery", safeTarget, approach: false, now);
+        if (entry.RouteTerminalFailure || entry.Route == null)
+        {
+            entry.RecoveryGoalActive = false;
+            entry.Route = null;
+            entry.RoutePlanned = false;
+            entry.RouteTerminalFailure = false;
+            return false;
+        }
+
+        NeedsDriver.MarkNavigationBlocked(entry.Name, blockedGoal.X, blockedGoal.Y);
+        Plugin.Log($"[genuine-client] recovery route planned name='{entry.Name}' from=({centerX:0.0},{feetY:0.0}) to-last-safe=({safeSpot.CenterX:0.0},{safeSpot.FootY:0.0}) original-target=({blockedGoal.X},{blockedGoal.Y})");
+        return true;
     }
 
     private static float GetRouteWaypointDistance(

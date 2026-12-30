@@ -417,6 +417,14 @@ try {
         $navigationMap -notmatch 'Unknown cells must never be interpreted as support') {
         throw 'Missing tile data must block navigation and must never be accepted as walkable air or a landing support.'
     }
+    if ($learning -notmatch 'TryGetLastSafeSpot' -or
+        $learning -notmatch 'LastSafeSpot' -or
+        $manager -notmatch 'TryStartSafeRecovery' -or
+        $manager -notmatch 'RecoveryGoalActive' -or
+        $manager -notmatch 'NavigationLearning\.TryGetLastSafeSpot' -or
+        $manager -notmatch 'recovered to last safe surface') {
+        throw 'Bounded recovery must return only to a previously verified safe landing using the production surface planner.'
+    }
     if ($manager -match 'PathFinder\.' -or $needs -match 'PathFinder\.') {
         throw 'The legacy tile-center A* planner must not remain in any live navigation or goal-selection path.'
     }
