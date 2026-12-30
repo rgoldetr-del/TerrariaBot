@@ -369,6 +369,38 @@ internal static class Program
         Require(fallingEdgeRoute != null && fallingEdgeRoute.StartedAirborne,
             "positive client vertical velocity must mark an edge departure airborne even while the tile probe still detects two pixels of support");
 
+        // An airborne start must land on a real lower surface before the graph
+        // is allowed to request a later jump. It must not "jump from the air"
+        // merely because the initial tile probe still overlaps the ledge.
+        ResetSurfaceWorld();
+        Terraria.Main.tileSolidTop[2] = true;
+        Terraria.Main.tile[20, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        for (int x = 22; x <= 38; x++)
+            Terraria.Main.tile[x, 43] = new Terraria.Tile { type = 1, HasTile = true };
+        for (int x = 32; x <= 38; x++)
+            Terraria.Main.tile[x, 37] = new Terraria.Tile { type = 2, HasTile = true };
+        var airborneLaunchPlayer = new Terraria.Player
+        {
+            position = new Microsoft.Xna.Framework.Vector2(20 * 16 + 14, 40 * 16 - 42)
+        };
+        var fallThenJumpRoute = SurfaceNavigator.FindRoute(
+            airborneLaunchPlayer, airborneLaunchPlayer.position.X,
+            airborneLaunchPlayer.position.Y, 0f, 1f,
+            35 * 16f + 8f, 35 * 16f + 8f, 12f, 16f);
+        Require(fallThenJumpRoute != null,
+            "surface graph must recover an airborne edge start and route through the lower landing to the raised platform");
+        int firstFallIndex = -1;
+        int firstJumpIndex = -1;
+        for (int i = 0; i < fallThenJumpRoute!.Waypoints.Count; i++)
+        {
+            if (firstFallIndex < 0 && fallThenJumpRoute.Waypoints[i].MoveKind == SurfaceMoveKind.Fall)
+                firstFallIndex = i;
+            if (firstJumpIndex < 0 && fallThenJumpRoute.Waypoints[i].MoveKind == SurfaceMoveKind.Jump)
+                firstJumpIndex = i;
+        }
+        Require(firstFallIndex >= 0 && firstJumpIndex > firstFallIndex,
+            "an airborne start must execute a fall/landing transition before any subsequent jump edge");
+
         // An isolated one-block obstacle requires a jump, not walking through solid.
         ResetSurfaceWorld();
         for (int x = 0; x < 96; x++)
