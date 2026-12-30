@@ -849,7 +849,8 @@ internal static class MobilityTestRunner
                 session.NextDropPulseTick = session.ScenarioTicks + 18;
             }
 
-            AdapterInput fall = SteerTowardWaypoint(session, next, centerX, grounded, jumpRequested: false);
+            AdapterInput fall = SteerTowardWaypoint(
+                session, next, centerX, centerY, grounded, jumpRequested: false);
             bool drop = session.ScenarioTicks < session.DropPulseUntilTick;
             return fall with { Down = drop, Jump = drop };
         }
