@@ -392,10 +392,11 @@ internal static class Program
         var ropePlayer = PlayerOnFloor(30, 40);
         var ropeRoute = SurfaceNavigator.FindRoute(
             ropePlayer, ropePlayer.position.X, ropePlayer.position.Y, 0f, 0f,
-            30 * 16f + 8f, 20 * 16f - 21f, 12f, 16f);
+            30 * 16f + 8f, 20 * 16f - 21f, 12f, 16f,
+            out string ropeDiagnostic);
         Require(ropeRoute != null &&
                 ropeRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Climb),
-            "surface graph must use a continuous rope to climb to an elevated platform");
+            "surface graph must use a continuous rope to climb to an elevated platform; " + ropeDiagnostic);
 
         // A full-height solid wall remains impassable for a bare character.
         ResetSurfaceWorld();
