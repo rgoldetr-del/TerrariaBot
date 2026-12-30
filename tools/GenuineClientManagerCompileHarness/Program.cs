@@ -193,10 +193,10 @@ internal static class Program
         // dx/2.5 shortcut incorrectly admitted this 64px transition.
         ResetSurfaceWorld();
         Terraria.Main.tileSolidTop[2] = true;
-        // Only one floor tile remains beneath the start. Its player-sized
-        // support corridor is shorter than 48px, so the graph cannot invent
-        // a backward walk to manufacture a run-up before this jump.
+        // Two adjacent floor tiles give the start a stable player-sized stance,
+        // but the 32px support corridor is too short to manufacture a 48px run-up.
         Terraria.Main.tile[19, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        Terraria.Main.tile[20, 40] = new Terraria.Tile { type = 1, HasTile = true };
         for (int x = 24; x <= 30; x++)
             Terraria.Main.tile[x, 34] = new Terraria.Tile { type = 2, HasTile = true };
 
@@ -213,7 +213,13 @@ internal static class Program
             restDiagnostic + (fromRestRoute == null ? string.Empty : " route=[" +
                 string.Join(";", fromRestRoute.Waypoints) + "]"));
 
-
+        var launchedRoute = SurfaceNavigator.FindRoute(
+            player, player.position.X, player.position.Y, 2.5f, 0f,
+            targetCenterX, targetCenterY, 12f, 16f, out string launchedDiagnostic);
+        Require(launchedRoute != null &&
+                launchedRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
+            "the same jump may be accepted when live telemetry confirms launch speed from a stable stance; " +
+            launchedDiagnostic);
     }
 
     private static void RunGatherSurfaceApproachSelfTest()
