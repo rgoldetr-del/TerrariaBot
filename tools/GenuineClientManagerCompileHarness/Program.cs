@@ -409,6 +409,24 @@ internal static class Program
                 platformRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.DropThrough),
             "route through a one-way platform must explicitly request Down+Jump drop-through");
 
+        // A fall must land on the first intermediate platform, then issue a
+        // second drop-through instead of pretending that the lower floor is hit.
+        ResetSurfaceWorld();
+        Terraria.Main.tileSolidTop[2] = true;
+        for (int x = 25; x <= 35; x++)
+        {
+            Terraria.Main.tile[x, 30] = new Terraria.Tile { type = 2, HasTile = true };
+            Terraria.Main.tile[x, 34] = new Terraria.Tile { type = 2, HasTile = true };
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        }
+        var stackedPlatformPlayer = PlayerOnFloor(30, 30);
+        var stackedPlatformRoute = SurfaceNavigator.FindRoute(
+            stackedPlatformPlayer, stackedPlatformPlayer.position.X, stackedPlatformPlayer.position.Y, 0f, 0f,
+            30 * 16f + 8f, 40 * 16f - 21f, 12f, 16f);
+        Require(stackedPlatformRoute != null &&
+                stackedPlatformRoute.Waypoints.Count(x => x.MoveKind == SurfaceMoveKind.DropThrough) >= 2,
+            "fall planning must stop at the first intermediate platform and plan a separate drop-through from it");
+
         // Rope links a lower floor to an elevated landing surface without assuming
         // wings, hooks, potions or any other mobility effect.
         ResetSurfaceWorld();
