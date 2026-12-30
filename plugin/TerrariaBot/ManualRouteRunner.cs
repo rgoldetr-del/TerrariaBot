@@ -234,7 +234,10 @@ internal static class ManualRouteRunner
             ? string.Empty
             : $" Отчёт: {challenge.ReportPath}";
         string elapsed = challenge.RunStartedUtc.HasValue
-            ? $" длительность={(challenge.FinishedUtc ?? DateTimeOffset.UtcNow) - challenge.RunStartedUtc.Value:mm\:ss}."
+            ? " длительность=" +
+              (challenge.FinishedUtc ?? DateTimeOffset.UtcNow)
+                  .Subtract(challenge.RunStartedUtc.Value)
+                  .ToString(@"mm\:ss", System.Globalization.CultureInfo.InvariantCulture) + "."
             : string.Empty;
         return $"Трасса: {challenge.Phase}; бот={challenge.BotName}; старт=({challenge.StartX},{challenge.StartY}); финиш={finish}; состояние={challenge.LastState}/{challenge.LastAction}.{elapsed}{position}{report}";
     }
