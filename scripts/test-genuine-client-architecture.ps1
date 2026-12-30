@@ -116,6 +116,7 @@ try {
         'M038-world-changes-mid-route',
         'M039-start-with-rightward-momentum',
         'M041-rope-climb-up',
+        'RequireRopeExitJump: true',
         'M042-rope-climb-down'
     )) {
         if (-not $mobilityRunner.Contains($requiredScenario)) {
@@ -147,6 +148,8 @@ try {
         $mobilityRunner -notmatch 'Action<int, int, int>\? BeforeTick' -or
         $mobilityRunner -notmatch 'scenario\.BeforeTick\?\.Invoke' -or
         $mobilityRunner -notmatch 'scenario\.RequireStopped' -or
+        $mobilityRunner -notmatch 'scenario\.RequireRopeExitJump' -or
+        $mobilityRunner -notmatch 'waypoint\.MoveKind == SurfaceMoveKind\.Jump' -or
         $mobilityRunner -notmatch 'Math\.Abs\(player\.velocity\.X\) <= 0\.8f' -or
         $mobilityRunner -notmatch 'scenario\.Seed' -or
         $mobilityRunner -notmatch 'session\.RecoveryReplans' -or
