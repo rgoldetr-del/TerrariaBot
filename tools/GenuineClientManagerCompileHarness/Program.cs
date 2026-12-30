@@ -258,6 +258,37 @@ internal static class Program
         Require(safeRoute == null, "no-dig A* must reject a full-height solid barrier");
         var legacyRoute = PathFinder.FindPath(player, start, farTarget, allowDigging: true);
         Require(legacyRoute != null, "legacy dig-capable A* should keep its prior ability to plan through breakable solids");
+
+        // This A* is only a candidate prefilter now. Its reach bounds must not
+        // undercut what the genuine surface graph can execute for a naked body.
+        ResetSurfaceWorld();
+        Terraria.Main.tileSolidTop[2] = true;
+        for (int x = 0; x < 96; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        for (int x = 30; x <= 36; x++)
+            Terraria.Main.tile[x, 34] = new Terraria.Tile { type = 2, HasTile = true };
+        var tallPrefilterPlayer = PlayerOnFloor(10, 40);
+        var sixTilePrefilter = PathFinder.FindPath(
+            tallPrefilterPlayer, new Microsoft.Xna.Framework.Point(10, 38),
+            new Microsoft.Xna.Framework.Point(33, 32), allowDigging: false);
+        Require(sixTilePrefilter != null,
+            "legacy candidate prefilter must not reject a six-tile rise the naked surface graph can execute");
+
+        // Candidate prefilter must also allow the surface graph's safe 20-tile
+        // drop budget, while the live graph performs the exact ballistic check.
+        ResetSurfaceWorld();
+        Terraria.Main.tileSolidTop[2] = true;
+        for (int x = 20; x <= 40; x++)
+        {
+            Terraria.Main.tile[x, 10] = new Terraria.Tile { type = 2, HasTile = true };
+            Terraria.Main.tile[x, 28] = new Terraria.Tile { type = 1, HasTile = true };
+        }
+        var longDropPrefilterPlayer = PlayerOnFloor(30, 10);
+        var longDropPrefilter = PathFinder.FindPath(
+            longDropPrefilterPlayer, new Microsoft.Xna.Framework.Point(30, 8),
+            new Microsoft.Xna.Framework.Point(30, 26), allowDigging: false);
+        Require(longDropPrefilter != null,
+            "legacy candidate prefilter must not reject an 18-tile safe platform drop handled by the surface graph");
     }
 
     private static void RunGatherSurfaceApproachSelfTest()
