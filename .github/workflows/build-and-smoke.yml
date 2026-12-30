@@ -116,6 +116,10 @@ jobs:
           $mobility = Get-Content 'plugin/TerrariaBot/MobilityTestRunner.cs' -Raw
           foreach ($required in @(
             'TryFindSafeArena(',
+            'int verticalStride = Math.Max(1, ArenaHeight / 2)',
+            'var floorCandidates = new List<int>()',
+            'foreach (int floorY in floorCandidates)',
+            'selectedFloorY = floorY',
             'FindActiveEntityInArena(GetArenaBounds(originX, floorY))',
             'FindUnsafeTileInArena(originX, floorY)',
             'CaptureTiles(originX, floorY - ArenaAboveTiles, ArenaWidth, ArenaHeight)',
@@ -125,10 +129,14 @@ jobs:
               throw "Mobility runner is missing a required safe-arena/snapshot/restore guard: $required"
             }
           }
-          $arenaSearch = $mobility.IndexOf('TryFindSafeArena(preferredOriginX')
+          $arenaSearch = $mobility.IndexOf('TryFindSafeArena(')
           $arenaSnapshot = $mobility.IndexOf('CaptureTiles(originX, floorY - ArenaAboveTiles, ArenaWidth, ArenaHeight)')
           if ($arenaSearch -lt 0 -or $arenaSnapshot -lt $arenaSearch) {
             throw 'Mobility runner must find and validate a safe arena before snapshotting or changing tiles.'
+          }
+          if ($mobility.IndexOf('foreach (int floorY in floorCandidates)', $arenaSearch) -lt 0 -or
+              $mobility.IndexOf('selectedFloorY = floorY', $arenaSearch) -lt 0) {
+            throw 'Mobility runner must scan vertical positions and retain the selected floor level.'
           }
 
           $panel = Get-Content 'scripts/terrariabot-control-panel.ps1' -Raw
