@@ -411,6 +411,12 @@ try {
         throw 'Navigation memory must persist per bot/world, bias but never override physical route checks, and replace random exploration with learned frontier candidates.'
     }
 
+    if ($navigationMap -notmatch 'internal readonly bool Known' -or
+        $navigationMap -notmatch 'if \(!tile\.Known\)\s*return true' -or
+        $navigationMap -notmatch 'IntersectsUnknown' -or
+        $navigationMap -notmatch 'Unknown cells must never be interpreted as support') {
+        throw 'Missing tile data must block navigation and must never be accepted as walkable air or a landing support.'
+    }
     if ($manager -match 'PathFinder\.' -or $needs -match 'PathFinder\.') {
         throw 'The legacy tile-center A* planner must not remain in any live navigation or goal-selection path.'
     }

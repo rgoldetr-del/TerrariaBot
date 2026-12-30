@@ -27,6 +27,7 @@ internal enum NavigationTileShape : byte
 /// </summary>
 internal readonly struct NavigationTile
 {
+    internal readonly bool Known;
     internal readonly ushort Type;
     internal readonly bool Active;
     internal readonly bool Actuated;
@@ -41,6 +42,7 @@ internal readonly struct NavigationTile
     internal readonly NavigationTileShape Shape;
 
     private NavigationTile(
+        bool known,
         ushort type,
         bool active,
         bool actuated,
@@ -54,6 +56,7 @@ internal readonly struct NavigationTile
         byte liquidType,
         NavigationTileShape shape)
     {
+        Known = known;
         Type = type;
         Active = active;
         Actuated = actuated;
@@ -68,11 +71,11 @@ internal readonly struct NavigationTile
         Shape = shape;
     }
 
-    internal bool IsLava => Liquid > 0 && LiquidType == 1;
-    internal bool IsPlatform => Active && !Actuated && SolidTop;
-    internal bool IsSupportSurface => Active && !Actuated && (Solid || SolidTop);
-    internal bool IsClosedDoorBlocking => Active && !Actuated && ClosedDoor;
-    internal bool IsBlockingSolid => Active && !Actuated && Solid && !SolidTop && !Rope;
+    internal bool IsLava => Known && Liquid > 0 && LiquidType == 1;
+    internal bool IsPlatform => Known && Active && !Actuated && SolidTop;
+    internal bool IsSupportSurface => Known && Active && !Actuated && (Solid || SolidTop);
+    internal bool IsClosedDoorBlocking => Known && Active && !Actuated && ClosedDoor;
+    internal bool IsBlockingSolid => Known && Active && !Actuated && Solid && !SolidTop && !Rope;
 
     /// <summary>
     /// Tests positive-area intersection with this tile's exact vanilla shape.
@@ -137,6 +140,7 @@ internal readonly struct NavigationTile
         }
 
         return new NavigationTile(
+            true,
             (ushort)type,
             active,
             actuated,
@@ -220,6 +224,10 @@ internal sealed class NavigationMap
             for (int y = minY; y <= maxY; y++)
             {
                 NavigationTile tile = Get(x, y);
+                // Missing/unloaded tile data is not empty air. Treat it as an
+                // unknown blocker; only an explicit known inactive tile is open.
+                if (!tile.Known)
+                    return true;
                 if (!tile.IsBlockingSolid)
                     continue;
 
@@ -234,6 +242,31 @@ internal sealed class NavigationMap
                     return true;
             }
         }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Returns true when any part of the body intersects a missing or
+    /// out-of-snapshot tile cell. Unknown data can block a route but can never
+    /// be used as a landing surface.
+    /// </summary>
+    internal bool IntersectsUnknown(Vector2 position, int width, int height)
+    {
+        if (width <= 0 || height <= 0)
+            return true;
+
+        float right = position.X + width;
+        float bottom = position.Y + height;
+        int minX = Math.Max(MinX, (int)Math.Floor(position.X / 16f));
+        int maxX = Math.Min(MaxX, (int)Math.Floor((right - 0.001f) / 16f));
+        int minY = Math.Max(MinY, (int)Math.Floor(position.Y / 16f));
+        int maxY = Math.Min(MaxY, (int)Math.Floor((bottom - 0.001f) / 16f));
+
+        for (int x = minX; x <= maxX; x++)
+            for (int y = minY; y <= maxY; y++)
+                if (!Get(x, y).Known)
+                    return true;
 
         return false;
     }
@@ -281,6 +314,10 @@ internal sealed class NavigationMap
     /// </summary>
     internal bool HasSupportBelow(Vector2 probePosition, int width, int height)
     {
+        // Unknown cells must never be interpreted as support. A route may stop
+        // and explore elsewhere, but it cannot stand on missing tile information.
+        if (IntersectsUnknown(probePosition, width, height))
+            return false;
         if (IntersectsSolid(probePosition, width, height))
             return true;
 
