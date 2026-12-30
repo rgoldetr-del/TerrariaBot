@@ -395,7 +395,7 @@ internal static class NeedsDriver
         {
             int x = cx + direction * distance;
             if (!WorldGen.InWorld(x, cy, 3)) continue;
-            if (PathFinder.FindPath(plr, x, cy) == null) continue;
+            if (PathFinder.FindPath(plr, x, cy, allowDigging: false) == null) continue;
             targetX = x;
             targetY = cy;
             return true;
@@ -466,11 +466,20 @@ internal static class NeedsDriver
             }
         }
 
+        var gatherStart = new Point(
+            (int)(plr.Center.X / 16f),
+            (int)(plr.Center.Y / 16f));
         foreach (var candidate in candidates
                      .OrderBy(c => c.DistanceSquared)
                      .Take(16))
         {
-            if (PathFinder.FindPath(plr, candidate.X, candidate.Y) == null)
+            // The candidate itself is a resource tile and is not a standing
+            // position. Prefilter a supported no-dig stance within the same
+            // seven-tile reach used by the real gather controller.
+            if (PathFinder.FindPathToRange(
+                    plr, gatherStart, new Point(candidate.X, candidate.Y),
+                    horizontalReachTiles: 7, verticalReachTiles: 7,
+                    out _) == null)
                 continue;
 
             tx = candidate.X;
