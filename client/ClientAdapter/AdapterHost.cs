@@ -921,7 +921,14 @@ namespace TerrariaBot.ClientAdapter
                 IpcConnections = _pipe.ConnectionCount,
                 DroppedFrames = _pipe.DroppedFrames,
                 CommandId = _activeCommandId,
-                CommandAgeMs = ageMs
+                CommandAgeMs = ageMs,
+                IsControlledByFilm = s.IsControlledByFilm,
+                BlockInput = s.BlockInput,
+                DrawingPlayerChat = s.DrawingPlayerChat,
+                EditSign = s.EditSign,
+                EditChest = s.EditChest,
+                MouseInterface = s.MouseInterface,
+                BlockMouse = s.BlockMouse
             };
             _pipe.EnqueueJson(Protocol.FrameTelemetry, dto);
         }
