@@ -138,6 +138,17 @@ namespace TerrariaBot.ClientAdapter
         [DataMember(Name = "triggerLeft", Order = 47)] public bool TriggerLeft { get; set; }
         [DataMember(Name = "triggerRight", Order = 48)] public bool TriggerRight { get; set; }
         [DataMember(Name = "triggerJump", Order = 49)] public bool TriggerJump { get; set; }
+        [DataMember(Name = "gravity", Order = 50)] public float Gravity { get; set; }
+        [DataMember(Name = "runAcceleration", Order = 51)] public float RunAcceleration { get; set; }
+        [DataMember(Name = "runSlowdown", Order = 52)] public float RunSlowdown { get; set; }
+        [DataMember(Name = "maxRunSpeed", Order = 53)] public float MaxRunSpeed { get; set; }
+        [DataMember(Name = "accRunSpeed", Order = 54)] public float AccRunSpeed { get; set; }
+        [DataMember(Name = "jumpSpeed", Order = 55)] public float JumpSpeed { get; set; }
+        [DataMember(Name = "jumpHeight", Order = 56)] public int JumpHeight { get; set; }
+        [DataMember(Name = "jumpCounter", Order = 57)] public int JumpCounter { get; set; }
+        [DataMember(Name = "releaseJump", Order = 58)] public bool ReleaseJump { get; set; }
+        [DataMember(Name = "onWrongGround", Order = 59)] public bool OnWrongGround { get; set; }
+        [DataMember(Name = "sliding", Order = 60)] public bool Sliding { get; set; }
     }
 
     [DataContract]
