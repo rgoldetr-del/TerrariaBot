@@ -159,30 +159,52 @@ foreach ($reportPath in $reports) {
         # to the exact MessageID constant instead of guessing from nearby code.
         $switchIndex = -1
         $switchTargets = @()
+        $switchCount = 0
+        $switchCandidates = @()
+
         for ($index = 0; $index -lt $instructions.Length; $index++) {
-            if ($instructions[$index] -match '\bswitch\s*\(') {
-                $switchIndex = $index
-                $switchTail = ($instructions[$index] -split '\bswitch\s*\(', 2)[1]
-                $switchTargets = @([regex]::Matches($switchTail, 'IL_([0-9a-fA-F]+)') |
+            $instructionText = [string]$instructions[$index]
+            if ($instructionText -match '\bswitch\b') {
+                $switchCount++
+                $switchTail = ($instructionText -split '\bswitch\s*\(', 2 | Select-Object -Last 1)
+                $candidateTargets = @([regex]::Matches($switchTail, 'IL_([0-9a-fA-F]+)') |
                     ForEach-Object { [Convert]::ToInt32($_.Groups[1].Value, 16) })
-                if ($switchTargets.Count -gt 20) { break }
+
+                $switchCandidates += [pscustomobject]@{
+                    Index = $index
+                    Count = $candidateTargets.Count
+                    Targets = $candidateTargets
+                    Text = $instructionText
+                }
+
+                # Keep the largest table. GetData may contain smaller switches
+                # after its packet dispatch, so the last switch is not reliable.
+                if ($candidateTargets.Count -gt $switchTargets.Count) {
+                    $switchIndex = $index
+                    $switchTargets = $candidateTargets
+                }
             }
         }
 
+        Write-Output ("SWITCH SCAN: {0} switch instruction(s) found" -f $switchCount)
+        foreach ($candidate in @($switchCandidates | Sort-Object Count -Descending | Select-Object -First 8)) {
+            Write-Output ("  SWITCH IL index {0}: {1} target(s): {2}" -f $candidate.Index, $candidate.Count, $candidate.Text)
+        }
+
         if ($switchTargets.Count -gt 0) {
-            Write-Output ("PACKET DISPATCH SWITCH: {0} targets" -f $switchTargets.Count)
-            $switchStart = [Math]::Max(0, $switchIndex - 7)
+            Write-Output ("LARGEST SWITCH TABLE: {0} targets at instruction index {1}" -f $switchTargets.Count, $switchIndex)
+            $switchStart = [Math]::Max(0, $switchIndex - 12)
             for ($near = $switchStart; $near -le $switchIndex; $near++) {
                 Write-Output ("  {0}" -f $instructions[$near])
             }
             for ($case = 0; $case -lt $switchTargets.Count; $case++) {
                 if ($case -le 32 -or $case -ge 240) {
-                    Write-Output ("  MESSAGE_ID {0} -> IL_{1:x4}" -f $case, $switchTargets[$case])
+                    Write-Output ("  SWITCH_SLOT {0} -> IL_{1:x4}" -f $case, $switchTargets[$case])
                 }
             }
         }
         else {
-            Write-Warning 'No large packet switch table was found in MessageBuffer.GetData.'
+            Write-Warning 'No switch instruction with parseable IL targets was found in MessageBuffer.GetData.'
         }
 
         $printedUntil = -1
@@ -206,7 +228,7 @@ foreach ($reportPath in $reports) {
                 $start = [Math]::Max(0, $index - 10)
                 $end = [Math]::Min($instructions.Length - 1, $index + 10)
                 if ($start -le $printedUntil) { continue }
-                Write-Output ("  [nearest switch target / candidate message ID {0}]" -f $caseLabel)
+                Write-Output ("  [nearest switch target / candidate case slot {0}]" -f $caseLabel)
                 for ($near = $start; $near -le $end; $near++) {
                     Write-Output ("  {0}" -f $instructions[$near])
                 }
