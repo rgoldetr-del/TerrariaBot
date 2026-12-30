@@ -29,6 +29,7 @@ internal static class GenuineClientSteering
     // waypoint tolerance can stop just outside the rope tile.
     internal const float ClimbHorizontalArrivalTolerance = 4f;
     internal const float ClimbHorizontalStopDistance = 2f;
+    internal const float ClimbExitVerticalClearancePixels = 4f;
     internal const float ResourceInteractionRangePixels = 80f;
     private const float MinimumTowardSpeedForBraking = 0.65f;
     internal const int MaxRoutePlanFailures = 3;
@@ -185,14 +186,41 @@ internal static class GenuineClientSteering
         float arrivalTolerance,
         bool landingPending)
     {
-        // Jump waypoints are consumed only after a grounded landing. Until the
-        // vertical landing envelope is reached, horizontal braking must not
-        // stop the player short of an obstacle while the jump is still underway.
+        // Keep horizontal approach active while ascending. Once the apex has
+        // passed, resume momentum-aware braking so the player can settle over
+        // the landing surface instead of carrying full speed through it.
         if (landingPending)
             return 0f;
 
         return GetWaypointBrakingStopDistance(
             baseStopDistance, deltaX, horizontalVelocity, arrivalTolerance);
+    }
+
+    internal static bool IsJumpLandingPending(float verticalDelta, float verticalVelocity)
+        => float.IsFinite(verticalDelta) &&
+           float.IsFinite(verticalVelocity) &&
+           Math.Abs(verticalDelta) > 12f &&
+           verticalVelocity < -0.15f;
+
+    internal static bool ShouldRequestWaypointJump(
+        bool jumpWaypoint,
+        bool grounded,
+        float deltaX,
+        float deltaY)
+        => jumpWaypoint &&
+           (!grounded ||
+            Math.Abs(deltaX) > WaypointHorizontalArrivalTolerance + 2f ||
+            Math.Abs(deltaY) > 12f);
+
+    internal static float GetClimbSteeringTargetCenterY(
+        float waypointFootY,
+        int playerHeight,
+        float deltaX)
+    {
+        float clearance = Math.Abs(deltaX) > ClimbHorizontalArrivalTolerance
+            ? ClimbExitVerticalClearancePixels
+            : 0f;
+        return waypointFootY - playerHeight * 0.5f - clearance;
     }
 
     internal static float GetWaypointBrakingStopDistance(
