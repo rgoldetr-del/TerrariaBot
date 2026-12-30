@@ -96,6 +96,23 @@ try {
         throw 'Control panel does not recognize genuine Terraria client startup.'
     }
 
+    $mobilityRunner = Get-Content 'plugin/TerrariaBot/MobilityTestRunner.cs' -Raw
+    if ($mobilityRunner -notmatch 'player\.Update\(session\.PlayerSlot\)' -or
+        $mobilityRunner -notmatch 'SurfaceNavigator\.FindRoute' -or
+        $mobilityRunner -notmatch 'GenuineClientSteering\.Compute' -or
+        $mobilityRunner -notmatch 'MobilityTestRunner\.Update' -or
+        $mobilityRunner -match 'player\.position\s*=' -or
+        $mobilityRunner -match 'player\.velocity\s*=' -or
+        $mobilityRunner -match 'Terraria\.exe|Process\.Start') {
+        throw 'Mobility tests must call the real Terraria Player.Update and production planner/steering, without a second physics implementation or a client process.'
+    }
+    if ($plugin -notmatch 'MobilityTestRunner\.Update\(\)' -or
+        $botCmd -notmatch 'MobilityTestRunner\.Start\(\)' -or
+        $botCmd -notmatch 'MobilityTestRunner\.Status\(\)' -or
+        $botCmd -notmatch 'MobilityTestRunner\.Stop\(\)') {
+        throw 'Vanilla engine mobility runner is not wired to the server tick and /bot mobility command.'
+    }
+
     $hybrid = Get-Content 'plugin/TerrariaBot/HybridBodies.cs' -Raw
     if ($hybrid -notmatch 'LoginTimeoutTicks\s*=\s*5\s*\*\s*60\s*\*\s*60') {
         throw 'Genuine-client login timeout must allow five minutes for game startup.'

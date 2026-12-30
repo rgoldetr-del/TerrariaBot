@@ -4,10 +4,10 @@ The live movement path uses a **surface graph**, not tile-center A*. The same `S
 
 ## Ownership and invariants
 
-- The genuine Terraria desktop client is the only movement and physics runtime.
+- In live bot operation, the genuine Terraria desktop client remains the movement and physics runtime.
 - The plugin reads the client's post-physics position and velocity telemetry (`x/y/vx/vy`) and sends real key states through ClientAdapter.
 - TShock remains authoritative for the loaded tile map, NPCs, inventory, and player/account state.
-- No plugin or adapter code writes player position/velocity, teleports the body, or simulates collisions/gravity.
+- Production live-control code does not write player position/velocity, teleport the body, or simulate collisions/gravity. The isolated `MobilityTestRunner` seeds only the initial test pose in a disposable server world, then delegates every movement tick to the original `Terraria.Player.Update(slot)`.
 - The base movement profile assumes the ordinary character: no hook, mount, wings, rocket boots, mobility accessories, buffs, or potions.
 
 ## Navigation representation
