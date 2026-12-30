@@ -1148,7 +1148,7 @@ internal static class GenuineClientManager
             $"server=({serverPlayer.position.X:0.0},{serverPlayer.position.Y:0.0}) serverVel=({serverPlayer.velocity.X:0.00},{serverPlayer.velocity.Y:0.00}) " +
             $"adapter={adapterStatus} block='{adapterBlockReason}' applied='{adapterAppliedKeys}' " +
             $"inputBlockers='{adapterInputBlockers}' mouseBlockers='{adapterMouseBlockers}' " +
-            $"inputMode={adapterInputMode} cursorBusy={adapterCursorIsBusy} " +
+            $"inputMode={adapterInputMode}({DescribeInputMode(adapterInputMode)}) cursorBusy={adapterCursorIsBusy} " +
             $"trigger=(L:{adapterTriggerLeft},R:{adapterTriggerRight},J:{adapterTriggerJump}) " +
             $"control=(L:{adapterControlLeft},R:{adapterControlRight},J:{adapterControlJump}) " +
             $"motion=(g:{adapterGravity:0.00},runAcc:{adapterRunAcceleration:0.00},runSlow:{adapterRunSlowdown:0.00},runMax:{adapterMaxRunSpeed:0.00},accMax:{adapterAccRunSpeed:0.00},sharedJump=(speed:{adapterJumpSpeed:0.00},height:{adapterJumpHeight}),jumpCounter:{adapterJumpCounter},releaseJump:{adapterReleaseJump},wrongGround:{adapterOnWrongGround},sliding:{adapterSliding}) " +
@@ -1163,10 +1163,21 @@ internal static class GenuineClientManager
         if (ReadBool(root, "drawingPlayerChat")) blockers.Add("drawingPlayerChat");
         if (ReadBool(root, "editSign")) blockers.Add("editSign");
         if (ReadBool(root, "editChest")) blockers.Add("editChest");
-        if (ReadInt(root, "inputMode") == 4) blockers.Add("inputMode4");
+        if (ReadInt(root, "inputMode") == 4) blockers.Add("inputMode=XBoxGamepadUI(4)");
         if (ReadBool(root, "cursorIsBusy")) blockers.Add("cursorIsBusy");
         return blockers.Count == 0 ? "none" : string.Join(",", blockers);
     }
+
+    private static string DescribeInputMode(int mode)
+        => mode switch
+        {
+            0 => "Keyboard",
+            1 => "KeyboardUI",
+            2 => "Mouse",
+            3 => "XBoxGamepad",
+            4 => "XBoxGamepadUI",
+            _ => "Unknown"
+        };
 
     private static string DescribeMouseBlockers(JsonElement root)
     {
