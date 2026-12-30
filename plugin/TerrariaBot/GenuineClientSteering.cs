@@ -209,8 +209,9 @@ internal static class GenuineClientSteering
         float deltaY)
         => jumpWaypoint &&
            (!grounded ||
-            Math.Abs(deltaX) > WaypointHorizontalArrivalTolerance + 2f ||
-            Math.Abs(deltaY) > 12f);
+            deltaY < -12f ||
+            (deltaY <= 12f &&
+             Math.Abs(deltaX) > WaypointHorizontalArrivalTolerance + 2f));
 
     internal static float GetClimbSteeringTargetCenterY(
         float waypointFootY,
