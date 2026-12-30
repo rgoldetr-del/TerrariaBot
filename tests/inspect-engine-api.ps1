@@ -20,6 +20,17 @@ foreach ($path in $reports) {
     $report = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
     Write-Output ""
     Write-Output "========== $($report.AssemblyName) =========="
+    Write-Output ""
+    Write-Output "--- Reverse call sites for player/world tick methods ---"
+
+    $report.RelevantCallSites |
+        Where-Object {
+            $_.TargetMethod -match 'Terraria.Player::Update|Terraria.Main::(DoUpdateInWorld|ShouldUpdateEntities|UpdatePlayers)'
+        } |
+        ForEach-Object {
+            Write-Output ("TARGET {0}" -f $_.TargetMethod)
+            Write-Output ("  FROM {0}::{1}" -f $_.CallerType, $_.CallerMethod)
+        }
 
     foreach ($typeName in @('Terraria.Main', 'Terraria.Player')) {
         $type = $report.Types | Where-Object { $_.FullName -eq $typeName } | Select-Object -First 1
