@@ -933,7 +933,18 @@ namespace TerrariaBot.ClientAdapter
                 CursorIsBusy = s.CursorIsBusy,
                 TriggerLeft = s.TriggerLeft,
                 TriggerRight = s.TriggerRight,
-                TriggerJump = s.TriggerJump
+                TriggerJump = s.TriggerJump,
+                Gravity = s.Gravity,
+                RunAcceleration = s.RunAcceleration,
+                RunSlowdown = s.RunSlowdown,
+                MaxRunSpeed = s.MaxRunSpeed,
+                AccRunSpeed = s.AccRunSpeed,
+                JumpSpeed = s.JumpSpeed,
+                JumpHeight = s.JumpHeight,
+                JumpCounter = s.JumpCounter,
+                ReleaseJump = s.ReleaseJump,
+                OnWrongGround = s.OnWrongGround,
+                Sliding = s.Sliding
             };
             _pipe.EnqueueJson(Protocol.FrameTelemetry, dto);
         }
