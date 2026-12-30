@@ -491,42 +491,42 @@ internal static class SurfaceNavigator
         float flightDx = to.X - launchX;
         float horizontalFrames = Math.Abs(flightDx) / RunSpeedEnvelope;
 
-        // Try the smallest useful vanilla jump arc first. Short block hops should
-        // not be planned with a full-height jump, while long gaps can use the
-        // character's full base jump envelope. The parabolic envelope is bounded
-        // by maxHeight and the collision map; it is a reachability filter, not a
-        // replacement for Terraria's real jump physics.
+        // Try the smallest useful vanilla jump arc first. For each candidate
+        // maximum height, derive the initial vertical speed from v² = 2*g*h,
+        // then solve the real ballistic time at which the requested landing
+        // height is reached. This is a path envelope only: Terraria executes
+        // the actual jump and its telemetry remains authoritative.
         float firstHeight = Math.Max(24f, (float)Math.Ceiling(up / 8f) * 8f);
         bool arcClear = false;
         for (float maxHeight = firstHeight;
              maxHeight <= MaxJumpHeight + 0.01f && !arcClear;
              maxHeight += 8f)
         {
-            float discriminant = maxHeight * (maxHeight - up);
-            if (discriminant < 0f)
+            float initialVerticalSpeed =
+                (float)Math.Sqrt(2f * GravityEnvelope * maxHeight);
+            float discriminant =
+                initialVerticalSpeed * initialVerticalSpeed -
+                2f * GravityEnvelope * up;
+            if (discriminant < -0.001f)
                 continue;
 
-            float arcExtra = 0.5f *
-                (maxHeight - up * 0.5f + (float)Math.Sqrt(discriminant));
-            float initialVerticalSpeed = (float)Math.Sqrt(2f * GravityEnvelope * maxHeight);
-            float descendingTime = (
-                initialVerticalSpeed +
-                (float)Math.Sqrt(Math.Max(0f,
-                    initialVerticalSpeed * initialVerticalSpeed -
-                    2f * GravityEnvelope * up))) / GravityEnvelope;
-
-            if (horizontalFrames > descendingTime + 2f)
+            float landingTime = (
+                initialVerticalSpeed + (float)Math.Sqrt(Math.Max(0f, discriminant))) /
+                GravityEnvelope;
+            if (horizontalFrames > landingTime + 2f)
                 continue;
 
-            int samples = Math.Max(12, (int)Math.Ceiling(Math.Max(horizontalFrames, descendingTime)));
+            int samples = Math.Max(12, (int)Math.Ceiling(Math.Max(horizontalFrames, landingTime)));
             bool clear = true;
             float previousFootY = launch.FootY;
             for (int i = 1; i <= samples; i++)
             {
                 float u = i / (float)samples;
+                float time = landingTime * u;
                 float x = Lerp(launch.X, to.X, u);
-                float footY = Lerp(launch.FootY, to.FootY, u) -
-                              4f * arcExtra * u * (1f - u);
+                float footY = launch.FootY -
+                              initialVerticalSpeed * time +
+                              0.5f * GravityEnvelope * time * time;
 
                 // Platforms can be passed while rising, but the first platform
                 // crossed while descending catches the player. Do not route to a
