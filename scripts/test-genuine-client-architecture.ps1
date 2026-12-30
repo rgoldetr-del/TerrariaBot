@@ -190,6 +190,7 @@ try {
         'map\.IntersectsSolid',
         'map\.IntersectsLava',
         'CrossesOneWayPlatform',
+        'IsClimbCorridorClear',
         'currentIndex == 0 && startedAirborne && move == SurfaceMoveKind\.Jump',
         'Collision\.LavaCollision'
     )) {

@@ -617,9 +617,6 @@ internal static class SurfaceNavigator
         if (!arcClear)
             return false;
 
-        if (!arcClear)
-            return false;
-
         return HasStableSupport(player, map, to) &&
                PoseClear(player, map, to.X, to.FootY, to.SupportX, to.SupportY);
     }
@@ -772,16 +769,38 @@ internal static class SurfaceNavigator
                 if (!ropeTile.Active || ropeTile.Actuated || !ropeTile.Rope)
                     return false;
             }
-            return true;
         }
 
         // When entering or leaving a rope, validate the rope endpoint itself;
         // the other endpoint must already be a real supported surface.
-        Node ropeNode = from.Rope ? from : to;
-        int ropeX = (int)Math.Floor(ropeNode.X / 16f);
-        int ropeY = (int)Math.Floor(ropeNode.FootY / 16f);
-        NavigationTile endpoint = map.Get(ropeX, ropeY);
-        return endpoint.Active && !endpoint.Actuated && endpoint.Rope;
+        if (from.Rope != to.Rope)
+        {
+            Node ropeNode = from.Rope ? from : to;
+            int ropeX = (int)Math.Floor(ropeNode.X / 16f);
+            int ropeY = (int)Math.Floor(ropeNode.FootY / 16f);
+            NavigationTile endpoint = map.Get(ropeX, ropeY);
+            if (!endpoint.Active || endpoint.Actuated || !endpoint.Rope)
+                return false;
+        }
+
+        return IsClimbCorridorClear(player, map, from, to);
+    }
+
+    private static bool IsClimbCorridorClear(
+        Player player, NavigationMap map, Node from, Node to)
+    {
+        float span = Math.Max(Math.Abs(to.X - from.X), Math.Abs(to.FootY - from.FootY));
+        int samples = Math.Max(2, (int)Math.Ceiling(span / 4f));
+        for (int i = 0; i <= samples; i++)
+        {
+            float u = i / (float)samples;
+            float centerX = Lerp(from.X, to.X, u);
+            float footY = Lerp(from.FootY, to.FootY, u);
+            if (!PoseClear(player, map, centerX, footY, -1, -1))
+                return false;
+        }
+
+        return true;
     }
 
     private static bool TryGetSurfaceOffset(
