@@ -227,10 +227,12 @@ internal static class Program
     {
         Require(Math.Abs(GenuineClientSteering.RunUpLaunchTolerancePixels - 18f) < 0.001f,
             "planner and controller must share the same 18px run-up launch window");
-        Require(Math.Abs(SurfaceNavigator.CalculateEarliestRunUpLaunchOffset(48f) - 30f) < 0.001f,
-            "a 48px run-up marker may launch as early as 30px from the source");
-        Require(SurfaceNavigator.CalculateEarliestRunUpLaunchOffset(12f) == 0f,
-            "run-up launch offset must never move behind the source stance");
+        Require(Math.Abs(SurfaceNavigator.CalculateEarliestRunUpLaunchOffset(48f, 0f) - 42.24f) < 0.001f,
+            "from rest, a 48px run-up must retain enough supported runway to reach 2.5px/tick");
+        Require(Math.Abs(SurfaceNavigator.CalculateEarliestRunUpLaunchOffset(48f, 2.5f) - 30f) < 0.001f,
+            "with launch speed already ready, the controller may start at the 18px window boundary");
+        Require(SurfaceNavigator.CalculateEarliestRunUpLaunchOffset(0f, 0f) == 0f,
+            "a transition without a RunUp marker must not manufacture a run-up distance");
     }
 
     private static void RunGatherSurfaceApproachSelfTest()
