@@ -314,6 +314,14 @@ internal static class Program
         Require(candidatePrefilter != null && candidateExpanded > 0,
             "legacy no-dig goal prefilter must choose a supported stance in range of a solid tree resource");
 
+        var alreadyInReach = PathFinder.FindPathToRange(
+            player, new Microsoft.Xna.Framework.Point(5, 23),
+            new Microsoft.Xna.Framework.Point(11, 23),
+            horizontalReachTiles: 7, verticalReachTiles: 7,
+            out int alreadyInReachExpanded);
+        Require(alreadyInReach != null && alreadyInReach.Count == 0 && alreadyInReachExpanded == 0,
+            "resource prefilter must accept the current stance when already inside interaction range");
+
         Require(route != null && route.Waypoints.Count > 0,
             "surface graph must find a grounded gather stance for a tree above the floor");
 
