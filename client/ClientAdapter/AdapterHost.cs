@@ -928,7 +928,9 @@ namespace TerrariaBot.ClientAdapter
                 EditSign = s.EditSign,
                 EditChest = s.EditChest,
                 MouseInterface = s.MouseInterface,
-                BlockMouse = s.BlockMouse
+                BlockMouse = s.BlockMouse,
+                InputMode = s.InputMode,
+                CursorIsBusy = s.CursorIsBusy
             };
             _pipe.EnqueueJson(Protocol.FrameTelemetry, dto);
         }
