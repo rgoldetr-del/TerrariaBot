@@ -123,9 +123,12 @@ $root = '.\vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0'
 
 .\tests\inspect-engine-api.ps1 *> .\local\tests\engine-api\inspection.txt
 .\tests\extract-client-input-lifecycle.ps1
+.\tests\extract-mobility-engine-context.ps1
 ~~~
 
 Последняя команда создаёт компактный `client-input-lifecycle.txt` с полными секциями клиентского/серверного input pipeline, инициализации, игрового tick и движения. Полный `inspection.txt` остаётся локальным диагностическим файлом.
+
+Новый `mobility-engine-bootstrap.txt` отдельно содержит IL настоящих `Tile/ITile`, `WorldGen.PlaceTile/KillTile`, коллизий, методов движения и функций инициализации игрового мира. Он нужен, чтобы выбрать реальный путь подготовки тестовых арен и доказать, какие штатные методы можно вызывать без графического запуска. Probe только читает metadata и **не исполняет** игровой код.
 
 ### Точный порядок input callback в клиентском tick
 

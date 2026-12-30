@@ -35,7 +35,8 @@ jobs:
             'scripts/update-build-deploy.ps1',
             'tests/run-engine-api-probe.ps1',
             'tests/inspect-engine-api.ps1',
-            'tests/extract-client-input-lifecycle.ps1'
+            'tests/extract-client-input-lifecycle.ps1',
+            'tests/extract-mobility-engine-context.ps1'
           )
           foreach ($path in $paths) {
             $tokens = $null
