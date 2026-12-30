@@ -764,7 +764,7 @@ internal static class GenuineClientManager
     {
         float targetCenterY = waypoint.FootY - player.height * 0.5f;
         float stopDistance = waypoint.MoveKind == SurfaceMoveKind.RunUp
-            ? 0f
+            ? 10f
             : Math.Clamp(horizontalStopDistance, 10f, 18f);
 
         if (waypoint.MoveKind == SurfaceMoveKind.DropThrough)
@@ -865,10 +865,8 @@ internal static class GenuineClientManager
         float clientCenterY = clientY + player.height * 0.5f;
         bool grounded = IsGrounded(player, clientX, clientY, clientVelocityY);
         float dx = targetX - clientCenterX;
-        float effectiveStopDistance = moveKind == SurfaceMoveKind.RunUp
-            ? 0f
-            : GenuineClientSteering.GetBrakingStopDistance(
-                horizontalStopDistance, dx, clientVelocityX);
+        float effectiveStopDistance = GenuineClientSteering.GetBrakingStopDistance(
+            horizontalStopDistance, dx, clientVelocityX);
         int direction = Math.Abs(dx) <= effectiveStopDistance ? 0 : dx > 0f ? 1 : -1;
         bool obstacle = moveKind == SurfaceMoveKind.Walk && direction != 0 && HasObstacleAhead(player, clientX, clientY, direction);
         float steeringTargetY = moveKind == SurfaceMoveKind.Climb
