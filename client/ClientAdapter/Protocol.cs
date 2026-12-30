@@ -133,6 +133,8 @@ namespace TerrariaBot.ClientAdapter
         [DataMember(Name = "editChest", Order = 42)] public bool EditChest { get; set; }
         [DataMember(Name = "mouseInterface", Order = 43)] public bool MouseInterface { get; set; }
         [DataMember(Name = "blockMouse", Order = 44)] public bool BlockMouse { get; set; }
+        [DataMember(Name = "inputMode", Order = 45)] public int InputMode { get; set; }
+        [DataMember(Name = "cursorIsBusy", Order = 46)] public bool CursorIsBusy { get; set; }
     }
 
     [DataContract]
