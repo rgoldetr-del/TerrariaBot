@@ -162,6 +162,36 @@ try {
         $pathFinder -notmatch 'Collision\.LavaCollision') {
         throw 'Pathfinding must use captured tile geometry for body clearance and landing support, plus vanilla lava collision checks.'
     }
+
+    $surfaceNavigator = Get-Content 'plugin/TerrariaBot/SurfaceNavigator.cs' -Raw
+    $manager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
+    foreach ($required in @(
+        'SurfaceNavigator\.FindRoute',
+        'SurfaceMoveKind\.RunUp',
+        'SurfaceMoveKind\.Jump',
+        'SurfaceMoveKind\.Fall',
+        'SurfaceMoveKind\.DropThrough',
+        'SurfaceMoveKind\.Climb',
+        'CalculateRunUpDistance',
+        'MaxJumpHeight = 112f',
+        'map\.HasSupportBelow',
+        'map\.IntersectsSolid',
+        'Collision\.LavaCollision'
+    )) {
+        if ($surfaceNavigator -notmatch $required) {
+            throw "Surface navigation is missing a required movement primitive or collision check: $required"
+        }
+    }
+    if ($manager -notmatch 'SurfaceNavigator\.FindRoute' -or
+        $manager -notmatch 'SurfaceWaypoint' -or
+        $manager -notmatch 'jumpRequested' -or
+        $manager -notmatch 'Down = dropPressed' -or
+        $manager -notmatch 'Up = targetY') {
+        throw 'Genuine client movement must execute surface waypoints using live telemetry and real directional/jump/drop inputs.'
+    }
+    if ($manager -match 'PathFinder\.FindPath\(') {
+        throw 'Live movement must not use the legacy tile-center A* path; it is retained only for exploration candidate validation.'
+    }
     if ($needs -match 'Main\.rand\.Next\(12\)\s*-\s*6') {
         throw 'Autonomous exploration must not choose an arbitrary airborne Y coordinate.'
     }
@@ -177,7 +207,7 @@ try {
         throw 'Body binding must log authoritative inventory slots and TShock SSC state.'
     }
 
-    Write-Host 'Genuine-client architecture check passed: vanilla character creation, server inventory diagnostics, and reachable exploration are enforced.'
+    Write-Host 'Genuine-client architecture check passed: genuine-client movement uses a collision-checked surface graph with walk, run-up, jump, fall, platform drop-through and rope primitives.'
 }
 finally {
     Pop-Location
