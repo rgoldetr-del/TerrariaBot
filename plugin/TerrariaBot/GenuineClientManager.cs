@@ -730,8 +730,9 @@ internal static class GenuineClientManager
         int startX = (int)Math.Floor(clientCenterX / 16f);
         int startY = (int)Math.Floor(clientCenterY / 16f);
         var start = new Microsoft.Xna.Framework.Point(startX, startY);
+        int expandedNodes = 0;
         List<Microsoft.Xna.Framework.Point>? path = approach
-            ? FindApproachPath(player, start, target)
+            ? FindApproachPath(player, start, target, out expandedNodes)
             : PathFinder.FindPath(player, start, target, allowDigging: false);
         List<Microsoft.Xna.Framework.Point>? compactedPath = path == null
             ? null
@@ -747,57 +748,31 @@ internal static class GenuineClientManager
         entry.RouteLastProgressUtcTicks = now.Ticks;
         entry.RouteLastProgressX = clientCenterX;
         entry.RouteLastProgressY = clientCenterY;
+        string searchInfo = approach ? $" expanded={expandedNodes}/{20000}" : string.Empty;
         Plugin.Log(path == null
-            ? $"[genuine-client] no walkable route name='{entry.Name}' kind='{kind}' from=({startX},{startY}) to=({target.X},{target.Y})"
-            : $"[genuine-client] route planned name='{entry.Name}' kind='{kind}' points={path.Count} waypoints={compactedPath!.Count} from=({startX},{startY}) to=({target.X},{target.Y})");
+            ? $"[genuine-client] no walkable route name='{entry.Name}' kind='{kind}' from=({startX},{startY}) to=({target.X},{target.Y}){searchInfo}"
+            : $"[genuine-client] route planned name='{entry.Name}' kind='{kind}' points={path.Count} waypoints={compactedPath!.Count} from=({startX},{startY}) to=({target.X},{target.Y}){searchInfo}");
     }
 
     internal static List<Microsoft.Xna.Framework.Point>? FindApproachPath(
         Player player,
         Microsoft.Xna.Framework.Point start,
         Microsoft.Xna.Framework.Point target)
+        => FindApproachPath(player, start, target, out _);
+
+    internal static List<Microsoft.Xna.Framework.Point>? FindApproachPath(
+        Player player,
+        Microsoft.Xna.Framework.Point start,
+        Microsoft.Xna.Framework.Point target,
+        out int expandedNodes)
     {
-        // The target is the resource tile, not a place where the player's body
-        // can stand. Search nearby grounded stances inside the tool's 7-tile reach.
-        // Horizontal offsets of at least two tiles keep the player hitbox clear
-        // of a full solid resource block; vertical offsets cover tree trunks,
-        // ore seams and resources above/below the current floor.
-        const int interactionReachTiles = 7;
-        const int minimumHorizontalOffset = 2;
-        const int maximumHorizontalOffset = 3;
-
-        var candidates = new List<Microsoft.Xna.Framework.Point>(4 * 15);
-        for (int dx = -maximumHorizontalOffset; dx <= maximumHorizontalOffset; dx++)
-        {
-            if (Math.Abs(dx) < minimumHorizontalOffset)
-                continue;
-
-            for (int dy = -interactionReachTiles; dy <= interactionReachTiles; dy++)
-            {
-                int x = target.X + dx;
-                int y = target.Y + dy;
-                if (!WorldGen.InWorld(x, y, 2))
-                    continue;
-
-                candidates.Add(new Microsoft.Xna.Framework.Point(x, y));
-            }
-        }
-
-        // Prefer a stance close to the client, with minimal vertical displacement.
-        // Try a bounded number of candidates so a blocked resource cannot cause
-        // dozens of expensive full A* searches on every retry.
-        foreach (Microsoft.Xna.Framework.Point candidate in candidates
-                     .OrderBy(p => Math.Abs(p.X - start.X) + Math.Abs(p.Y - start.Y))
-                     .ThenBy(p => Math.Abs(p.Y - start.Y))
-                     .Take(24))
-        {
-            List<Microsoft.Xna.Framework.Point>? path =
-                PathFinder.FindPath(player, start, candidate, allowDigging: false);
-            if (path != null && path.Count > 0)
-                return path;
-        }
-
-        return null;
+        // Match the same seven-tile axis-aligned reach used by the gather action.
+        // PathFinder stops at the first reachable, grounded stance in this area.
+        return PathFinder.FindPathToRange(
+            player, start, target,
+            horizontalReachTiles: 7,
+            verticalReachTiles: 7,
+            out expandedNodes);
     }
 
     private static AdapterInput SteerToward(
