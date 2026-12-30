@@ -120,6 +120,23 @@ $root = '.\vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0'
 
 Последняя команда создаёт компактный `client-input-lifecycle.txt` с полными секциями клиентского/серверного input pipeline, инициализации, игрового tick и движения. Полный `inspection.txt` остаётся локальным диагностическим файлом.
 
+### Точный порядок input callback в клиентском tick
+
+Новый отчёт `diagnostics/engine-api/client-input-lifecycle.txt` подтверждает порядок в клиентской `Main.DoUpdate`:
+
+1. `Main.DoUpdate_HandleInput()` вызывается около IL `0x08b7`.
+2. Внутри него первым вызывается `PlayerInput.UpdateInput()`.
+3. `UpdateInput()` вызывает `TriggersPack.Reset()`, затем `MouseInput()`, `KeyboardInput()`, `GamePadInput()`, `TriggersPack.Update()`, `PostInput()`; после этого обновляет координаты мыши и `Main.mouseLeft/right`.
+4. Позже, около IL `0x09a1`, вызывается `Main.OnTickForInternalCodeOnly`.
+5. Ещё позже, около IL `0x0b9a`, вызывается `Main.DoUpdateInWorld()`.
+6. После симуляции мира, около IL `0x0bc2`, вызывается `Main.OnTickForThirdPartySoftwareOnly`.
+
+Значит, `OnTickForInternalCodeOnly` не попадает под последующий `TriggersPack.Reset()` в этом же tick: reset и штатный input sampling уже завершились. Предыдущая гипотеза о том, что адаптерные клавиши стираются этим reset после callback, опровергнута для обычного пути `Main.DoUpdate`.
+
+Однако это ещё не доказывает, что поздняя запись в `Triggers.Current.KeyStatus` преобразуется в `Player.controlLeft/right/jump/useItem` до `Player.Update`. `PlayerInput.UpdateInput()` уже завершил `TriggersPack.Update()` и `PostInput()`; нужно найти прямые читатели trigger state и все места записи control-полей. Поэтому пока нельзя объявлять текущий способ подачи клавиш окончательно подтверждённым — временное окно правильное, но путь потребления этих значений требует отдельной IL-трассировки.
+
+Новый проход `EngineApiProbe` дополнен индексом чтения/записи полей `Player.control*`, ссылок на `TriggersPack/TriggersSet`, полными телами input-подметодов и методов-мостов. Это позволит решить, нужно ли менять окно подачи команд либо адаптер должен воздействовать на другой штатный input entry point.
+
 ### Следствие для TerrariaBot
 
 Текущая схема ClientAdapter соответствует настоящему игровому протоколу и должна сохраняться:
