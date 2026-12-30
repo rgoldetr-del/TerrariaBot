@@ -90,7 +90,9 @@ internal static class MobilityTestRunner
         float? LastWaypointCenterX,
         float? LastWaypointFootY,
         string RouteDiagnostic,
-        string RouteWaypoints);
+        string RouteWaypoints,
+        string RoutePathTrace,
+        string TerrainDiagnostic);
 
     private sealed record RunReport(
         string RunId,
@@ -143,6 +145,8 @@ internal static class MobilityTestRunner
         internal bool RouteFound;
         internal bool RouteIntermediateSegment;
         internal string RouteDiagnostic = "";
+        internal string RoutePathTrace = "";
+        internal string TerrainDiagnostic = "";
         internal List<SurfaceWaypoint> Waypoints = [];
         internal GenuineSteeringMemory SteeringMemory =
             new(DateTime.MinValue, false, false, DateTime.MinValue);
@@ -234,9 +238,9 @@ internal static class MobilityTestRunner
             // Keep the rope's upper exit clear of side platforms. The player
             // climbs past the rope top, then exits right onto supported ground.
             SetRopeColumn(x + 18, y - 9, y - 1);
-            SetPlatform(x + 19, y - 10);
             SetPlatform(x + 20, y - 10);
             SetPlatform(x + 21, y - 10);
+            SetPlatform(x + 22, y - 10);
         }, TargetFloorDelta: -10, RequireClimb: true),
         new("M042-rope-climb-down", 17, true, static (x, y) =>
         {
@@ -551,6 +555,9 @@ internal static class MobilityTestRunner
 
         ResetArena(session.OriginX, session.FloorY);
         scenario.Build(session.OriginX, session.FloorY);
+        session.TerrainDiagnostic = scenario.Id == "M040-seeded-random-parkour"
+            ? DescribeRandomParkourTerrain(session)
+            : string.Empty;
 
         Player player = session.Player;
         float startCenterX = (session.OriginX + scenario.StartCenterOffset) * 16f;
@@ -589,6 +596,7 @@ internal static class MobilityTestRunner
         session.RouteFound = route != null;
         session.RouteDiagnostic = diagnostic;
         session.ExpandedNodes = route?.ExpandedNodes ?? 0;
+        session.RoutePathTrace = route?.PathTrace ?? string.Empty;
         session.Waypoints = route?.Waypoints.ToList() ?? [];
         session.RouteIntermediateSegment = route?.IsIntermediateSegment ?? false;
         session.LastProgressWaypointIndex = 0;
@@ -961,6 +969,7 @@ internal static class MobilityTestRunner
         session.Waypoints = route.Waypoints.ToList();
         session.WaypointIndex = 0;
         session.ExpandedNodes = route.ExpandedNodes;
+        session.RoutePathTrace = route.PathTrace;
         session.RouteIntermediateSegment = route.IsIntermediateSegment;
         session.LastProgressWaypointIndex = 0;
         session.LastBestWaypointDistance = session.Waypoints.Count > 0
@@ -968,6 +977,37 @@ internal static class MobilityTestRunner
             : float.PositiveInfinity;
         session.SteeringMemory = new GenuineSteeringMemory(DateTime.MinValue, false, false, DateTime.MinValue);
         return true;
+    }
+
+    private static string DescribeRandomParkourTerrain(Session session)
+    {
+        int wallTileX = session.OriginX + 14;
+        float wallLeft = wallTileX * 16f;
+        var map = NavigationMap.Capture(
+            session.OriginX + 10, session.FloorY - 5,
+            session.OriginX + 18, session.FloorY + 2);
+        var blockedProbe = new Vector2(
+            wallLeft - session.Player.width + 1f,
+            session.FloorY * 16f - session.Player.height);
+        bool mapBlocksPlayer = map.IntersectsSolid(
+            blockedProbe, session.Player.width, session.Player.height - 2);
+
+        var cells = new List<string>();
+        for (int dx = 13; dx <= 16; dx++)
+        {
+            for (int row = 1; row <= 3; row++)
+            {
+                NavigationTile tile = NavigationTile.Capture(
+                    Main.tile[session.OriginX + dx, session.FloorY - row]);
+                cells.Add(
+                    $"{dx}/{row}:{(tile.Active ? "A" : "-")}{(tile.Solid ? "S" : "-")}" +
+                    $"{(tile.Actuated ? "X" : "-")}{(tile.SolidTop ? "P" : "-")}" +
+                    $"/{tile.Type}/{tile.Shape}");
+            }
+        }
+
+        return $"firstWallTile={wallTileX} probeX={blockedProbe.X:0.0} " +
+               $"mapBlocksProbe={mapBlocksPlayer} cells={string.Join(";", cells)}";
     }
 
     private static Player CreateBarePlayer(int slot)
@@ -1525,7 +1565,9 @@ internal static class MobilityTestRunner
                 : null,
             session.RouteDiagnostic,
             string.Join(";", session.Waypoints.Select(waypoint =>
-                $"{waypoint.MoveKind}@{waypoint.CenterX:0.0},{waypoint.FootY:0.0}")));
+                $"{waypoint.MoveKind}@{waypoint.CenterX:0.0},{waypoint.FootY:0.0}")),
+            session.RoutePathTrace,
+            session.TerrainDiagnostic);
 
         session.Results.Add(result);
         Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; ticks={session.ScenarioTicks} pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
