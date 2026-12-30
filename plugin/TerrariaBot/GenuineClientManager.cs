@@ -916,7 +916,12 @@ internal static class GenuineClientManager
         float horizontalStopDistance,
         DateTime now)
     {
-        float targetCenterY = waypoint.FootY - player.height * 0.5f;
+        float clientCenterX = clientX + player.width * 0.5f;
+        float deltaX = waypoint.CenterX - clientCenterX;
+        float targetCenterY = waypoint.MoveKind == SurfaceMoveKind.Climb
+            ? GenuineClientSteering.GetClimbSteeringTargetCenterY(
+                waypoint.FootY, player.height, deltaX)
+            : waypoint.FootY - player.height * 0.5f;
         if (waypoint.MoveKind == SurfaceMoveKind.RunUp)
         {
             float clientCenterX = clientX + player.width * 0.5f;
@@ -952,10 +957,17 @@ internal static class GenuineClientManager
             return fallInput with { Down = dropPressed, Jump = dropPressed };
         }
 
+        bool groundedForJump = IsGrounded(
+            player, clientX, clientY, clientVelocityY);
+        bool jumpRequested = GenuineClientSteering.ShouldRequestWaypointJump(
+            waypoint.MoveKind == SurfaceMoveKind.Jump,
+            groundedForJump,
+            deltaX,
+            waypoint.FootY - (clientY + player.height));
         return SteerToward(
             entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
             waypoint.CenterX, targetCenterY, stopDistance, waypoint.MoveKind,
-            jumpRequested: waypoint.MoveKind == SurfaceMoveKind.Jump, now);
+            jumpRequested, now);
     }
 
     private static void PlanRoute(
@@ -1054,7 +1066,8 @@ internal static class GenuineClientManager
             GenuineClientSteering.ShouldWalkOffEdgeForFall(
                 grounded, clientCenterY, targetY, dx);
         bool landingPending = moveKind == SurfaceMoveKind.Jump &&
-            Math.Abs(targetY - clientCenterY) > 12f;
+            GenuineClientSteering.IsJumpLandingPending(
+                targetY - clientCenterY, clientVelocityY);
         float effectiveStopDistance = moveKind == SurfaceMoveKind.RunUp || walkingOffEdge
             ? 0f
             : GenuineClientSteering.GetWaypointSteeringStopDistance(
