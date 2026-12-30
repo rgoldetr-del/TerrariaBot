@@ -58,6 +58,8 @@ internal static class GenuineClientManager
         internal bool ClimbJumpHeld;
         internal bool ClimbJumpAirborne;
         internal DateTime ClimbJumpStartedUtc;
+        internal float ClimbTargetY;
+        internal float ClimbStartY;
         internal List<SurfaceWaypoint>? Route;
         internal int RouteIndex;
         internal bool RoutePlanned;
@@ -876,13 +878,16 @@ internal static class GenuineClientManager
             effectiveStopDistance, grounded, obstacle, now,
             new GenuineSteeringMemory(
                 entry.NextJumpUtc, entry.JumpPulseUntilUtc,
-                entry.ClimbJumpHeld, entry.ClimbJumpAirborne, entry.ClimbJumpStartedUtc),
+                entry.ClimbJumpHeld, entry.ClimbJumpAirborne, entry.ClimbJumpStartedUtc,
+                entry.ClimbTargetY, entry.ClimbStartY),
             jumpRequested);
         entry.NextJumpUtc = plan.Memory.NextJumpUtc;
         entry.JumpPulseUntilUtc = plan.Memory.JumpPulseUntilUtc;
         entry.ClimbJumpHeld = plan.Memory.ClimbJumpHeld;
         entry.ClimbJumpAirborne = plan.Memory.ClimbJumpAirborne;
         entry.ClimbJumpStartedUtc = plan.Memory.ClimbJumpStartedUtc;
+        entry.ClimbTargetY = plan.Memory.ClimbTargetY;
+        entry.ClimbStartY = plan.Memory.ClimbStartY;
 
         AdapterInput input = plan.Input;
         if (moveKind == SurfaceMoveKind.Climb)
