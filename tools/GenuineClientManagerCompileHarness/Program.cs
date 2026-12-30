@@ -330,6 +330,9 @@ internal static class Program
         Require(GenuineClientManager.IsGrounded(
                 edgePlayer, edgePlayer.position.X, edgePlayer.position.Y, 0f),
             "grounded control must use the same full-width collision probe as route support, including a 2px edge overlap");
+        Require(!GenuineClientManager.IsGrounded(
+                edgePlayer, edgePlayer.position.X, edgePlayer.position.Y, 1f),
+            "positive client vertical velocity must override a marginal 2px map support and report airborne");
         var edgeRoute = SurfaceNavigator.FindRoute(
             edgePlayer, edgePlayer.position.X, edgePlayer.position.Y, 0f, 0f,
             25 * 16f + 8f, 43 * 16f + 8f - 21f, 12f, 12f);
@@ -337,6 +340,11 @@ internal static class Program
             "surface graph must recover from a genuine start pose with only a 2px edge support and find the lower landing surface");
         Require(edgeRoute!.Waypoints[^1].MoveKind is SurfaceMoveKind.Fall or SurfaceMoveKind.Walk,
             "edge recovery should terminate on a grounded landing stance");
+        var fallingEdgeRoute = SurfaceNavigator.FindRoute(
+            edgePlayer, edgePlayer.position.X, edgePlayer.position.Y, 0f, 1f,
+            25 * 16f + 8f, 43 * 16f + 8f - 21f, 12f, 12f);
+        Require(fallingEdgeRoute != null && fallingEdgeRoute.StartedAirborne,
+            "positive client vertical velocity must mark an edge departure airborne even while the tile probe still detects two pixels of support");
 
         // An isolated one-block obstacle requires a jump, not walking through solid.
         ResetSurfaceWorld();
