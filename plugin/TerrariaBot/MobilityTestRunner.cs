@@ -1153,10 +1153,12 @@ internal static class MobilityTestRunner
         bool walkingOffEdge = waypoint.MoveKind is SurfaceMoveKind.Fall or SurfaceMoveKind.Jump &&
             GenuineClientSteering.ShouldWalkOffEdgeForFall(
                 grounded, centerY, targetCenterY, dx);
+        bool walkingDownStep = GenuineClientSteering.ShouldWalkOffSupportForLowerWalkWaypoint(
+            waypoint.MoveKind == SurfaceMoveKind.Walk, grounded, centerY, targetCenterY, dx);
         bool landingPending = waypoint.MoveKind == SurfaceMoveKind.Jump &&
             GenuineClientSteering.IsJumpLandingPending(
                 targetCenterY - centerY, player.velocity.Y);
-        float stopDistance = walkingOffEdge
+        float stopDistance = walkingOffEdge || walkingDownStep
             ? 0f
             : GenuineClientSteering.GetWaypointSteeringStopDistance(
                 baseStopDistance, dx, player.velocity.X, arrivalTolerance,
