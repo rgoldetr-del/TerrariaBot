@@ -765,6 +765,40 @@ internal static class GenuineClientManager
         if (entry.RouteTerminalFailure || entry.Route == null)
             return false;
 
+        // A jump may land on an intermediate raised surface even when the
+        // planned destination is lower. That is a valid new stance, not a
+        // reason to keep steering into the old landing waypoint until timeout.
+        // Rebuild the graph from the observed grounded pose immediately.
+        if (entry.RouteIndex < entry.Route.Count)
+        {
+            SurfaceWaypoint activeWaypoint = entry.Route[entry.RouteIndex];
+            bool groundedOnCurrentSurface = IsGrounded(
+                player, clientX, clientY, clientVelocityY);
+            if (GenuineClientSteering.ShouldReplanAfterUnexpectedJumpLanding(
+                activeWaypoint.MoveKind == SurfaceMoveKind.Jump,
+                groundedOnCurrentSurface,
+                clientFeetY,
+                activeWaypoint.FootY))
+            {
+                if (GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(entry.RouteReplans))
+                {
+                    entry.Route = null;
+                    entry.RouteTerminalFailure = true;
+                    entry.RouteLastPlanUtcTicks = now.Ticks;
+                    NeedsDriver.MarkNavigationBlocked(entry.Name, target.X, target.Y);
+                    Plugin.Log($"[genuine-client] route blocked after {entry.RouteReplans} unexpected jump landings name='{entry.Name}' kind='{kind}' target=({target.X},{target.Y})");
+                    return false;
+                }
+
+                entry.RouteReplans++;
+                Plugin.Log($"[genuine-client] replanning after unexpected jump landing name='{entry.Name}' waypoint=({activeWaypoint.CenterX:0},{activeWaypoint.FootY:0}) landedFootY={clientFeetY:0.0} target=({target.X},{target.Y})");
+                PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
+                    kind, target, approach, now);
+                if (entry.RouteTerminalFailure || entry.Route == null)
+                    return false;
+            }
+        }
+
         // Consume waypoints by physical position, not by tile-center proximity.
         // Run-up waypoints require grounded arrival; jump/fall/drop waypoints are
         // consumed only after the actual client reaches their landing envelope.
