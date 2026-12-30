@@ -71,6 +71,11 @@ internal static class SurfaceNavigator
     private const int MaxExpandedNodes = 25000;
     private const int MaxSurfaceNodes = 18000;
     private const float MaxSegmentSpanPixels = 96f * 16f;
+    // Long-trip segments may terminate at a nearby reachable stance instead
+    // of requiring the exact point on the straight line to the distant goal.
+    // The next segment is then replanned from the observed client pose.
+    private const float IntermediateSegmentHorizontalDetourPixels = 32f * 16f;
+    private const float IntermediateSegmentVerticalDetourPixels = 12f * 16f;
     private const float MaximumVerticalWaypointArrivalTolerance = 12f;
     private const float BaseJumpSpeed = 5.01f;
     private const int BaseJumpDuration = 15;
@@ -184,6 +189,16 @@ internal static class SurfaceNavigator
             rangeY, MaximumVerticalWaypointArrivalTolerance);
         if (intermediateSegment)
         {
+            // A route segment can use an alternate nearby landing surface if
+            // the direct-line point is blocked by a wall, gap or hazardous area.
+            // Keep the target envelope inside the map's 72-tile horizontal and
+            // 40-tile vertical search margins, and require forward progress by
+            // retaining the 96-tile segment anchor.
+            terminalRangeX = Math.Max(
+                terminalRangeX, IntermediateSegmentHorizontalDetourPixels);
+            terminalRangeY = Math.Max(
+                terminalRangeY, IntermediateSegmentVerticalDetourPixels);
+
             float scale = MaxSegmentSpanPixels / targetSpan;
             targetX = startCenterX + deltaTargetX * scale;
             targetY = startCenterY + deltaTargetY * scale;
