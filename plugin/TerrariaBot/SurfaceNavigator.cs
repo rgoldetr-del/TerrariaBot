@@ -65,9 +65,24 @@ internal static class SurfaceNavigator
     private const float JumpPhaseOneSpeed = BaseJumpSpeed - GravityEnvelope;
     private const float JumpPhaseTwoStartSpeed = BaseJumpSpeed - GravityEnvelope * 2f;
     private const float JumpPhaseOneHeight = HeldJumpTicks * JumpPhaseOneSpeed;
-    // Exact base reach for jumpSpeed=5.01, duration=15, gravity=0.4.
-    private const float MaxJumpHeight = 98.07f;
+    // Derive the apex from the discrete vanilla phases instead of keeping a
+    // second hard-coded copy of the 98.07px base-jump result.
+    private static readonly float MaxJumpHeight = CalculateBaseJumpApexHeight();
     private const float JumpApexTime = HeldJumpTicks + DecelerationJumpTicks;
+
+    internal static float BaseJumpHeightPixels => MaxJumpHeight;
+
+    private static float CalculateBaseJumpApexHeight()
+    {
+        float height = JumpPhaseOneHeight;
+        for (float upwardSpeed = JumpPhaseTwoStartSpeed;
+             upwardSpeed > 0f;
+             upwardSpeed -= GravityEnvelope)
+        {
+            height += upwardSpeed;
+        }
+        return height;
+    }
     private const float MaxJumpHorizontal = 176f;
     private const float MaxSafeDrop = 320f;
     private const float WalkHeightDelta = 18f;
