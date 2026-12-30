@@ -63,7 +63,7 @@ internal static class GenuineClientSteering
             if (!grounded)
                 climbAirborne = true;
 
-            bool reachedTargetHeight = currentY <= targetY + 12f;
+            bool reachedTargetHeight = targetY < currentY - 16f && currentY <= targetY + 12f;
             bool reachedApex = climbAirborne && verticalVelocity >= -0.15f;
             bool safetyTimeout = climbStarted != DateTime.MinValue &&
                                  now - climbStarted >= ClimbJumpSafetyTimeout;
