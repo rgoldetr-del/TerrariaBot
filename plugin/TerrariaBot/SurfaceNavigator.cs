@@ -73,6 +73,7 @@ internal static class SurfaceNavigator
     private const float WalkHeightDelta = 18f;
     private const float RunSpeedEnvelope = 3f;
     private const float MaxFallSpeed = 10f;
+    private const float MaxFallFrames = 90f;
     private readonly record struct Node(
         float X,
         float FootY,
@@ -653,7 +654,7 @@ internal static class SurfaceNavigator
         float frames = timeToTarget <= accelerationTime
             ? timeToTarget
             : accelerationTime + (drop - accelerationDistance) / MaxFallSpeed;
-        if (frames <= 0f || frames > 48f || Math.Abs(dx) > RunSpeedEnvelope * frames + 12f)
+        if (frames <= 0f || frames > MaxFallFrames || Math.Abs(dx) > RunSpeedEnvelope * frames + 12f)
         {
             rejection = $"fall envelope drop={drop:0.0} frames={frames:0.0} dx={dx:0.0}";
             return false;
