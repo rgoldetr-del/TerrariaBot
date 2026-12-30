@@ -89,6 +89,20 @@ PowerShell-скрипт оставлен в ASCII-кодировке текст�
 
 Важно: IL показывает структуру сериализации, но сам по себе не устанавливает точную частоту отправки, транспортный flush или точный порядок относительно каждого вызова `Player.Update`. Эти вопросы требуют отдельной трассировки вызовов и/или runtime-наблюдения.
 
+### Внутренний input pipeline клиента
+
+В клиентской сборке reverse call-site для `PlayerInput.UpdateInput()` показывает единственного прямого вызывающего: `Main.DoUpdate_HandleInput()`. В OTAPI-сборке соответствующий вызывающий метод называется `Main.mfwh_DoUpdate_HandleInput()`.
+
+В начале `PlayerInput.UpdateInput()` выполняется:
+
+- `SettingsForUI.UpdateCounters()`;
+- получение `PlayerInput.Triggers`;
+- `TriggersPack.Reset()`.
+
+Следовательно, выставленные адаптером значения `Triggers.Current.KeyStatus` могут быть сброшены, если адаптер пишет их до вызова этого reset. Пока отчёт не показывает порядок вызова `OnTickForInternalCodeOnly` относительно `DoUpdate_HandleInput` для клиентской Terraria.exe, поэтому делать вывод о существующей ошибке по одному reverse call-site нельзя.
+
+Для следующего прохода `EngineApiProbe` дополнительно сохраняет полные тела `DoUpdate_HandleInput` / `mfwh_DoUpdate_HandleInput`, вызовы tick-hook событий в методах `Main`, тело `TriggersPack.Reset`, а также IL статических и экземплярных конструкторов ключевых игровых типов. Эти данные нужны для определения безопасного окна подачи клавиш и предварительной оценки зависимостей headless-инициализации.
+
 ### Следствие для TerrariaBot
 
 Текущая схема ClientAdapter соответствует настоящему игровому протоколу и должна сохраняться:
