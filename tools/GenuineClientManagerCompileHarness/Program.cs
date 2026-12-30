@@ -362,9 +362,23 @@ internal static class Program
             : "moves=" + string.Join(",", obstacleRoute.Waypoints.Select(
                 x => $"{x.MoveKind}@{x.CenterX:0},{x.FootY:0}"));
         Require(obstacleRoute != null &&
-                obstacleRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
-            "surface graph must jump over a one-tile obstacle instead of routing through it; " +
+                obstacleRoute.Waypoints.All(x =>
+                    x.MoveKind is SurfaceMoveKind.Walk or SurfaceMoveKind.Jump),
+            "surface graph must cross a one-tile obstacle only by a collision-checked vanilla walk/step-up or jump edge; " +
             obstacleDiagnostic + " " + obstacleMoves);
+
+        var obstacleMap = NavigationMap.Capture(1, 1, 94, 62);
+        foreach (var waypoint in obstacleRoute!.Waypoints)
+        {
+            var topLeft = new Microsoft.Xna.Framework.Vector2(
+                waypoint.CenterX - lowPlayer.width * 0.5f,
+                waypoint.FootY - lowPlayer.height);
+            Require(!obstacleMap.IntersectsSolid(topLeft, lowPlayer.width, lowPlayer.height - 2) &&
+                    obstacleMap.HasSupportBelow(
+                        new Microsoft.Xna.Framework.Vector2(topLeft.X, topLeft.Y + lowPlayer.height - 1f),
+                        lowPlayer.width, 4),
+                $"one-block obstacle route contains an unsupported or colliding stance at {waypoint}");
+        }
 
         // A long horizontal gap requires a run-up followed by a real jump.
         ResetSurfaceWorld();
