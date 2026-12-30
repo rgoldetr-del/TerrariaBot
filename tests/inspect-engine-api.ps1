@@ -133,30 +133,109 @@ foreach ($reportPath in $reports) {
     }
 
     Write-Output ''
-    Write-Output '--- MessageBuffer.GetData: incoming player-control packet IL ---'
+    Write-Output '--- Terraria.ID.MessageID: relevant packet constants ---'
+    $messageIdType = $report.Types |
+        Where-Object { $_.FullName -eq 'Terraria.ID.MessageID' } |
+        Select-Object -First 1
+    if ($null -ne $messageIdType) {
+        foreach ($field in @($messageIdType.InterestingFields | Where-Object {
+            $_.Name -match 'Player|Control|Sync|Active|Life|Mana|Update'
+        })) {
+            Write-Output ("MESSAGE {0} = {1}" -f $field.Name, $field.ConstantValue)
+        }
+    }
+
+    Write-Output ''
+    Write-Output '--- MessageBuffer.GetData: player-control / transform writes ---'
     $packetBodies = @(
         $bodies | Where-Object { $_.Method -match 'Terraria.MessageBuffer::GetData\(' }
     )
     foreach ($body in $packetBodies) {
         Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
         $instructions = @($body.Instructions)
+
+        # GetData dispatches packets through a switch table. Its ordered targets
+        # correspond to zero-based message IDs; show them so writes can be assigned
+        # to the exact MessageID constant instead of guessing from nearby code.
+        $switchIndex = -1
+        $switchTargets = @()
+        for ($index = 0; $index -lt $instructions.Length; $index++) {
+            if ($instructions[$index] -match '\bswitch\s*\(') {
+                $switchIndex = $index
+                $switchTail = ($instructions[$index] -split '\bswitch\s*\(', 2)[1]
+                $switchTargets = @([regex]::Matches($switchTail, 'IL_([0-9a-fA-F]+)') |
+                    ForEach-Object { [Convert]::ToInt32($_.Groups[1].Value, 16) })
+                if ($switchTargets.Count -gt 20) { break }
+            }
+        }
+
+        if ($switchTargets.Count -gt 0) {
+            Write-Output ("PACKET DISPATCH SWITCH: {0} targets" -f $switchTargets.Count)
+            for ($case = 0; $case -lt $switchTargets.Count; $case++) {
+                if ($case -le 32 -or $case -ge 240) {
+                    Write-Output ("  MESSAGE_ID {0} -> IL_{1:x4}" -f $case, $switchTargets[$case])
+                }
+            }
+        }
+        else {
+            Write-Warning 'No large packet switch table was found in MessageBuffer.GetData.'
+        }
+
         $printedUntil = -1
         $windowCount = 0
         for ($index = 0; $index -lt $instructions.Length; $index++) {
-            if ($instructions[$index] -match 'Player::(controlLeft|controlRight|controlUp|controlDown|controlJump|controlUseItem|controlUseTile|position|velocity|selectedItem|active)|Main::player|MessageID::') {
-                $start = [Math]::Max(0, $index - 8)
-                $end = [Math]::Min($instructions.Length - 1, $index + 8)
+            if ($instructions[$index] -match 'Player::(controlLeft|controlRight|controlUp|controlDown|controlJump|controlUseItem|controlUseTile|selectedItem)|Entity::(position|velocity)') {
+                $line = $instructions[$index]
+                $offsetMatch = [regex]::Match($line, 'IL_([0-9a-fA-F]+)')
+                $caseLabel = 'unknown'
+                if ($offsetMatch.Success -and $switchTargets.Count -gt 0) {
+                    $offset = [Convert]::ToInt32($offsetMatch.Groups[1].Value, 16)
+                    $bestOffset = -1
+                    for ($case = 0; $case -lt $switchTargets.Count; $case++) {
+                        if ($switchTargets[$case] -le $offset -and $switchTargets[$case] -gt $bestOffset) {
+                            $bestOffset = $switchTargets[$case]
+                            $caseLabel = [string]$case
+                        }
+                    }
+                }
+
+                $start = [Math]::Max(0, $index - 10)
+                $end = [Math]::Min($instructions.Length - 1, $index + 10)
                 if ($start -le $printedUntil) { continue }
+                Write-Output ("  [nearest switch target / candidate message ID {0}]" -f $caseLabel)
                 for ($near = $start; $near -le $end; $near++) {
                     Write-Output ("  {0}" -f $instructions[$near])
                 }
                 $printedUntil = $end
                 $windowCount++
-                if ($windowCount -ge 90) {
-                    Write-Output '  ... packet-decode window limit reached ...'
+                if ($windowCount -ge 36) {
+                    Write-Output '  ... transform/control field window limit reached ...'
                     break
                 }
                 Write-Output '  ...'
+            }
+        }
+
+        Write-Output ''
+        Write-Output '--- Packet switch entry points around message IDs 13 and 14 ---'
+        foreach ($candidateCase in @(13, 14)) {
+            if ($candidateCase -lt $switchTargets.Count) {
+                $targetOffset = $switchTargets[$candidateCase]
+                $targetIndex = -1
+                for ($index = 0; $index -lt $instructions.Length; $index++) {
+                    if ($instructions[$index] -match ("^IL_{0:x4}:" -f $targetOffset)) {
+                        $targetIndex = $index
+                        break
+                    }
+                }
+                if ($targetIndex -ge 0) {
+                    Write-Output ("MESSAGE_ID {0} entry:" -f $candidateCase)
+                    $end = [Math]::Min($instructions.Length - 1, $targetIndex + 90)
+                    for ($near = $targetIndex; $near -le $end; $near++) {
+                        Write-Output ("  {0}" -f $instructions[$near])
+                    }
+                    Write-Output '  ...'
+                }
             }
         }
     }
