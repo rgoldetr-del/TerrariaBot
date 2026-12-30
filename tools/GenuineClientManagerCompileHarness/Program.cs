@@ -295,24 +295,24 @@ internal static class Program
 
     private static void RunSurfaceNavigationSelfTest()
     {
-        // Flat route and true-physics start at an edge with only a 2px support overlap.
+        // The live pose overlaps the only supporting block by exactly 2px.
+        // The shared collision probe must agree with the route planner, which can
+        // now begin from a marginal/airborne pose and find the lower landing.
         ResetSurfaceWorld();
-        for (int x = 0; x < 96; x++)
-            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        Terraria.Main.tile[20, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        for (int x = 21; x <= 24; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile();
+        for (int x = 22; x <= 30; x++)
+            Terraria.Main.tile[x, 43] = new Terraria.Tile { type = 1, HasTile = true };
 
         var edgePlayer = new Terraria.Player
         {
             position = new Microsoft.Xna.Framework.Vector2(20 * 16 + 14, 40 * 16 - 42)
         };
+        Require(GenuineClientManager.IsGrounded(
+                edgePlayer, edgePlayer.position.X, edgePlayer.position.Y, 0f),
+            "grounded control must use the same full-width collision probe as route support, including a 2px edge overlap");
         var edgeRoute = SurfaceNavigator.FindRoute(
-            edgePlayer, edgePlayer.position.X, edgePlayer.position.Y, 0f, 0f,
-            25 * 16f + 8f, 43 * 16f - 21f, 16f, 16f);
-        // Remove the support under the character's center so it must step/fall
-        // from its marginal ledge position and land on a lower surface.
-        Terraria.Main.tile[21, 40] = new Terraria.Tile();
-        for (int x = 22; x <= 30; x++)
-            Terraria.Main.tile[x, 43] = new Terraria.Tile { type = 1, HasTile = true };
-        edgeRoute = SurfaceNavigator.FindRoute(
             edgePlayer, edgePlayer.position.X, edgePlayer.position.Y, 0f, 0f,
             25 * 16f + 8f, 43 * 16f + 8f - 21f, 12f, 12f);
         Require(edgeRoute != null && edgeRoute.Waypoints.Count > 0,
