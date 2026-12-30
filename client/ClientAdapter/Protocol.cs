@@ -153,6 +153,8 @@ namespace TerrariaBot.ClientAdapter
         [DataMember(Name = "honeyWet", Order = 62)] public bool HoneyWet { get; set; }
         [DataMember(Name = "lavaWet", Order = 63)] public bool LavaWet { get; set; }
         [DataMember(Name = "gravDir", Order = 64)] public float GravDir { get; set; }
+        [DataMember(Name = "width", Order = 65)] public int Width { get; set; }
+        [DataMember(Name = "height", Order = 66)] public int Height { get; set; }
     }
 
     [DataContract]

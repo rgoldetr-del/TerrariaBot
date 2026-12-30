@@ -12,6 +12,11 @@ internal readonly record struct GenuineSteeringPlan(
     AdapterInput Input,
     GenuineSteeringMemory Memory);
 
+/// <summary>One post-physics sample from the genuine Terraria engine.</summary>
+internal readonly record struct HorizontalMotionSample(
+    float CenterX, float GoalCenterX, float VelocityX, float VelocityY,
+    bool Left, bool Right, bool Jump, bool Grounded);
+
 /// <summary>
 /// Converts an already validated surface waypoint into real input keys.
 /// It never detects obstacles or invents jumps; only SurfaceNavigator may
@@ -246,6 +251,116 @@ internal static class GenuineClientSteering
         var nextMemory = new GenuineSteeringMemory(
             nextJump, jumpHeld, jumpAirborne, jumpStarted);
         return new GenuineSteeringPlan(input, nextMemory);
+    }
+
+    /// <summary>Validates observed action order; it never simulates Terraria physics.</summary>
+    internal static string ValidateHorizontalMotionSequence(
+        IReadOnlyList<HorizontalMotionSample> samples,
+        int expectedDirection,
+        bool requireAcceleration,
+        bool requireBraking,
+        bool requireDirectionReversal,
+        bool requireNoJump,
+        bool requireGroundedThroughout,
+        bool requireStopped,
+        float minimumTravelSpeed = 1.5f,
+        float stoppedSpeed = 0.8f,
+        float minimumBrakingLeadPixels = 14f)
+    {
+        if (samples == null || samples.Count == 0)
+            return "FAIL no engine frames were captured";
+        if (expectedDirection is not (-1 or 1))
+            return "FAIL expected direction must be -1 or +1";
+        if (!float.IsFinite(minimumTravelSpeed) || minimumTravelSpeed <= 0f ||
+            !float.IsFinite(stoppedSpeed) || stoppedSpeed < 0f ||
+            !float.IsFinite(minimumBrakingLeadPixels) || minimumBrakingLeadPixels < 0f)
+            return "FAIL invalid motion-sequence thresholds";
+        for (int i = 0; i < samples.Count; i++)
+        {
+            HorizontalMotionSample sample = samples[i];
+            if (!float.IsFinite(sample.CenterX) || !float.IsFinite(sample.GoalCenterX) ||
+                !float.IsFinite(sample.VelocityX) || !float.IsFinite(sample.VelocityY))
+                return $"FAIL non-finite engine telemetry at tick {i + 1}";
+            if (sample.Left && sample.Right)
+                return $"FAIL contradictory Left+Right input at tick {i + 1}";
+            if (requireNoJump && sample.Jump)
+                return $"FAIL unexpected Jump input at tick {i + 1}";
+            if (requireGroundedThroughout && !sample.Grounded)
+                return $"FAIL player lost ground support at tick {i + 1}";
+        }
+
+        int firstDirectionalInput = -1, accelerationIndex = -1;
+        int counterSteerIndex = -1, reversalIndex = -1, brakingIndex = -1;
+        for (int i = 0; i < samples.Count; i++)
+        {
+            HorizontalMotionSample sample = samples[i];
+            bool inputTowardGoal = expectedDirection > 0
+                ? sample.Right && !sample.Left
+                : sample.Left && !sample.Right;
+            float towardSpeed = sample.VelocityX * expectedDirection;
+            if (firstDirectionalInput < 0 && inputTowardGoal)
+                firstDirectionalInput = i;
+            if (requireDirectionReversal && counterSteerIndex < 0 &&
+                inputTowardGoal && towardSpeed < -stoppedSpeed)
+                counterSteerIndex = i;
+            if (firstDirectionalInput >= 0 && accelerationIndex < 0 &&
+                i >= firstDirectionalInput && towardSpeed >= minimumTravelSpeed)
+                accelerationIndex = i;
+            if (counterSteerIndex >= 0 && reversalIndex < 0 &&
+                i > counterSteerIndex && towardSpeed >= minimumTravelSpeed)
+                reversalIndex = i;
+        }
+
+        if ((requireAcceleration || requireBraking) && firstDirectionalInput < 0)
+            return "FAIL no directional input toward the goal was observed";
+        if (requireAcceleration && accelerationIndex < 0)
+            return $"FAIL no acceleration to {minimumTravelSpeed:0.0}px/tick after directional input";
+        if (requireDirectionReversal)
+        {
+            if (samples[0].VelocityX * expectedDirection >= -stoppedSpeed)
+                return "FAIL scenario did not begin with momentum opposite the goal";
+            if (counterSteerIndex < 0)
+                return "FAIL controller did not counter-steer while momentum pointed away from the goal";
+            if (reversalIndex < 0)
+                return "FAIL horizontal velocity never reversed toward the goal";
+        }
+
+        int movementIndex = requireDirectionReversal ? reversalIndex
+            : accelerationIndex >= 0 ? accelerationIndex : firstDirectionalInput;
+        if (requireBraking)
+        {
+            if (movementIndex < 0)
+                return "FAIL braking phase has no preceding movement phase";
+            for (int i = movementIndex + 1; i < samples.Count; i++)
+            {
+                HorizontalMotionSample sample = samples[i];
+                float towardSpeed = sample.VelocityX * expectedDirection;
+                float remainingDistance = (sample.GoalCenterX - sample.CenterX) * expectedDirection;
+                if (!sample.Left && !sample.Right && towardSpeed > stoppedSpeed &&
+                    remainingDistance > minimumBrakingLeadPixels)
+                {
+                    brakingIndex = i;
+                    break;
+                }
+            }
+            if (brakingIndex < 0)
+                return "FAIL no neutral-input braking phase was observed before the goal";
+        }
+
+        float netProgress = (samples[^1].CenterX - samples[0].CenterX) * expectedDirection;
+        if (netProgress < 8f)
+            return $"FAIL net horizontal progress was only {netProgress:0.0}px";
+        if (requireStopped)
+        {
+            HorizontalMotionSample last = samples[^1];
+            if (Math.Abs(last.VelocityX) > stoppedSpeed || Math.Abs(last.VelocityY) > 0.65f ||
+                !last.Grounded)
+                return $"FAIL final state is not stable: velocity=({last.VelocityX:0.00},{last.VelocityY:0.00}) grounded={last.Grounded}";
+        }
+        return $"PASS progress={netProgress:0.0}px accelerationTick={(accelerationIndex >= 0 ? accelerationIndex + 1 : 0)} " +
+               $"counterSteerTick={(counterSteerIndex >= 0 ? counterSteerIndex + 1 : 0)} " +
+               $"reversalTick={(reversalIndex >= 0 ? reversalIndex + 1 : 0)} " +
+               $"brakingTick={(brakingIndex >= 0 ? brakingIndex + 1 : 0)} frames={samples.Count}";
     }
 
     internal static float GetBrakingStopDistance(

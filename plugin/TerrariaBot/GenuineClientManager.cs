@@ -77,6 +77,7 @@ internal static class GenuineClientManager
         internal DateTime NextDropUtc;
         internal long LastDriveDiagnosticUtcTicks;
         internal string LastDriveDiagnosticKey = "";
+        internal string LastHitboxMismatch = "";
     }
 
     private static readonly object Gate = new();
@@ -407,6 +408,7 @@ internal static class GenuineClientManager
         }
 
         float clientX, clientY, clientVelocityX, clientVelocityY;
+        int adapterWidth, adapterHeight;
         string adapterStatus;
         string adapterBlockReason;
         string adapterAppliedKeys;
@@ -453,6 +455,8 @@ internal static class GenuineClientManager
             clientY = ReadFloat(root, "y");
             clientVelocityX = ReadFloat(root, "vx");
             clientVelocityY = ReadFloat(root, "vy");
+            adapterWidth = ReadInt(root, "width");
+            adapterHeight = ReadInt(root, "height");
             adapterStatus = ReadString(root, "status");
             adapterBlockReason = ReadString(root, "blockReason");
             adapterAppliedKeys = ReadString(root, "appliedKeys");
@@ -482,7 +486,8 @@ internal static class GenuineClientManager
             adapterLavaWet = ReadBool(root, "lavaWet");
             adapterGravDir = ReadFloat(root, "gravDir");
             if (!float.IsFinite(clientX) || !float.IsFinite(clientY) ||
-                !float.IsFinite(clientVelocityX) || !float.IsFinite(clientVelocityY))
+                !float.IsFinite(clientVelocityX) || !float.IsFinite(clientVelocityY) ||
+                adapterWidth <= 0 || adapterHeight <= 0)
             {
                 QueueInput(entry, pipe, default, 0, null, null, now);
                 Plugin.LogError($"[genuine-client] invalid motion telemetry name='{entry.Name}'; all managed keys released.");
@@ -510,6 +515,25 @@ internal static class GenuineClientManager
         {
             QueueInput(entry, pipe, default, 0, null, null, now);
             return;
+        }
+
+        // Navigation uses the genuine local player's physical hitbox. Never
+        // continue steering from a server proxy whose body dimensions disagree.
+        if (adapterWidth != body.width || adapterHeight != body.height)
+        {
+            string mismatch = $"client={adapterWidth}x{adapterHeight} server={body.width}x{body.height}";
+            if (!string.Equals(entry.LastHitboxMismatch, mismatch, StringComparison.Ordinal))
+            {
+                Plugin.LogError($"[genuine-client] hitbox mismatch name='{entry.Name}': {mismatch}; movement input released until dimensions match.");
+                entry.LastHitboxMismatch = mismatch;
+            }
+            QueueInput(entry, pipe, default, 0, null, null, now);
+            return;
+        }
+        if (entry.LastHitboxMismatch.Length > 0)
+        {
+            Plugin.Log($"[genuine-client] hitbox dimensions synchronized again name='{entry.Name}' size={adapterWidth}x{adapterHeight}.");
+            entry.LastHitboxMismatch = "";
         }
 
         // The server Player remains authoritative for tiles, NPCs and account

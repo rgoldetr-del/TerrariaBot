@@ -55,7 +55,13 @@ internal static class MobilityTestRunner
         Action<int, int, int>? BeforeTick = null,
         bool RequireClimb = false,
         bool RequireRopeExitJump = false,
-        int TickLimit = ScenarioTickLimit);
+        int TickLimit = ScenarioTickLimit,
+        int ExpectedHorizontalDirection = 0,
+        bool RequireHorizontalAcceleration = false,
+        bool RequireHorizontalBraking = false,
+        bool RequireDirectionReversal = false,
+        bool RequireNoJump = false,
+        bool RequireGroundedThroughout = false);
 
     private sealed record TileBackup(
         Tile Target,
@@ -73,6 +79,7 @@ internal static class MobilityTestRunner
         bool Up,
         bool Down,
         bool Jump,
+        bool Grounded,
         int WaypointIndex,
         float? WaypointCenterX,
         float? WaypointFootY,
@@ -93,6 +100,9 @@ internal static class MobilityTestRunner
         int RecoveryReplans,
         float StartX,
         float StartY,
+        int PlayerWidth,
+        int PlayerHeight,
+        float StartVelocityX,
         float EndX,
         float EndY,
         float EndVelocityX,
@@ -103,6 +113,7 @@ internal static class MobilityTestRunner
         string? LastWaypointMoveKind,
         float? LastWaypointCenterX,
         float? LastWaypointFootY,
+        string MotionSequenceDiagnostic,
         string RouteDiagnostic,
         string RouteWaypoints,
         string RoutePathTrace,
@@ -153,6 +164,8 @@ internal static class MobilityTestRunner
         internal float GoalY;
         internal float StartX;
         internal float StartY;
+        internal float StartVelocityX;
+        internal int ScenarioFrameStartIndex;
         internal int DropPulseUntilTick;
         internal int NextDropPulseTick;
         internal bool NeedsScenarioSetup = true;
@@ -169,13 +182,23 @@ internal static class MobilityTestRunner
 
     private static readonly Scenario[] Scenarios =
     [
-        new("M002-flat-walk-right", 30, true, static (_, _) => { }),
-        new("M005-brake-to-stop", 30, true, static (_, _) => { }, RequireStopped: true),
+        new("M002-flat-walk-right", 30, true, static (_, _) => { },
+            ExpectedHorizontalDirection: 1, RequireHorizontalAcceleration: true,
+            RequireNoJump: true, RequireGroundedThroughout: true),
+        new("M005-brake-to-stop", 30, true, static (_, _) => { }, RequireStopped: true,
+            ExpectedHorizontalDirection: 1, RequireHorizontalAcceleration: true,
+            RequireHorizontalBraking: true, RequireNoJump: true, RequireGroundedThroughout: true),
         new("M006-reverse-under-momentum", 1, true, static (_, _) => { },
-            StartCenterOffset: 18.5f, StartVelocityX: 3.5f, RequireStopped: true),
+            StartCenterOffset: 18.5f, StartVelocityX: 3.5f, RequireStopped: true,
+            ExpectedHorizontalDirection: -1, RequireHorizontalBraking: true,
+            RequireDirectionReversal: true, RequireNoJump: true, RequireGroundedThroughout: true),
         new("M007-stop-before-edge", 13, true, static (x, y) => SetFloorGap(x, y, 15, 49),
-            RequireStopped: true),
-        new("M003-flat-walk-left", 1, true, static (_, _) => { }, StartCenterOffset: 4.5f),
+            RequireStopped: true, ExpectedHorizontalDirection: 1,
+            RequireHorizontalAcceleration: true, RequireHorizontalBraking: true,
+            RequireNoJump: true, RequireGroundedThroughout: true),
+        new("M003-flat-walk-left", 1, true, static (_, _) => { },
+            StartCenterOffset: 4.5f, ExpectedHorizontalDirection: -1,
+            RequireNoJump: true, RequireGroundedThroughout: true),
         new("M009-one-block", 30, true, static (x, y) => SetSolid(x + 12, y - 1)),
         new("M010-two-block-wall", 30, true, static (x, y) =>
         {
@@ -367,7 +390,30 @@ internal static class MobilityTestRunner
                 for (int row = 1; row <= height; row++)
                     SetSolid(tileX, y - row);
             }
-        }, Seed: 4040, TickLimit: M040ScenarioTickLimit)
+        }, Seed: 4040, TickLimit: M040ScenarioTickLimit),
+        new("M043-flat-long-walk-left", 20, true, static (_, _) => { },
+            StartCenterOffset: 140.5f, ExpectedHorizontalDirection: -1,
+            RequireHorizontalAcceleration: true, RequireNoJump: true,
+            RequireGroundedThroughout: true),
+        new("M044-flat-brake-and-stop-left", 13, true, static (_, _) => { },
+            StartCenterOffset: 50.5f, RequireStopped: true,
+            ExpectedHorizontalDirection: -1, RequireHorizontalAcceleration: true,
+            RequireHorizontalBraking: true, RequireNoJump: true,
+            RequireGroundedThroughout: true),
+        new("M045-flat-reverse-left-momentum-to-right", 48, true, static (_, _) => { },
+            StartCenterOffset: 18.5f, StartVelocityX: -3.5f, RequireStopped: true,
+            ExpectedHorizontalDirection: 1, RequireHorizontalBraking: true,
+            RequireDirectionReversal: true, RequireNoJump: true,
+            RequireGroundedThroughout: true),
+        new("M046-flat-short-approach-right", 10, true, static (_, _) => { },
+            RequireStopped: true, ExpectedHorizontalDirection: 1,
+            RequireHorizontalAcceleration: true, RequireHorizontalBraking: true,
+            RequireNoJump: true, RequireGroundedThroughout: true),
+        new("M047-flat-short-approach-left", 6, true, static (_, _) => { },
+            StartCenterOffset: 14.5f, RequireStopped: true,
+            ExpectedHorizontalDirection: -1, RequireHorizontalAcceleration: true,
+            RequireHorizontalBraking: true, RequireNoJump: true,
+            RequireGroundedThroughout: true)
     ];
 
     internal static string Start()
@@ -766,6 +812,8 @@ internal static class MobilityTestRunner
         session.GoalY = (session.FloorY + scenario.TargetFloorDelta - 1 + 0.5f) * 16f;
 
         ResetPlayer(player, session.StartX, session.StartY, scenario.StartVelocityX);
+        session.StartVelocityX = scenario.StartVelocityX;
+        session.ScenarioFrameStartIndex = session.Frames.Count;
         session.ScenarioTicks = 0;
         session.ScenarioStartUtc = DateTime.UtcNow;
         session.RecoveryReplans = 0;
@@ -869,6 +917,8 @@ internal static class MobilityTestRunner
             player.active = false;
         }
 
+        bool groundedAfterUpdate = GenuineClientManager.IsGrounded(
+            player, player.position.X, player.position.Y, player.velocity.Y);
         float? waypointCenterX = null;
         float? waypointFootY = null;
         string? waypointMoveKind = null;
@@ -897,6 +947,7 @@ internal static class MobilityTestRunner
             input.Up,
             input.Down,
             input.Jump,
+            groundedAfterUpdate,
             session.WaypointIndex,
             waypointCenterX,
             waypointFootY,
@@ -915,7 +966,7 @@ internal static class MobilityTestRunner
         float feetY = player.position.Y + player.height;
         bool arrived = Math.Abs(session.GoalX - centerX) <= TargetRangeX &&
                        Math.Abs(session.GoalY - (player.position.Y + player.height * 0.5f)) <= TargetRangeY &&
-                       GenuineClientManager.IsGrounded(player, player.position.X, player.position.Y, player.velocity.Y);
+                       groundedAfterUpdate;
 
         bool stopped = Math.Abs(player.velocity.X) <= 0.8f &&
                        Math.Abs(player.velocity.Y) <= 0.65f;
@@ -1815,6 +1866,33 @@ internal static class MobilityTestRunner
     {
         Scenario scenario = Scenarios[session.ScenarioIndex];
         Player player = session.Player;
+        bool hasMotionSequenceContract =
+            scenario.ExpectedHorizontalDirection != 0 &&
+            (scenario.RequireHorizontalAcceleration || scenario.RequireHorizontalBraking ||
+             scenario.RequireDirectionReversal || scenario.RequireNoJump ||
+             scenario.RequireGroundedThroughout || scenario.RequireStopped);
+        string motionSequenceDiagnostic = hasMotionSequenceContract
+            ? GenuineClientSteering.ValidateHorizontalMotionSequence(
+                session.Frames.Skip(session.ScenarioFrameStartIndex)
+                    .Select(frame => new HorizontalMotionSample(
+                        frame.X + player.width * 0.5f,
+                        frame.GoalCenterX, frame.VelocityX, frame.VelocityY,
+                        frame.Left, frame.Right, frame.Jump, frame.Grounded))
+                    .ToArray(),
+                scenario.ExpectedHorizontalDirection,
+                scenario.RequireHorizontalAcceleration,
+                scenario.RequireHorizontalBraking,
+                scenario.RequireDirectionReversal,
+                scenario.RequireNoJump,
+                scenario.RequireGroundedThroughout,
+                scenario.RequireStopped)
+            : "not-required";
+        if (passed && motionSequenceDiagnostic.StartsWith("FAIL", StringComparison.Ordinal))
+        {
+            passed = false;
+            reason = $"{reason}; {motionSequenceDiagnostic}";
+        }
+
         ScenarioResult result = new(
             scenario.Id,
             scenario.Seed,
@@ -1827,6 +1905,9 @@ internal static class MobilityTestRunner
             session.RecoveryReplans,
             session.StartX,
             session.StartY,
+            player.width,
+            player.height,
+            session.StartVelocityX,
             player.position.X,
             player.position.Y,
             player.velocity.X,
@@ -1843,6 +1924,7 @@ internal static class MobilityTestRunner
             session.WaypointIndex < session.Waypoints.Count
                 ? session.Waypoints[session.WaypointIndex].FootY
                 : null,
+            motionSequenceDiagnostic,
             session.RouteDiagnostic,
             string.Join(";", session.Waypoints.Select(waypoint =>
                 $"{waypoint.MoveKind}@{waypoint.CenterX:0.0},{waypoint.FootY:0.0}")),

@@ -47,6 +47,8 @@ namespace TerrariaBot.ClientAdapter
         public string PlayerName;
         public float X;
         public float Y;
+        public int Width;
+        public int Height;
         public float Vx;
         public float Vy;
         public int Life;
@@ -125,6 +127,8 @@ namespace TerrariaBot.ClientAdapter
         private readonly FieldInfo _playerName;
         private readonly FieldInfo _playerPosition;
         private readonly FieldInfo _playerVelocity;
+        private readonly FieldInfo _playerWidth;
+        private readonly FieldInfo _playerHeight;
         private readonly FieldInfo _playerLife;
         private readonly FieldInfo _playerMaxLife;
         private readonly FieldInfo _playerMana;
@@ -247,6 +251,8 @@ namespace TerrariaBot.ClientAdapter
             _playerName = RequireField(_playerType, "name", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerPosition = RequireField(_playerType, "position", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerVelocity = RequireField(_playerType, "velocity", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerWidth = RequireField(_playerType, "width", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerHeight = RequireField(_playerType, "height", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerLife = RequireField(_playerType, "statLife", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerMaxLife = RequireField(_playerType, "statLifeMax2", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerMana = RequireField(_playerType, "statMana", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -451,6 +457,8 @@ namespace TerrariaBot.ClientAdapter
             object pos = _playerPosition.GetValue(player);
             snap.X = (float)_vecX.GetValue(pos);
             snap.Y = (float)_vecY.GetValue(pos);
+            snap.Width = (int)_playerWidth.GetValue(player);
+            snap.Height = (int)_playerHeight.GetValue(player);
             object vel = _playerVelocity.GetValue(player);
             snap.Vx = (float)_vecX.GetValue(vel);
             snap.Vy = (float)_vecY.GetValue(vel);

@@ -903,6 +903,8 @@ namespace TerrariaBot.ClientAdapter
                 PlayerName = s.PlayerName ?? string.Empty,
                 X = s.X,
                 Y = s.Y,
+                Width = s.Width,
+                Height = s.Height,
                 TileX = (int)Math.Floor(s.X / 16.0),
                 TileY = (int)Math.Floor(s.Y / 16.0),
                 Vx = s.Vx,

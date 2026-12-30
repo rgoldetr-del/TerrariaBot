@@ -103,8 +103,8 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 40) {
-        throw "Expected 40 vanilla mobility scenarios, found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 45) {
+        throw "Expected 45 vanilla mobility scenarios, found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
         'M005-brake-to-stop',
@@ -117,7 +117,17 @@ try {
         'M039-start-with-rightward-momentum',
         'M041-rope-climb-up',
         'RequireRopeExitJump: true',
-        'M042-rope-climb-down'
+        'M042-rope-climb-down',
+        'M043-flat-long-walk-left',
+        'M044-flat-brake-and-stop-left',
+        'M045-flat-reverse-left-momentum-to-right',
+        'M046-flat-short-approach-right',
+        'M047-flat-short-approach-left',
+        'ValidateHorizontalMotionSequence',
+        'RequireHorizontalAcceleration: true',
+        'RequireHorizontalBraking: true',
+        'RequireDirectionReversal: true',
+        'RequireGroundedThroughout: true'
     )) {
         if (-not $mobilityRunner.Contains($requiredScenario)) {
             throw "Vanilla mobility scenario is missing: $requiredScenario"
@@ -196,6 +206,10 @@ try {
 
     $gameRefs = Get-Content 'client/ClientAdapter/GameRefs.cs' -Raw
     if ($gameRefs -notmatch 'Terraria\.GameContent\.UI\.States\.UICharacterCreation' -or
+        $gameRefs -notmatch '_playerWidth = RequireField\(_playerType, "width"' -or
+        $gameRefs -notmatch '_playerHeight = RequireField\(_playerType, "height"' -or
+        $gameRefs -notmatch 'snap\.Width = \(int\)_playerWidth\.GetValue\(player\)' -or
+        $gameRefs -notmatch 'snap\.Height = \(int\)_playerHeight\.GetValue\(player\)' -or
         $gameRefs -notmatch 'FinishCreatingCharacter' -or
         $gameRefs -notmatch 'SetupPlayerStatsAndInventoryBasedOnDifficulty' -or
         $gameRefs -notmatch '_playerFileDataCreateAndSave\.Invoke' -or
@@ -220,8 +234,20 @@ try {
 
     $manager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
     if ($manager -notmatch 'recreateCharacterOnFirstLaunch\s*=\s*true' -or
-        $manager -notmatch 'characterInitializationMarkerPath') {
-        throw 'GenuineClientManager does not request a one-time bot character reset.'
+        $manager -notmatch 'characterInitializationMarkerPath' -or
+        $manager -notmatch 'ReadInt\(root, "width"\)' -or
+        $manager -notmatch 'ReadInt\(root, "height"\)' -or
+        $manager -notmatch 'adapterWidth != body\.width' -or
+        $manager -notmatch 'adapterHeight != body\.height') {
+        throw 'GenuineClientManager must request a one-time bot character reset and fail closed when client/server hitboxes disagree.'
+    }
+    $adapterProtocol = Get-Content 'client/ClientAdapter/Protocol.cs' -Raw
+    $adapterHost = Get-Content 'client/ClientAdapter/AdapterHost.cs' -Raw
+    if ($adapterProtocol -notmatch 'DataMember\(Name = "width", Order = 65\)' -or
+        $adapterProtocol -notmatch 'DataMember\(Name = "height", Order = 66\)' -or
+        $adapterHost -notmatch 'Width = s\.Width' -or
+        $adapterHost -notmatch 'Height = s\.Height') {
+        throw 'ClientAdapter telemetry must expose the genuine local-player hitbox dimensions.'
     }
 
     $needs = Get-Content 'plugin/TerrariaBot/NeedsDriver.cs' -Raw

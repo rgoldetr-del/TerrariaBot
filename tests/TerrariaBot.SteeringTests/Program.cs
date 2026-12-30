@@ -12,6 +12,9 @@ internal static class Program
         var tests = new (string Name, Action Run)[]
         {
             ("walk direction and arrival stop", TestWalkDirectionAndStop),
+            ("horizontal acceleration-braking-stop order", TestHorizontalAccelerationBrakingStop),
+            ("horizontal momentum reversal order", TestHorizontalMomentumReversal),
+            ("horizontal sequence rejects airborne and jump contamination", TestHorizontalSequenceSafety),
             ("jump requires a planned edge and releases at apex", TestJumpLifecycle),
             ("jump may launch from verified rope contact", TestRopeJumpEligibility),
             ("jump safety timeout", TestJumpSafetyTimeout),
@@ -82,6 +85,82 @@ internal static class Program
             100, 300, 0f, 20, grounded: true, Epoch, EmptyMemory, jumpRequested: false);
         Require(!noReactiveJump.Input.Jump,
             "the steering layer must not invent a jump when the planner did not request one");
+    }
+
+    private static void TestHorizontalAccelerationBrakingStop()
+    {
+        HorizontalMotionSample[] samples =
+        [
+            new(100f, 300f, 0f, 0f, false, true, false, true),
+            new(102f, 300f, 1.6f, 0f, false, true, false, true),
+            new(106f, 300f, 2.4f, 0f, false, false, false, true),
+            new(109f, 300f, 0.4f, 0f, false, false, false, true)
+        ];
+        string valid = GenuineClientSteering.ValidateHorizontalMotionSequence(
+            samples, 1, true, true, false, true, true, true);
+        Require(valid.StartsWith("PASS", StringComparison.Ordinal),
+            $"accelerate -> neutral-brake -> stop must pass: {valid}");
+
+        HorizontalMotionSample[] wrongOrder =
+        [
+            new(100f, 300f, 0f, 0f, false, false, false, true),
+            new(101f, 300f, 1.8f, 0f, false, false, false, true),
+            new(102f, 300f, 2.0f, 0f, false, true, false, true),
+            new(104f, 300f, 0.2f, 0f, false, false, false, true)
+        ];
+        string invalid = GenuineClientSteering.ValidateHorizontalMotionSequence(
+            wrongOrder, 1, true, true, false, true, true, true);
+        Require(invalid.StartsWith("FAIL", StringComparison.Ordinal),
+            "the validator must reject neutral coasting before deliberate acceleration");
+    }
+
+    private static void TestHorizontalMomentumReversal()
+    {
+        HorizontalMotionSample[] samples =
+        [
+            new(100f, 500f, -3.5f, 0f, false, false, false, true),
+            new(97f, 500f, -2.7f, 0f, false, true, false, true),
+            new(95f, 500f, -1.0f, 0f, false, true, false, true),
+            new(95f, 500f, 0.2f, 0f, false, true, false, true),
+            new(97f, 500f, 1.8f, 0f, false, true, false, true),
+            new(100f, 500f, 1.0f, 0f, false, false, false, true),
+            new(110f, 500f, 0.3f, 0f, false, false, false, true)
+        ];
+        string valid = GenuineClientSteering.ValidateHorizontalMotionSequence(
+            samples, 1, false, true, true, true, true, true);
+        Require(valid.StartsWith("PASS", StringComparison.Ordinal),
+            $"counter-steer -> reverse -> coast-brake -> stop must pass: {valid}");
+
+        HorizontalMotionSample[] noReversal =
+        [
+            new(100f, 500f, -3.5f, 0f, false, false, false, true),
+            new(97f, 500f, -2.0f, 0f, false, true, false, true),
+            new(95f, 500f, -1.2f, 0f, false, false, false, true),
+            new(94f, 500f, -0.3f, 0f, false, false, false, true)
+        ];
+        string missing = GenuineClientSteering.ValidateHorizontalMotionSequence(
+            noReversal, 1, false, false, true, true, true, true);
+        Require(missing.StartsWith("FAIL", StringComparison.Ordinal),
+            "slowing down without actually reversing direction must fail");
+    }
+
+    private static void TestHorizontalSequenceSafety()
+    {
+        HorizontalMotionSample[] samples =
+        [
+            new(100f, 300f, 0f, 0f, false, true, true, true),
+            new(103f, 300f, 2f, 0f, false, false, false, false)
+        ];
+        string jump = GenuineClientSteering.ValidateHorizontalMotionSequence(
+            samples, 1, true, false, false, true, true, false);
+        Require(jump.Contains("unexpected Jump", StringComparison.Ordinal),
+            "a flat-walk contract must reject an unplanned Jump input");
+
+        samples[0] = samples[0] with { Jump = false };
+        string airborne = GenuineClientSteering.ValidateHorizontalMotionSequence(
+            samples, 1, true, false, false, true, true, false);
+        Require(airborne.Contains("lost ground support", StringComparison.Ordinal),
+            "flat walking must reject unexpected loss of ground support");
     }
 
     private static void TestJumpLifecycle()
