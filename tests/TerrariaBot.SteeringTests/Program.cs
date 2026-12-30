@@ -137,7 +137,8 @@ internal static class Program
             new(95f, 500f, -1.0f, 0f, false, true, false, true),
             new(95f, 500f, 0.2f, 0f, false, true, false, true),
             new(97f, 500f, 1.8f, 0f, false, true, false, true),
-            new(100f, 500f, 1.0f, 0f, false, false, false, true),
+            new(100f, 500f, 1.5f, 0f, false, false, false, true),
+            new(103f, 500f, 1.1f, 0f, false, false, false, true),
             new(110f, 500f, 0.3f, 0f, false, false, false, true)
         ];
         string valid = GenuineClientSteering.ValidateHorizontalMotionSequence(
