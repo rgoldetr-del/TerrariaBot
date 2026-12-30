@@ -1,0 +1,709 @@
+using System;
+using System.Collections.Generic;
+using Microsoft.Xna.Framework;
+using Terraria;
+
+namespace FakePlayer;
+
+internal enum SurfaceMoveKind : byte
+{
+    Walk,
+    Jump,
+    Fall,
+    DropThrough,
+    Climb
+}
+
+internal readonly record struct SurfaceWaypoint(
+    float CenterX,
+    float FootY,
+    SurfaceMoveKind MoveKind);
+
+internal sealed class SurfaceRouteResult
+{
+    internal IReadOnlyList<SurfaceWaypoint> Waypoints { get; }
+    internal int ExpandedNodes { get; }
+    internal int SurfaceCount { get; }
+    internal bool StartedAirborne { get; }
+
+    internal SurfaceRouteResult(
+        IReadOnlyList<SurfaceWaypoint> waypoints,
+        int expandedNodes,
+        int surfaceCount,
+        bool startedAirborne)
+    {
+        Waypoints = waypoints;
+        ExpandedNodes = expandedNodes;
+        SurfaceCount = surfaceCount;
+        StartedAirborne = startedAirborne;
+    }
+}
+
+/// <summary>
+/// Surface-graph navigation for the genuine Terraria client.
+/// Nodes are player-sized stances on actual block/platform surfaces (plus rope
+/// traversal points), not tile-center cells. Edges are validated as swept
+/// player-hitbox paths before they are admitted to the graph.
+/// This class plans only; it never writes Player.position or Player.velocity.
+/// </summary>
+internal static class SurfaceNavigator
+{
+    private const int HorizontalCellStep = 8;
+    private const int MaxExpandedNodes = 25000;
+    private const int MaxSurfaceNodes = 18000;
+    private const float MaxJumpHeight = 112f;       // seven vanilla tiles; runtime telemetry corrects failed arcs.
+    private const float MaxJumpHorizontal = 176f;
+    private const float MaxSafeDrop = 320f;
+    private const float WalkHeightDelta = 18f;
+    private const float RunSpeedEnvelope = 3.25f;
+    private const float GravityEnvelope = 0.30f;
+    private const int CostImpassable = int.MaxValue / 4;
+
+    private readonly record struct Node(
+        float X,
+        float FootY,
+        int SupportX,
+        int SupportY,
+        bool Platform,
+        bool Rope,
+        bool Slope);
+
+    private readonly record struct Edge(int NodeIndex, SurfaceMoveKind Kind, float Cost);
+
+    internal static SurfaceRouteResult? FindRoute(
+        Player player,
+        float clientX,
+        float clientY,
+        float velocityX,
+        float velocityY,
+        float targetX,
+        float targetY,
+        float rangeX,
+        float rangeY)
+    {
+        if (player == null || player.width <= 0 || player.height <= 0 ||
+            !float.IsFinite(clientX) || !float.IsFinite(clientY) ||
+            !float.IsFinite(velocityX) || !float.IsFinite(velocityY) ||
+            !float.IsFinite(targetX) || !float.IsFinite(targetY))
+            return null;
+
+        float startCenterX = clientX + player.width * 0.5f;
+        float startFootY = clientY + player.height;
+        if (!WorldGen.InWorld((int)(startCenterX / 16f), (int)(startFootY / 16f), 4))
+            return null;
+
+        int minX = Math.Max(1, (int)Math.Floor(Math.Min(startCenterX, targetX) / 16f) - 72);
+        int maxX = Math.Min(Main.maxTilesX - 2, (int)Math.Ceiling(Math.Max(startCenterX, targetX) / 16f) + 72);
+        int minY = Math.Max(2, (int)Math.Floor(Math.Min(startFootY, targetY) / 16f) - 40);
+        int maxY = Math.Min(Main.maxTilesY - 2, (int)Math.Ceiling(Math.Max(startFootY, targetY) / 16f) + 40);
+        if (maxX <= minX || maxY <= minY)
+            return null;
+
+        NavigationMap map = NavigationMap.Capture(minX - 2, minY - 3, maxX + 2, maxY + 3);
+        var nodes = new List<Node>(4096);
+        var columns = new Dictionary<int, List<int>>();
+        var unique = new HashSet<long>();
+
+        // Node 0 is the exact live client pose. It may be marginally supported or
+        // airborne; transitions out of it are checked with the same swept-body
+        // tests as every other edge. This removes the old "must begin on a tile"
+        // assumption that stranded the bot at map edges.
+        FindSupportTile(map, startCenterX, startFootY, player.width,
+            out int startSupportX, out int startSupportY, out bool startPlatform, out bool startSlope);
+        AddNode(nodes, columns, unique,
+            new Node(startCenterX, startFootY, startSupportX, startSupportY,
+                startPlatform, false, startSlope), force: true);
+
+        BuildSurfaceNodes(player, map, nodes, columns, unique);
+        BuildRopeNodes(player, map, nodes, columns, unique);
+
+        if (nodes.Count <= 1)
+            return null;
+
+        int count = nodes.Count;
+        var costs = new float[count];
+        var parents = new int[count];
+        var parentMoves = new SurfaceMoveKind[count];
+        var closed = new bool[count];
+        Array.Fill(costs, float.PositiveInfinity);
+        Array.Fill(parents, -1);
+        var open = new PriorityQueue<int, float>();
+        costs[0] = 0f;
+        open.Enqueue(0, Heuristic(nodes[0], targetX, targetY, rangeX, rangeY));
+
+        int expanded = 0;
+        int goalIndex = -1;
+        while (open.Count > 0 && expanded < MaxExpandedNodes)
+        {
+            int currentIndex = open.Dequeue();
+            if (closed[currentIndex])
+                continue;
+            closed[currentIndex] = true;
+            expanded++;
+
+            Node current = nodes[currentIndex];
+            if (currentIndex != 0 && IsGoal(current, targetX, targetY, rangeX, rangeY))
+            {
+                goalIndex = currentIndex;
+                break;
+            }
+
+            int column = (int)Math.Round(current.X / HorizontalCellStep);
+            for (int offset = -22; offset <= 22; offset++)
+            {
+                if (!columns.TryGetValue(column + offset, out List<int>? candidates))
+                    continue;
+
+                foreach (int nextIndex in candidates)
+                {
+                    if (nextIndex == currentIndex || closed[nextIndex])
+                        continue;
+
+                    Node next = nodes[nextIndex];
+                    float dx = next.X - current.X;
+                    float dy = next.FootY - current.FootY;
+                    if (Math.Abs(dx) > MaxJumpHorizontal + 1f ||
+                        dy < -MaxJumpHeight - 1f ||
+                        dy > MaxSafeDrop + 1f)
+                        continue;
+
+                    if (!TryTransition(player, map, current, next, velocityX,
+                        out SurfaceMoveKind move, out float moveCost))
+                        continue;
+
+                    float tentative = costs[currentIndex] + moveCost;
+                    if (tentative >= costs[nextIndex])
+                        continue;
+
+                    costs[nextIndex] = tentative;
+                    parents[nextIndex] = currentIndex;
+                    parentMoves[nextIndex] = move;
+                    open.Enqueue(nextIndex, tentative +
+                        Heuristic(next, targetX, targetY, rangeX, rangeY));
+                }
+            }
+        }
+
+        if (goalIndex < 0)
+            return null;
+
+        List<SurfaceWaypoint> route = Reconstruct(nodes, parents, parentMoves, goalIndex);
+        return new SurfaceRouteResult(route, expanded, count, IsAirborneStart(player, map,
+            clientX, clientY, velocityY));
+    }
+
+    private static void BuildSurfaceNodes(
+        Player player,
+        NavigationMap map,
+        List<Node> nodes,
+        Dictionary<int, List<int>> columns,
+        HashSet<long> unique)
+    {
+        float startX = map.MinX * 16f + 4f;
+        float endX = (map.MaxX + 1) * 16f - 4f;
+
+        for (float centerX = startX; centerX <= endX; centerX += HorizontalCellStep)
+        {
+            float left = centerX - player.width * 0.5f;
+            float right = centerX + player.width * 0.5f;
+            int leftTile = (int)Math.Floor(left / 16f);
+            int rightTile = (int)Math.Floor((right - 0.001f) / 16f);
+
+            for (int supportX = leftTile; supportX <= rightTile; supportX++)
+            {
+                float tileLeft = supportX * 16f;
+                float overlap = Math.Min(right, tileLeft + 16f) - Math.Max(left, tileLeft);
+                if (overlap < 5f)
+                    continue;
+
+                float localX = Math.Clamp(centerX - tileLeft, 0.25f, 15.75f);
+                for (int supportY = map.MinY; supportY <= map.MaxY; supportY++)
+                {
+                    NavigationTile tile = map.Get(supportX, supportY);
+                    if (!TryGetSurfaceOffset(tile, localX, out float surfaceOffset, out bool platform, out bool slope))
+                        continue;
+
+                    float footY = supportY * 16f + surfaceOffset;
+                    if (!WorldGen.InWorld(supportX, supportY, 2))
+                        continue;
+
+                    var candidate = new Node(centerX, footY, supportX, supportY, platform, false, slope);
+                    if (!HasStableSupport(player, map, candidate))
+                        continue;
+                    if (!PoseClear(player, map, candidate.X, candidate.FootY,
+                        candidate.SupportX, candidate.SupportY))
+                        continue;
+
+                    AddNode(nodes, columns, unique, candidate, force: false);
+                    if (nodes.Count >= MaxSurfaceNodes)
+                        return;
+                }
+            }
+        }
+    }
+
+    private static void BuildRopeNodes(
+        Player player,
+        NavigationMap map,
+        List<Node> nodes,
+        Dictionary<int, List<int>> columns,
+        HashSet<long> unique)
+    {
+        float startX = map.MinX * 16f + 8f;
+        float endX = (map.MaxX + 1) * 16f - 8f;
+        for (float centerX = startX; centerX <= endX; centerX += HorizontalCellStep)
+        {
+            int tileX = (int)Math.Floor(centerX / 16f);
+            for (int y = map.MinY; y <= map.MaxY; y++)
+            {
+                NavigationTile tile = map.Get(tileX, y);
+                if (!tile.Active || tile.Actuated || !tile.Rope)
+                    continue;
+
+                float footY = y * 16f + 29f;
+                var ropeNode = new Node(centerX, footY, -1, -1, false, true, false);
+                if (!PoseClear(player, map, centerX, footY, -1, -1))
+                    continue;
+
+                AddNode(nodes, columns, unique, ropeNode, force: false);
+                if (nodes.Count >= MaxSurfaceNodes)
+                    return;
+            }
+        }
+    }
+
+    private static void AddNode(
+        List<Node> nodes,
+        Dictionary<int, List<int>> columns,
+        HashSet<long> unique,
+        Node node,
+        bool force)
+    {
+        int xKey = (int)Math.Round(node.X / HorizontalCellStep);
+        int yKey = (int)Math.Round(node.FootY / 4f);
+        long key = ((long)xKey << 32) | (uint)yKey;
+        if (!force && !unique.Add(key))
+            return;
+        if (force)
+            unique.Add(key);
+
+        int index = nodes.Count;
+        nodes.Add(node);
+        if (!columns.TryGetValue(xKey, out List<int>? bucket))
+        {
+            bucket = new List<int>();
+            columns.Add(xKey, bucket);
+        }
+        bucket.Add(index);
+    }
+
+    private static bool TryTransition(
+        Player player,
+        NavigationMap map,
+        Node from,
+        Node to,
+        float liveVelocityX,
+        out SurfaceMoveKind move,
+        out float cost)
+    {
+        move = SurfaceMoveKind.Walk;
+        cost = 0f;
+
+        float dx = to.X - from.X;
+        float dy = to.FootY - from.FootY;
+        if (from.Rope || to.Rope)
+        {
+            if (CanClimb(map, from, to))
+            {
+                move = SurfaceMoveKind.Climb;
+                cost = 12f + Math.Abs(dy) / 16f + Math.Abs(dx) / 8f;
+                return true;
+            }
+        }
+
+        if (Math.Abs(dx) <= 24f && Math.Abs(dy) <= WalkHeightDelta &&
+            CanWalk(player, map, from, to))
+        {
+            move = SurfaceMoveKind.Walk;
+            cost = Math.Max(1f, Math.Abs(dx) / 8f + Math.Abs(dy) / 12f);
+            return true;
+        }
+
+        if (dy < -8f && -dy <= MaxJumpHeight &&
+            Math.Abs(dx) <= MaxJumpHorizontal &&
+            CanJump(player, map, from, to, liveVelocityX))
+        {
+            move = SurfaceMoveKind.Jump;
+            float launchPenalty = Math.Abs(liveVelocityX) < 1.5f && Math.Abs(dx) > 48f ? 12f : 0f;
+            cost = 24f + Math.Abs(dx) / 8f + (-dy) / 10f + launchPenalty;
+            return true;
+        }
+
+        if (dy > 8f && dy <= MaxSafeDrop && CanFall(player, map, from, to))
+        {
+            move = from.Platform ? SurfaceMoveKind.DropThrough : SurfaceMoveKind.Fall;
+            cost = 10f + dy / 16f + Math.Abs(dx) / 12f;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool CanWalk(Player player, NavigationMap map, Node from, Node to)
+    {
+        int samples = Math.Max(2, (int)Math.Ceiling(Math.Abs(to.X - from.X) / 4f));
+        for (int i = 0; i <= samples; i++)
+        {
+            float u = i / (float)samples;
+            float x = Lerp(from.X, to.X, u);
+            float footY = Lerp(from.FootY, to.FootY, u);
+            FindSupportTile(map, x, footY, player.width,
+                out int supportX, out int supportY, out _, out _);
+            if (!PoseClear(player, map, x, footY, supportX, supportY))
+                return false;
+            if (!map.HasSupportBelow(
+                new Vector2(x - player.width * 0.5f, footY - 1f),
+                player.width, 4))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool CanJump(
+        Player player,
+        NavigationMap map,
+        Node from,
+        Node to,
+        float liveVelocityX)
+    {
+        float up = Math.Max(0f, from.FootY - to.FootY);
+        if (up > MaxJumpHeight)
+            return false;
+
+        float dx = to.X - from.X;
+        float travel = Math.Max(20f, Math.Abs(dx) / RunSpeedEnvelope);
+        if (travel > 56f)
+            return false;
+
+        // This is a conservative reachability envelope, not simulated player
+        // physics. Every sample is collision-tested; the live client executes the
+        // jump and telemetry decides whether the landing was actually achieved.
+        float extraArc = Math.Max(16f, MaxJumpHeight - up * 0.5f);
+        int samples = Math.Max(12, (int)Math.Ceiling(travel));
+        for (int i = 1; i <= samples; i++)
+        {
+            float u = i / (float)samples;
+            float x = Lerp(from.X, to.X, u);
+            float footY = Lerp(from.FootY, to.FootY, u) -
+                          4f * extraArc * u * (1f - u);
+            FindSupportTile(map, x, footY, player.width,
+                out int supportX, out int supportY, out _, out _);
+            if (i < samples * 0.18f)
+            {
+                supportX = from.SupportX;
+                supportY = from.SupportY;
+            }
+            else if (i > samples * 0.86f)
+            {
+                supportX = to.SupportX;
+                supportY = to.SupportY;
+            }
+
+            if (!PoseClear(player, map, x, footY, supportX, supportY))
+                return false;
+        }
+
+        return HasStableSupport(player, map, to) &&
+               PoseClear(player, map, to.X, to.FootY, to.SupportX, to.SupportY);
+    }
+
+    private static bool CanFall(Player player, NavigationMap map, Node from, Node to)
+    {
+        float drop = to.FootY - from.FootY;
+        float dx = to.X - from.X;
+        float frames = Math.Sqrt(2f * drop / GravityEnvelope);
+        if (frames <= 0f || frames > 48f || Math.Abs(dx) > RunSpeedEnvelope * frames + 12f)
+            return false;
+
+        int samples = Math.Max(8, (int)Math.Ceiling(frames));
+        for (int i = 1; i <= samples; i++)
+        {
+            float u = i / (float)samples;
+            float x = Lerp(from.X, to.X, u);
+            float footY = from.FootY + drop * u * u;
+            FindSupportTile(map, x, footY, player.width,
+                out int supportX, out int supportY, out _, out _);
+            if (i < samples * 0.12f)
+            {
+                supportX = from.SupportX;
+                supportY = from.SupportY;
+            }
+            else if (i > samples * 0.88f)
+            {
+                supportX = to.SupportX;
+                supportY = to.SupportY;
+            }
+
+            if (!PoseClear(player, map, x, footY, supportX, supportY))
+                return false;
+        }
+
+        return HasStableSupport(player, map, to);
+    }
+
+    private static bool CanClimb(NavigationMap map, Node from, Node to)
+    {
+        if (Math.Abs(to.X - from.X) > 16f || Math.Abs(to.FootY - from.FootY) > 40f)
+            return false;
+
+        float centerX = (from.X + to.X) * 0.5f;
+        int tileX = (int)Math.Floor(centerX / 16f);
+        float low = Math.Min(from.FootY, to.FootY) - 48f;
+        float high = Math.Max(from.FootY, to.FootY) + 8f;
+        bool ropeFound = false;
+        for (int y = (int)Math.Floor(low / 16f); y <= (int)Math.Floor(high / 16f); y++)
+        {
+            NavigationTile tile = map.Get(tileX, y);
+            if (tile.Active && !tile.Actuated && tile.Rope)
+            {
+                ropeFound = true;
+                break;
+            }
+        }
+        return ropeFound;
+    }
+
+    private static bool TryGetSurfaceOffset(
+        NavigationTile tile,
+        float localX,
+        out float offset,
+        out bool platform,
+        out bool slope)
+    {
+        offset = 0f;
+        platform = false;
+        slope = false;
+        if (!tile.IsSupportSurface)
+            return false;
+
+        if (tile.SolidTop)
+        {
+            platform = true;
+            offset = 0f;
+            return true;
+        }
+
+        if (!tile.Solid)
+            return false;
+
+        switch (tile.Shape)
+        {
+            case NavigationTileShape.FullBlock:
+                offset = 0f;
+                return true;
+            case NavigationTileShape.HalfBlock:
+                offset = 8f;
+                return true;
+            case NavigationTileShape.SlopeDownRight:
+                offset = localX;
+                slope = true;
+                return true;
+            case NavigationTileShape.SlopeDownLeft:
+                offset = 16f - localX;
+                slope = true;
+                return true;
+            default:
+                // Upside-facing slope triangles are ceilings/undersides, not
+                // stable gravity-facing walking surfaces.
+                return false;
+        }
+    }
+
+    private static bool HasStableSupport(Player player, NavigationMap map, Node node)
+    {
+        if (node.Rope)
+            return true;
+
+        float left = node.X - player.width * 0.5f + 3f;
+        float center = node.X;
+        float right = node.X + player.width * 0.5f - 3f;
+        int supported = 0;
+        bool slopeSupport = false;
+
+        foreach (float sampleX in new[] { left, center, right })
+        {
+            int minTileX = (int)Math.Floor(sampleX / 16f);
+            int minTileY = (int)Math.Floor((node.FootY - 18f) / 16f);
+            int maxTileY = (int)Math.Floor((node.FootY + 4f) / 16f);
+            for (int y = minTileY; y <= maxTileY; y++)
+            {
+                NavigationTile tile = map.Get(minTileX, y);
+                float localX = Math.Clamp(sampleX - minTileX * 16f, 0.25f, 15.75f);
+                if (!TryGetSurfaceOffset(tile, localX, out float offset, out _, out bool slope))
+                    continue;
+                float surfaceY = y * 16f + offset;
+                if (Math.Abs(surfaceY - node.FootY) <= (slope ? 12f : 4f))
+                {
+                    supported++;
+                    slopeSupport |= slope;
+                    break;
+                }
+            }
+        }
+
+        return supported >= 2 || (slopeSupport && supported >= 1);
+    }
+
+    private static void FindSupportTile(
+        NavigationMap map,
+        float centerX,
+        float footY,
+        int width,
+        out int supportX,
+        out int supportY,
+        out bool platform,
+        out bool slope)
+    {
+        supportX = -1;
+        supportY = -1;
+        platform = false;
+        slope = false;
+        float bestDelta = float.PositiveInfinity;
+        float left = centerX - width * 0.5f;
+        float right = centerX + width * 0.5f;
+        int minX = (int)Math.Floor(left / 16f);
+        int maxX = (int)Math.Floor((right - 0.001f) / 16f);
+        int minY = (int)Math.Floor((footY - 20f) / 16f);
+        int maxY = (int)Math.Floor((footY + 5f) / 16f);
+
+        for (int x = minX; x <= maxX; x++)
+        {
+            NavigationTile tileCandidate;
+            float contactX = Math.Clamp(centerX, x * 16f + 0.25f, x * 16f + 15.75f);
+            for (int y = minY; y <= maxY; y++)
+            {
+                tileCandidate = map.Get(x, y);
+                if (!TryGetSurfaceOffset(tileCandidate, contactX - x * 16f,
+                    out float offset, out bool isPlatform, out bool isSlope))
+                    continue;
+
+                float candidateY = y * 16f + offset;
+                float delta = Math.Abs(candidateY - footY);
+                if (delta >= bestDelta || delta > 20f)
+                    continue;
+
+                bestDelta = delta;
+                supportX = x;
+                supportY = y;
+                platform = isPlatform;
+                slope = isSlope;
+            }
+        }
+    }
+
+    private static bool PoseClear(
+        Player player,
+        NavigationMap map,
+        float centerX,
+        float footY,
+        int ignoredSupportX,
+        int ignoredSupportY)
+    {
+        var position = new Vector2(centerX - player.width * 0.5f, footY - player.height);
+        if (Collision.LavaCollision(position, player.width, player.height))
+            return false;
+
+        float right = position.X + player.width;
+        float bottom = position.Y + player.height - 2f;
+        int minX = (int)Math.Floor(position.X / 16f);
+        int maxX = (int)Math.Floor((right - 0.001f) / 16f);
+        int minY = (int)Math.Floor(position.Y / 16f);
+        int maxY = (int)Math.Floor((bottom - 0.001f) / 16f);
+
+        for (int x = minX; x <= maxX; x++)
+        {
+            for (int y = minY; y <= maxY; y++)
+            {
+                NavigationTile tile = map.Get(x, y);
+                if (tile.IsLava || tile.IsClosedDoorBlocking)
+                    return false;
+                if (!tile.IsBlockingSolid)
+                    continue;
+                if (x == ignoredSupportX && y == ignoredSupportY &&
+                    (tile.Shape is NavigationTileShape.SlopeDownRight or NavigationTileShape.SlopeDownLeft))
+                    continue;
+
+                float tileLeft = x * 16f;
+                float tileTop = y * 16f;
+                float localLeft = Math.Max(0f, position.X - tileLeft);
+                float localTop = Math.Max(0f, position.Y - tileTop);
+                float localRight = Math.Min(16f, right - tileLeft);
+                float localBottom = Math.Min(16f, bottom - tileTop);
+                if (tile.IntersectsLocalRect(localLeft, localTop, localRight, localBottom))
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsAirborneStart(
+        Player player,
+        NavigationMap map,
+        float clientX,
+        float clientY,
+        float velocityY)
+    {
+        if (velocityY < -0.15f)
+            return true;
+        var probe = new Vector2(clientX, clientY + player.height - 1f);
+        return !map.HasSupportBelow(probe, player.width, 4);
+    }
+
+    private static bool IsGoal(Node node, float x, float y, float rangeX, float rangeY)
+        => Math.Abs(node.X - x) <= rangeX && Math.Abs(node.FootY - (y + 21f)) <= rangeY + 21f;
+
+    private static float Heuristic(Node node, float targetX, float targetY, float rangeX, float rangeY)
+    {
+        float dx = Math.Max(0f, Math.Abs(node.X - targetX) - rangeX);
+        float dy = Math.Max(0f, Math.Abs(node.FootY - (targetY + 21f)) - rangeY - 21f);
+        return (dx + dy) / 16f;
+    }
+
+    private static List<SurfaceWaypoint> Reconstruct(
+        List<Node> nodes,
+        int[] parents,
+        SurfaceMoveKind[] parentMoves,
+        int goalIndex)
+    {
+        var reversed = new List<(Node node, SurfaceMoveKind move)>();
+        int index = goalIndex;
+        while (index > 0)
+        {
+            reversed.Add((nodes[index], parentMoves[index]));
+            index = parents[index];
+            if (index < 0)
+                return new List<SurfaceWaypoint>();
+        }
+        reversed.Reverse();
+
+        // Collapse long straight walking runs into a single steering target while
+        // preserving every jump/drop/fall/climb transition and its landing point.
+        var result = new List<SurfaceWaypoint>();
+        for (int i = 0; i < reversed.Count; i++)
+        {
+            var current = reversed[i];
+            bool last = i == reversed.Count - 1;
+            bool nextChangesMove = !last && reversed[i + 1].move != current.move;
+            bool nextChangesDirection = !last &&
+                Math.Sign(reversed[i + 1].node.X - current.node.X) !=
+                Math.Sign(current.node.X - (i == 0 ? nodes[0].X : reversed[i - 1].node.X));
+
+            if (current.move != SurfaceMoveKind.Walk || last || nextChangesMove || nextChangesDirection)
+                result.Add(new SurfaceWaypoint(current.node.X, current.node.FootY, current.move));
+        }
+        return result;
+    }
+
+    private static float Lerp(float a, float b, float t) => a + (b - a) * t;
+}
