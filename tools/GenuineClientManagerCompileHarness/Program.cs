@@ -201,7 +201,8 @@ internal static class Program
             Terraria.Main.tile[x, 34] = new Terraria.Tile { type = 2, HasTile = true };
 
         var player = PlayerOnFloor(19, 40);
-        player.position.X += 8f; // Center the 20px hitbox at the floor tile's right edge.
+        player.position = new Microsoft.Xna.Framework.Vector2(
+            player.position.X + 8f, player.position.Y); // Center the 20px hitbox at the floor tile's right edge.
         float targetCenterX = 24 * 16f;
         float targetCenterY = 34 * 16f - player.height * 0.5f;
         var fromRestRoute = SurfaceNavigator.FindRoute(
