@@ -494,10 +494,16 @@ internal static class Program
         var downRightPlayer = PlayerOnFloor(15, 40);
         var downRightRoute = SurfaceNavigator.FindRoute(
             downRightPlayer, downRightPlayer.position.X, downRightPlayer.position.Y, 0f, 0f,
-            28 * 16f + 8f, 41 * 16f - 21f, 12f, 16f);
+            28 * 16f + 8f, 41 * 16f - 21f, 12f, 16f,
+            out string downRightDiagnostic);
+        string downRightMoves = downRightRoute == null
+            ? "route=null"
+            : "moves=" + string.Join(",", downRightRoute.Waypoints.Select(
+                x => $"{x.MoveKind}@{x.CenterX:0},{x.FootY:0}"));
         Require(downRightRoute != null &&
                 downRightRoute.Waypoints.All(x => x.MoveKind == SurfaceMoveKind.Walk),
-            "surface graph must walk down a hammered down-right slope without clipping the triangular solid");
+            "surface graph must walk down a hammered down-right slope without clipping the triangular solid; " +
+            downRightDiagnostic + " " + downRightMoves);
 
         // Down-left slope is the mirror image: a low floor on the left and
         // a high floor on the right.
