@@ -222,6 +222,7 @@ internal static class Program
             .ToArray();
 
         CallSiteReport[] relevantCallSites = FindRelevantCallSites(module);
+        MethodBodyReport[] importantMethodBodies = CaptureImportantMethodBodies(module);
 
         return new AssemblyReport(
             path,
@@ -234,7 +235,8 @@ internal static class Program
             DateTimeOffset.UtcNow,
             typeReports.ToArray(),
             references,
-            relevantCallSites);
+            relevantCallSites,
+            importantMethodBodies);
     }
 
     private static CallSiteReport[] FindRelevantCallSites(ModuleDefinition module)
@@ -266,6 +268,51 @@ internal static class Program
             .OrderBy(site => site.TargetMethod, StringComparer.Ordinal)
             .ThenBy(site => site.CallerType, StringComparer.Ordinal)
             .ThenBy(site => site.CallerMethod, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    private static MethodBodyReport[] CaptureImportantMethodBodies(ModuleDefinition module)
+    {
+        var methodBodies = new List<MethodBodyReport>();
+
+        var targets = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "Terraria.Main::DoUpdateInWorld",
+            "Terraria.Main::DoUpdateInWorld_Inner",
+            "Terraria.Main::UpdateWorld_Players",
+            "Terraria.Main::mfwh_DoUpdateInWorld",
+            "Terraria.Main::mfwh_UpdateWorld_Players",
+            "Terraria.Player::Update",
+            "Terraria.Player::HorizontalMovement",
+            "Terraria.Player::JumpMovement",
+            "Terraria.Player::DryCollision",
+            "Terraria.Player::TileCollision",
+            "Terraria.Player::SlopingCollision"
+        };
+
+        foreach (TypeDefinition type in EnumerateTypes(module.Types))
+        {
+            foreach (MethodDefinition method in type.Methods)
+            {
+                string key = type.FullName + "::" + method.Name;
+                if (!targets.Contains(key) || !method.HasBody)
+                    continue;
+
+                string[] instructions = method.Body.Instructions
+                    .Select(instruction => instruction.ToString())
+                    .ToArray();
+
+                methodBodies.Add(new MethodBodyReport(
+                    type.FullName,
+                    method.FullName,
+                    method.Body.CodeSize,
+                    instructions));
+            }
+        }
+
+        return methodBodies
+            .OrderBy(body => body.DeclaringType, StringComparer.Ordinal)
+            .ThenBy(body => body.Method, StringComparer.Ordinal)
             .ToArray();
     }
 
@@ -495,6 +542,7 @@ internal static class Program
                     [])
             ],
             [],
+            [],
             []);
 
         string json = JsonSerializer.Serialize(fixture, JsonOptions);
@@ -540,7 +588,8 @@ internal static class Program
         DateTimeOffset InspectedAtUtc,
         TypeReport[] Types,
         AssemblyReferenceReport[] References,
-        CallSiteReport[] RelevantCallSites);
+        CallSiteReport[] RelevantCallSites,
+        MethodBodyReport[] ImportantMethodBodies);
 
     private sealed record TypeReport(
         string FullName,
@@ -574,4 +623,10 @@ internal static class Program
         string CallerType,
         string CallerMethod,
         string TargetMethod);
+
+    private sealed record MethodBodyReport(
+        string DeclaringType,
+        string Method,
+        int CodeSize,
+        string[] Instructions);
 }
