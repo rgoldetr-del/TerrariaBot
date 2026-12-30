@@ -34,6 +34,8 @@ namespace Terraria
         bool active();
         bool inActive();
         byte liquidType();
+        bool halfBrick();
+        byte slope();
     }
 
     internal sealed class Tile : ITile
@@ -41,11 +43,15 @@ namespace Terraria
         public ushort type { get; set; }
         public byte liquid { get; set; }
         public byte LiquidType { get; set; }
+        public bool HalfBrick { get; set; }
+        public byte Slope { get; set; }
         public bool HasTile { get; set; }
         public bool Inactive { get; set; }
         public bool active() => HasTile;
         public bool inActive() => Inactive;
         public byte liquidType() => LiquidType;
+        public bool halfBrick() => HalfBrick;
+        public byte slope() => Slope;
     }
 
     internal sealed class NPC
@@ -71,6 +77,11 @@ namespace Terraria
     {
         public static bool InWorld(int x, int y, int fluff = 0) =>
             x >= fluff && y >= fluff && x < Main.maxTilesX - fluff && y < Main.maxTilesY - fluff;
+    }
+
+    internal static class Collision
+    {
+        public static bool LavaCollision(Vector2 position, int width, int height) => false;
     }
 
     internal static class Main
