@@ -412,6 +412,9 @@ internal static class GenuineClientManager
         string adapterMouseBlockers;
         int adapterInputMode;
         bool adapterCursorIsBusy;
+        bool adapterTriggerLeft;
+        bool adapterTriggerRight;
+        bool adapterTriggerJump;
         bool adapterControlLeft;
         bool adapterControlRight;
         bool adapterControlJump;
@@ -440,6 +443,9 @@ internal static class GenuineClientManager
             adapterMouseBlockers = DescribeMouseBlockers(root);
             adapterInputMode = ReadInt(root, "inputMode");
             adapterCursorIsBusy = ReadBool(root, "cursorIsBusy");
+            adapterTriggerLeft = ReadBool(root, "triggerLeft");
+            adapterTriggerRight = ReadBool(root, "triggerRight");
+            adapterTriggerJump = ReadBool(root, "triggerJump");
             adapterControlLeft = ReadBool(root, "controlLeft");
             adapterControlRight = ReadBool(root, "controlRight");
             adapterControlJump = ReadBool(root, "controlJump");
@@ -649,6 +655,7 @@ internal static class GenuineClientManager
             clientX, clientY, clientVelocityX, clientVelocityY,
             adapterStatus, adapterBlockReason, adapterAppliedKeys, adapterInputBlockers,
             adapterMouseBlockers, adapterInputMode, adapterCursorIsBusy,
+            adapterTriggerLeft, adapterTriggerRight, adapterTriggerJump,
             adapterControlLeft, adapterControlRight, adapterControlJump, now);
 
         if (QueueInput(entry, pipe, input, hotbar, aimX, aimY, now) && hotbar > 0)
@@ -1048,6 +1055,9 @@ internal static class GenuineClientManager
         string adapterMouseBlockers,
         int adapterInputMode,
         bool adapterCursorIsBusy,
+        bool adapterTriggerLeft,
+        bool adapterTriggerRight,
+        bool adapterTriggerJump,
         bool adapterControlLeft,
         bool adapterControlRight,
         bool adapterControlJump,
@@ -1074,7 +1084,7 @@ internal static class GenuineClientManager
         if (desired.Length == 0)
             desired = "none";
 
-        string key = $"{order.Kind}|{entry.RouteIndex}|{waypoint}|{desired}|{adapterStatus}|{adapterBlockReason}|{adapterAppliedKeys}|{adapterInputBlockers}|{adapterMouseBlockers}|{adapterInputMode}|{adapterCursorIsBusy}|{adapterControlLeft}|{adapterControlRight}|{adapterControlJump}";
+        string key = $"{order.Kind}|{entry.RouteIndex}|{waypoint}|{desired}|{adapterStatus}|{adapterBlockReason}|{adapterAppliedKeys}|{adapterInputBlockers}|{adapterMouseBlockers}|{adapterInputMode}|{adapterCursorIsBusy}|{adapterTriggerLeft}|{adapterTriggerRight}|{adapterTriggerJump}|{adapterControlLeft}|{adapterControlRight}|{adapterControlJump}";
         bool changed = !string.Equals(key, entry.LastDriveDiagnosticKey, StringComparison.Ordinal);
         if (!changed &&
             now.Ticks - entry.LastDriveDiagnosticUtcTicks < TimeSpan.FromMilliseconds(600).Ticks)
@@ -1089,6 +1099,7 @@ internal static class GenuineClientManager
             $"adapter={adapterStatus} block='{adapterBlockReason}' applied='{adapterAppliedKeys}' " +
             $"inputBlockers='{adapterInputBlockers}' mouseBlockers='{adapterMouseBlockers}' " +
             $"inputMode={adapterInputMode} cursorBusy={adapterCursorIsBusy} " +
+            $"trigger=(L:{adapterTriggerLeft},R:{adapterTriggerRight},J:{adapterTriggerJump}) " +
             $"control=(L:{adapterControlLeft},R:{adapterControlRight},J:{adapterControlJump})");
     }
 
