@@ -365,12 +365,19 @@ internal static class MobilityTestRunner
             Main.maxTilesX / 2 - ArenaWidth / 2,
             20,
             Main.maxTilesX - ArenaWidth - 20);
-        int floorY = Math.Clamp(
+        int preferredFloorY = Math.Clamp(
             (int)Main.worldSurface + 80,
             ArenaAboveTiles + 10,
             Main.maxTilesY - ArenaBelowTiles - 10);
-        if (!TryFindSafeArena(preferredOriginX, floorY, out int originX, out string arenaFailure))
+        if (!TryFindSafeArena(
+                preferredOriginX,
+                preferredFloorY,
+                out int originX,
+                out int floorY,
+                out string arenaFailure))
+        {
             return "refusing to overwrite the test world: " + arenaFailure;
+        }
 
         Player? originalPlayer = Main.player[slot];
         Player player = CreateBarePlayer(slot);
@@ -926,80 +933,132 @@ internal static class MobilityTestRunner
 
     private static bool TryFindSafeArena(
         int preferredOriginX,
-        int floorY,
+        int preferredFloorY,
         out int selectedOriginX,
+        out int selectedFloorY,
         out string failure)
     {
-        int minOriginX = 20;
-        int maxOriginX = Main.maxTilesX - ArenaWidth - 20;
+        const int horizontalMargin = 20;
+        int minOriginX = horizontalMargin;
+        int maxOriginX = Main.maxTilesX - ArenaWidth - horizontalMargin;
+        int minFloorY = ArenaAboveTiles + 10;
+        int maxFloorY = Main.maxTilesY - ArenaBelowTiles - 10;
         selectedOriginX = preferredOriginX;
+        selectedFloorY = preferredFloorY;
         failure = "could not reserve a safe in-world test arena";
 
-        if (maxOriginX < minOriginX)
+        if (maxOriginX < minOriginX || maxFloorY < minFloorY)
             return false;
 
         preferredOriginX = Math.Clamp(preferredOriginX, minOriginX, maxOriginX);
-        int maxOffset = Math.Max(preferredOriginX - minOriginX, maxOriginX - preferredOriginX);
-        int stride = Math.Max(1, ArenaWidth / 2);
-        var candidates = new List<int>();
+        preferredFloorY = Math.Clamp(preferredFloorY, minFloorY, maxFloorY);
 
-        void AddCandidate(int originX)
+        int maxHorizontalOffset = Math.Max(
+            preferredOriginX - minOriginX,
+            maxOriginX - preferredOriginX);
+        int horizontalStride = Math.Max(1, ArenaWidth / 2);
+        var horizontalCandidates = new List<int>();
+
+        void AddHorizontalCandidate(int originX)
         {
             if (originX >= minOriginX &&
                 originX <= maxOriginX &&
-                !candidates.Contains(originX))
+                !horizontalCandidates.Contains(originX))
             {
-                candidates.Add(originX);
+                horizontalCandidates.Add(originX);
             }
         }
 
-        // Try the familiar world-center location first, then search outward in
-        // overlapping arena-width steps. No tile is changed during this scan.
-        for (int offset = 0; offset <= maxOffset; offset += stride)
+        for (int offset = 0; offset <= maxHorizontalOffset; offset += horizontalStride)
         {
-            AddCandidate(preferredOriginX - offset);
+            AddHorizontalCandidate(preferredOriginX - offset);
             if (offset > 0)
-                AddCandidate(preferredOriginX + offset);
+                AddHorizontalCandidate(preferredOriginX + offset);
         }
-        AddCandidate(minOriginX);
-        AddCandidate(maxOriginX);
+        AddHorizontalCandidate(minOriginX);
+        AddHorizontalCandidate(maxOriginX);
+
+        int maxVerticalOffset = Math.Max(
+            preferredFloorY - minFloorY,
+            maxFloorY - preferredFloorY);
+        int verticalStride = Math.Max(1, ArenaHeight / 2);
+        var floorCandidates = new List<int>();
+
+        void AddFloorCandidate(int floorY)
+        {
+            if (floorY >= minFloorY &&
+                floorY <= maxFloorY &&
+                !floorCandidates.Contains(floorY))
+            {
+                floorCandidates.Add(floorY);
+            }
+        }
+
+        // Search the preferred underground level first, then scan both upward
+        // and downward with overlapping arena-height steps. Together with the
+        // horizontal scan this covers the full world without editing any tile.
+        for (int offset = 0; offset <= maxVerticalOffset; offset += verticalStride)
+        {
+            AddFloorCandidate(preferredFloorY - offset);
+            if (offset > 0)
+                AddFloorCandidate(preferredFloorY + offset);
+        }
+        AddFloorCandidate(minFloorY);
+        AddFloorCandidate(maxFloorY);
 
         string? firstBlockedReason = null;
-        int firstBlockedOrigin = -1;
-        foreach (int originX in candidates)
+        int firstBlockedOriginX = -1;
+        int firstBlockedFloorY = -1;
+        int checkedPositions = 0;
+
+        foreach (int floorY in floorCandidates)
         {
-            if (!WorldGen.InWorld(originX, floorY - ArenaAboveTiles, 10) ||
-                !WorldGen.InWorld(originX + ArenaWidth - 1, floorY + ArenaBelowTiles, 10))
+            foreach (int originX in horizontalCandidates)
             {
-                continue;
-            }
+                if (!WorldGen.InWorld(originX, floorY - ArenaAboveTiles, 10) ||
+                    !WorldGen.InWorld(originX + ArenaWidth - 1, floorY + ArenaBelowTiles, 10))
+                {
+                    continue;
+                }
 
-            string? activeEntity = FindActiveEntityInArena(GetArenaBounds(originX, floorY));
-            if (activeEntity != null)
-            {
-                firstBlockedReason ??= activeEntity;
-                if (firstBlockedOrigin < 0)
-                    firstBlockedOrigin = originX;
-                continue;
-            }
+                checkedPositions++;
 
-            string? unsafeTile = FindUnsafeTileInArena(originX, floorY);
-            if (unsafeTile != null)
-            {
-                firstBlockedReason ??= unsafeTile;
-                if (firstBlockedOrigin < 0)
-                    firstBlockedOrigin = originX;
-                continue;
-            }
+                string? activeEntity = FindActiveEntityInArena(GetArenaBounds(originX, floorY));
+                if (activeEntity != null)
+                {
+                    firstBlockedReason ??= activeEntity;
+                    if (firstBlockedOriginX < 0)
+                    {
+                        firstBlockedOriginX = originX;
+                        firstBlockedFloorY = floorY;
+                    }
+                    continue;
+                }
 
-            selectedOriginX = originX;
-            failure = string.Empty;
-            return true;
+                string? unsafeTile = FindUnsafeTileInArena(originX, floorY);
+                if (unsafeTile != null)
+                {
+                    firstBlockedReason ??= unsafeTile;
+                    if (firstBlockedOriginX < 0)
+                    {
+                        firstBlockedOriginX = originX;
+                        firstBlockedFloorY = floorY;
+                    }
+                    continue;
+                }
+
+                selectedOriginX = originX;
+                selectedFloorY = floorY;
+                failure = string.Empty;
+                return true;
+            }
         }
 
-        failure = $"no safe {ArenaWidth}-tile-wide arena found at floorY={floorY} after checking {candidates.Count} horizontal positions";
-        if (firstBlockedOrigin >= 0 && firstBlockedReason != null)
-            failure += $"; first blocked candidate x={firstBlockedOrigin}: {firstBlockedReason}";
+        failure = $"no safe {ArenaWidth}-tile-wide arena found after checking {checkedPositions} positions across {floorCandidates.Count} vertical levels";
+        if (firstBlockedOriginX >= 0 && firstBlockedReason != null)
+        {
+            failure += $"; first blocked candidate x={firstBlockedOriginX}, floorY={firstBlockedFloorY}: {firstBlockedReason}";
+        }
         return false;
     }
 
