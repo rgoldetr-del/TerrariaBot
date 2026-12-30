@@ -73,6 +73,8 @@ internal static class GenuineClientManager
         internal bool RouteTerminalFailure;
         internal DateTime DropPulseUntilUtc;
         internal DateTime NextDropUtc;
+        internal long LastDriveDiagnosticUtcTicks;
+        internal string LastDriveDiagnosticKey = "";
     }
 
     private static readonly object Gate = new();
@@ -403,6 +405,12 @@ internal static class GenuineClientManager
         }
 
         float clientX, clientY, clientVelocityX, clientVelocityY;
+        string adapterStatus;
+        string adapterBlockReason;
+        string adapterAppliedKeys;
+        bool adapterControlLeft;
+        bool adapterControlRight;
+        bool adapterControlJump;
         try
         {
             using JsonDocument document = JsonDocument.Parse(telemetryJson);
@@ -421,6 +429,12 @@ internal static class GenuineClientManager
             clientY = ReadFloat(root, "y");
             clientVelocityX = ReadFloat(root, "vx");
             clientVelocityY = ReadFloat(root, "vy");
+            adapterStatus = ReadString(root, "status");
+            adapterBlockReason = ReadString(root, "blockReason");
+            adapterAppliedKeys = ReadString(root, "appliedKeys");
+            adapterControlLeft = ReadBool(root, "controlLeft");
+            adapterControlRight = ReadBool(root, "controlRight");
+            adapterControlJump = ReadBool(root, "controlJump");
             if (!float.IsFinite(clientX) || !float.IsFinite(clientY) ||
                 !float.IsFinite(clientVelocityX) || !float.IsFinite(clientVelocityY))
             {
@@ -619,6 +633,12 @@ internal static class GenuineClientManager
             action = "idle";
             done = true;
         }
+
+        LogDriveDiagnostics(
+            entry, order, input, body,
+            clientX, clientY, clientVelocityX, clientVelocityY,
+            adapterStatus, adapterBlockReason, adapterAppliedKeys,
+            adapterControlLeft, adapterControlRight, adapterControlJump, now);
 
         if (QueueInput(entry, pipe, input, hotbar, aimX, aimY, now) && hotbar > 0)
         {
@@ -978,6 +998,65 @@ internal static class GenuineClientManager
 
     private static bool ReadBool(JsonElement root, string name)
         => root.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.True;
+
+    private static string ReadString(JsonElement root, string name)
+        => root.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? ""
+            : "";
+
+    private static void LogDriveDiagnostics(
+        RuntimeEntry entry,
+        BrainOrderEnvelope order,
+        AdapterInput input,
+        Player serverPlayer,
+        float clientX,
+        float clientY,
+        float clientVelocityX,
+        float clientVelocityY,
+        string adapterStatus,
+        string adapterBlockReason,
+        string adapterAppliedKeys,
+        bool adapterControlLeft,
+        bool adapterControlRight,
+        bool adapterControlJump,
+        DateTime now)
+    {
+        if (order.Kind is not ("goto" or "explore" or "gather" or "mine" or "fight" or "attack"))
+            return;
+
+        string waypoint = "none";
+        if (entry.Route != null && entry.RouteIndex >= 0 && entry.RouteIndex < entry.Route.Count)
+        {
+            SurfaceWaypoint point = entry.Route[entry.RouteIndex];
+            waypoint = $"{point.MoveKind}@({point.CenterX:0.0},{point.FootY:0.0})";
+        }
+
+        string desired =
+            (input.Left ? "L" : "") +
+            (input.Right ? "R" : "") +
+            (input.Up ? "U" : "") +
+            (input.Down ? "D" : "") +
+            (input.Jump ? "J" : "") +
+            (input.UseItem ? "M1" : "") +
+            (input.UseTile ? "M2" : "");
+        if (desired.Length == 0)
+            desired = "none";
+
+        string key = $"{order.Kind}|{entry.RouteIndex}|{waypoint}|{desired}|{adapterStatus}|{adapterBlockReason}|{adapterAppliedKeys}|{adapterControlLeft}|{adapterControlRight}|{adapterControlJump}";
+        bool changed = !string.Equals(key, entry.LastDriveDiagnosticKey, StringComparison.Ordinal);
+        if (!changed &&
+            now.Ticks - entry.LastDriveDiagnosticUtcTicks < TimeSpan.FromMilliseconds(600).Ticks)
+            return;
+
+        entry.LastDriveDiagnosticKey = key;
+        entry.LastDriveDiagnosticUtcTicks = now.Ticks;
+        Plugin.Log(
+            $"[genuine-client] drive name='{entry.Name}' order={order.Kind} route={entry.RouteIndex}/{entry.Route?.Count ?? 0} waypoint={waypoint} " +
+            $"want={desired} client=({clientX:0.0},{clientY:0.0}) vel=({clientVelocityX:0.00},{clientVelocityY:0.00}) " +
+            $"server=({serverPlayer.position.X:0.0},{serverPlayer.position.Y:0.0}) serverVel=({serverPlayer.velocity.X:0.00},{serverPlayer.velocity.Y:0.00}) " +
+            $"adapter={adapterStatus} block='{adapterBlockReason}' applied='{adapterAppliedKeys}' " +
+            $"control=(L:{adapterControlLeft},R:{adapterControlRight},J:{adapterControlJump})");
+    }
 
     private static float ReadFloat(JsonElement root, string name)
         => root.TryGetProperty(name, out JsonElement value) &&
