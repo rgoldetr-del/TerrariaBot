@@ -944,7 +944,11 @@ namespace TerrariaBot.ClientAdapter
                 JumpCounter = s.JumpCounter,
                 ReleaseJump = s.ReleaseJump,
                 OnWrongGround = s.OnWrongGround,
-                Sliding = s.Sliding
+                Sliding = s.Sliding,
+                Wet = s.Wet,
+                HoneyWet = s.HoneyWet,
+                LavaWet = s.LavaWet,
+                GravDir = s.GravDir
             };
             _pipe.EnqueueJson(Protocol.FrameTelemetry, dto);
         }
