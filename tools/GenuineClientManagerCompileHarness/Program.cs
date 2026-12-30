@@ -355,10 +355,16 @@ internal static class Program
         var lowPlayer = PlayerOnFloor(10, 40);
         var obstacleRoute = SurfaceNavigator.FindRoute(
             lowPlayer, lowPlayer.position.X, lowPlayer.position.Y, 0f, 0f,
-            38 * 16f + 8f, 40 * 16f - 21f, 12f, 16f);
+            38 * 16f + 8f, 40 * 16f - 21f, 12f, 16f,
+            out string obstacleDiagnostic);
+        string obstacleMoves = obstacleRoute == null
+            ? "route=null"
+            : "moves=" + string.Join(",", obstacleRoute.Waypoints.Select(
+                x => $"{x.MoveKind}@{x.CenterX:0},{x.FootY:0}"));
         Require(obstacleRoute != null &&
                 obstacleRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
-            "surface graph must jump over a one-tile obstacle instead of routing through it");
+            "surface graph must jump over a one-tile obstacle instead of routing through it; " +
+            obstacleDiagnostic + " " + obstacleMoves);
 
         // A long horizontal gap requires a run-up followed by a real jump.
         ResetSurfaceWorld();
