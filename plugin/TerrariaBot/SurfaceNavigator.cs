@@ -27,17 +27,20 @@ internal sealed class SurfaceRouteResult
     internal int ExpandedNodes { get; }
     internal int SurfaceCount { get; }
     internal bool StartedAirborne { get; }
+    internal bool IsIntermediateSegment { get; }
 
     internal SurfaceRouteResult(
         IReadOnlyList<SurfaceWaypoint> waypoints,
         int expandedNodes,
         int surfaceCount,
-        bool startedAirborne)
+        bool startedAirborne,
+        bool isIntermediateSegment)
     {
         Waypoints = waypoints;
         ExpandedNodes = expandedNodes;
         SurfaceCount = surfaceCount;
         StartedAirborne = startedAirborne;
+        IsIntermediateSegment = isIntermediateSegment;
     }
 }
 
@@ -53,6 +56,7 @@ internal static class SurfaceNavigator
     private const int HorizontalCellStep = 8;
     private const int MaxExpandedNodes = 25000;
     private const int MaxSurfaceNodes = 18000;
+    private const float MaxSegmentSpanPixels = 96f * 16f;
     private const float MaxJumpHeight = 112f;       // seven vanilla tiles; runtime telemetry corrects failed arcs.
     private const float MaxJumpHorizontal = 176f;
     private const float MaxSafeDrop = 320f;
@@ -106,6 +110,20 @@ internal static class SurfaceNavigator
 
         float startCenterX = clientX + player.width * 0.5f;
         float startFootY = clientY + player.height;
+        float startCenterY = startFootY - player.height * 0.5f;
+        float originalTargetX = targetX;
+        float originalTargetY = targetY;
+        float deltaTargetX = targetX - startCenterX;
+        float deltaTargetY = targetY - startCenterY;
+        float targetSpan = Math.Max(Math.Abs(deltaTargetX), Math.Abs(deltaTargetY));
+        bool intermediateSegment = targetSpan > MaxSegmentSpanPixels;
+        if (intermediateSegment)
+        {
+            float scale = MaxSegmentSpanPixels / targetSpan;
+            targetX = startCenterX + deltaTargetX * scale;
+            targetY = startCenterY + deltaTargetY * scale;
+        }
+
         if (!WorldGen.InWorld((int)(startCenterX / 16f), (int)(startFootY / 16f), 4))
         {
             diagnostic = "start outside navigation bounds";
@@ -235,15 +253,19 @@ internal static class SurfaceNavigator
                 .Where(node => Math.Abs(node.X - targetX) <= 120f)
                 .Select(node => $"{node.X:0},{node.FootY:0}{(node.Rope ? "R" : node.Platform ? "P" : node.Slope ? "S" : "")}"));
             diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes} " +
+                $"segmented={intermediateSegment} originalTarget=({originalTargetX:0},{originalTargetY:0}) " +
+                $"segmentTarget=({targetX:0},{targetY:0}) " +
                 $"edges(walk/jump/fall/climb)={walkEdges}/{jumpEdges}/{fallEdges}/{climbEdges} " +
                 $"openRemaining={open.Count} trail=[{string.Join(";", expandedTrail)}] nearby=[{nearbyNodes}]";
             return null;
         }
 
         List<SurfaceWaypoint> route = Reconstruct(nodes, parents, parentMoves, goalIndex);
-        diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes}";
+        diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes} " +
+            $"segmented={intermediateSegment} originalTarget=({originalTargetX:0},{originalTargetY:0}) " +
+            $"segmentTarget=({targetX:0},{targetY:0})";
         return new SurfaceRouteResult(route, expanded, count, IsAirborneStart(player, map,
-            clientX, clientY, velocityY));
+            clientX, clientY, velocityY), intermediateSegment);
     }
 
     private static void BuildSurfaceNodes(
