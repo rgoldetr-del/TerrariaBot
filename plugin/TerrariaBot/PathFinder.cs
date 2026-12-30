@@ -62,7 +62,7 @@ internal static class PathFinder
         if (w <= 0 || h <= 0) return null;
 
         // Include a one-tile margin for the player's head/feet and collision bounds.
-        NavigationMap map = NavigationMap.Capture(minX - 1, minY - 1, maxX + 1, maxY + 1);
+        NavigationMap map = NavigationMap.Capture(minX - 1, minY - 1, maxX + 1, maxY + 2);
 
         int[,] g = new int[w, h];
         bool[,] closed = new bool[w, h];
@@ -159,7 +159,7 @@ internal static class PathFinder
                     continue;
                 if (CellCost(player, map, candidate.X, candidate.Y, allowDigging: false) >= CostImpassable)
                     continue;
-                if (!HasSupport(player, candidate.X, candidate.Y))
+                if (!HasSupport(player, map, candidate.X, candidate.Y))
                     continue;
                 candidates.Add(candidate);
             }
@@ -206,7 +206,7 @@ internal static class PathFinder
 
         // Genuine-client routes contain landing/walking cells only. A clear tile
         // in mid-air is not a valid waypoint that the player should try to walk to.
-        if (!allowDigging && !HasSupport(player, wx, wy))
+        if (!allowDigging && !HasSupport(player, map, wx, wy))
             return false;
 
         int moveCost = cellCost + extraCost;
@@ -354,34 +354,18 @@ internal static class PathFinder
     }
 
     /// <summary>
-    /// For a center-cell route node, the player's feet must rest on the tile
-    /// two rows below that cell. The +2 offset accounts for the 42px player
-    /// height and the center coordinate used by PathFinder.
+    /// Checks a narrow probe immediately below the projected player feet.
+    /// The map tests full/half/slope geometry and one-way platform tops.
     /// </summary>
-    private static bool HasSupport(Player player, int x, int y)
+    private static bool HasSupport(Player player, NavigationMap map, int x, int y)
     {
-        int supportY = y + 2;
-        if (!WorldGen.InWorld(x, supportY, 2))
+        if (!WorldGen.InWorld(x, y + 2, 2))
             return false;
 
-        float centerX = x * 16f + 8f;
-        int leftX = (int)Math.Floor((centerX - player.width * 0.5f + 3f) / 16f);
-        int rightX = (int)Math.Floor((centerX + player.width * 0.5f - 3f) / 16f);
-        return IsSupportTile(leftX, supportY) || IsSupportTile(rightX, supportY);
-    }
-
-    private static bool IsSupportTile(int x, int y)
-    {
-        if (!WorldGen.InWorld(x, y, 2))
-            return false;
-
-        ITile? tile = Main.tile[x, y];
-        if (tile == null || !tile.active() || tile.inActive())
-            return false;
-
-        int type = tile.type;
-        return (type < Main.tileSolid.Length && Main.tileSolid[type]) ||
-               (type < Main.tileSolidTop.Length && Main.tileSolidTop[type]);
+        Vector2 playerPosition = PlayerTopLeft(player, x, y);
+        float feetY = playerPosition.Y + player.height;
+        Vector2 probePosition = new(playerPosition.X + 3f, feetY - 1f);
+        return map.HasSupportBelow(probePosition, Math.Max(1, player.width - 6), 5);
     }
 
     private static bool Standable(NavigationMap map, int x, int y)
