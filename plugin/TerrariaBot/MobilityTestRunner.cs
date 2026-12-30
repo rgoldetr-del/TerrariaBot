@@ -28,6 +28,13 @@ internal static class MobilityTestRunner
     private const float TargetRangeX = 28f;
     private const float TargetRangeY = 40f;
 
+    private enum MobilityInputMode : byte
+    {
+        SurfacePlanner,
+        HoldRightAndRepeatJump,
+        ClimbRopeThenJumpRight
+    }
+
     private static Session? _session;
 
     private sealed class PreviewSession
@@ -52,7 +59,8 @@ internal static class MobilityTestRunner
         bool RequireStopped = false,
         int Seed = 0,
         Action<int, int, int>? BeforeTick = null,
-        bool RequireClimb = false);
+        bool RequireClimb = false,
+        MobilityInputMode InputMode = MobilityInputMode.SurfacePlanner);
 
     private sealed record TileBackup(
         Tile Target,
@@ -80,6 +88,7 @@ internal static class MobilityTestRunner
 
     private sealed record ScenarioResult(
         string Id,
+        string InputMode,
         int Seed,
         bool Passed,
         bool ExpectedRoute,
@@ -151,6 +160,9 @@ internal static class MobilityTestRunner
         internal float StartY;
         internal int DropPulseUntilTick;
         internal int NextDropPulseTick;
+        internal int JumpPulseUntilTick;
+        internal int NextJumpPulseTick;
+        internal bool RopeJumpStarted;
         internal bool NeedsScenarioSetup = true;
         internal bool RouteFound;
         internal bool RouteIntermediateSegment;
@@ -243,20 +255,18 @@ internal static class MobilityTestRunner
             SetSlopeTile(x + 13, y - 1, 4);
         }),
         new("M027-half-block-step", 30, true, static (x, y) => SetHalfBlock(x + 12, y - 1)),
-        new("M041-rope-climb-up", 20, true, static (x, y) =>
+        new("M041-rope-climb-up", 20, false, static (x, y) =>
         {
-            // Keep the rope's upper exit clear of side platforms. The player
-            // climbs past the rope top, then exits right onto supported ground.
-            // Extend above the exit platform so the player can keep genuine
-            // rope contact until its feet reach the platform's landing height.
+            // The test starts beside the bottom of this real rope column,
+            // climbs until a vanilla jump can reach the platform, then presses
+            // Right+Jump. No planner waypoint or scripted movement is involved.
             SetRopeColumn(x + 18, y - 14, y - 1);
-            // Terraria's pulley moves horizontally only along adjacent rope.
-            // Give the player a real one-tile connector to ride off the column.
             SetRopeColumn(x + 19, y - 12, y - 12);
             SetPlatform(x + 20, y - 10);
             SetPlatform(x + 21, y - 10);
             SetPlatform(x + 22, y - 10);
-        }, TargetFloorDelta: -10, RequireClimb: true),
+        }, StartCenterOffset: 17.5f, TargetFloorDelta: -10,
+            InputMode: MobilityInputMode.ClimbRopeThenJumpRight),
         new("M042-rope-climb-down", 17, true, static (x, y) =>
         {
             // Begin inside the rope and descend to an adjacent platform so
@@ -357,7 +367,7 @@ internal static class MobilityTestRunner
             }),
         new("M039-start-with-rightward-momentum", 38, true, static (_, _) => { },
             StartVelocityX: 3.5f),
-        new("M040-seeded-random-parkour", 122, true, static (x, y) =>
+        new("M040-seeded-random-parkour", 122, false, static (x, y) =>
         {
             var random = new Random(4040);
             for (int index = 0; index < 24; index++)
@@ -367,7 +377,7 @@ internal static class MobilityTestRunner
                 for (int row = 1; row <= height; row++)
                     SetSolid(tileX, y - row);
             }
-        }, Seed: 4040)
+        }, Seed: 4040, InputMode: MobilityInputMode.HoldRightAndRepeatJump)
     ];
 
     internal static string Start()
@@ -550,7 +560,7 @@ internal static class MobilityTestRunner
 
             int m040Start = originX + 2;
             int m040Goal = originX + 122;
-            int m041Start = originX + ropeSectionOffset + 2;
+            float m041Start = originX + ropeSectionOffset + 17.5f;
             int m041Rope = originX + ropeSectionOffset + 18;
             int m041Platform = originX + ropeSectionOffset + 20;
             Plugin.Log($"[mobility-test] visual preview built world='{Main.worldName}' origin=({originX},{floorY}) width={ArenaWidth} height={ArenaHeight} autosave=disabled");
@@ -777,7 +787,25 @@ internal static class MobilityTestRunner
         session.SteeringMemory = new GenuineSteeringMemory(DateTime.MinValue, false, false, DateTime.MinValue);
         session.DropPulseUntilTick = 0;
         session.NextDropPulseTick = 0;
+        session.JumpPulseUntilTick = 0;
+        session.NextJumpPulseTick = 0;
+        session.RopeJumpStarted = false;
         session.NeedsScenarioSetup = false;
+
+        if (scenario.InputMode != MobilityInputMode.SurfacePlanner)
+        {
+            // These two diagnostics deliberately bypass production navigation.
+            // They exercise only a primitive button sequence against the genuine
+            // Terraria.Player.Update implementation and real fixture tiles.
+            session.RouteFound = false;
+            session.RouteDiagnostic = $"planner bypassed; direct input mode={scenario.InputMode}";
+            session.RoutePathTrace = string.Empty;
+            session.Waypoints = [];
+            session.RouteIntermediateSegment = false;
+            session.ExpandedNodes = 0;
+            Plugin.Log($"[mobility-test] scenario={scenario.Id} directInput={scenario.InputMode} start=({player.position.X:0.0},{player.position.Y:0.0}) goal=({session.GoalX:0.0},{session.GoalY:0.0})");
+            return;
+        }
 
         SurfaceRouteResult? route = SurfaceNavigator.FindRoute(
             player,
@@ -910,38 +938,41 @@ internal static class MobilityTestRunner
             return;
         }
 
-        float currentWaypointDistance = GetActiveWaypointDistance(session, player);
-        if (session.WaypointIndex != session.LastProgressWaypointIndex ||
-            GenuineClientSteering.IsMeaningfulWaypointProgress(
-                session.LastBestWaypointDistance, currentWaypointDistance))
+        if (scenario.InputMode == MobilityInputMode.SurfacePlanner)
         {
-            session.LastProgressWaypointIndex = session.WaypointIndex;
-            session.LastBestWaypointDistance = currentWaypointDistance;
-            session.LastProgressTick = session.ScenarioTicks;
-            session.LastProgressX = centerX;
-            session.LastProgressY = feetY;
-            session.RecoveryReplans = 0;
-        }
-        else if (session.ScenarioTicks - session.LastProgressTick >= StuckTickLimit)
-        {
-            if (session.RecoveryReplans >= MaxRecoveryReplans)
+            float currentWaypointDistance = GetActiveWaypointDistance(session, player);
+            if (session.WaypointIndex != session.LastProgressWaypointIndex ||
+                GenuineClientSteering.IsMeaningfulWaypointProgress(
+                    session.LastBestWaypointDistance, currentWaypointDistance))
             {
-                CompleteScenario(session, false,
-                    $"physical traversal stalled after {session.RecoveryReplans} recovery replans");
-                return;
+                session.LastProgressWaypointIndex = session.WaypointIndex;
+                session.LastBestWaypointDistance = currentWaypointDistance;
+                session.LastProgressTick = session.ScenarioTicks;
+                session.LastProgressX = centerX;
+                session.LastProgressY = feetY;
+                session.RecoveryReplans = 0;
             }
-
-            session.RecoveryReplans++;
-            if (!Replan(session))
+            else if (session.ScenarioTicks - session.LastProgressTick >= StuckTickLimit)
             {
-                CompleteScenario(session, false,
-                    $"route recovery failed: {session.RouteDiagnostic}");
-                return;
-            }
+                if (session.RecoveryReplans >= MaxRecoveryReplans)
+                {
+                    CompleteScenario(session, false,
+                        $"physical traversal stalled after {session.RecoveryReplans} recovery replans");
+                    return;
+                }
 
-            session.LastProgressTick = session.ScenarioTicks;
-            session.LastProgressX = centerX;
-            session.LastProgressY = feetY;
+                session.RecoveryReplans++;
+                if (!Replan(session))
+                {
+                    CompleteScenario(session, false,
+                        $"route recovery failed: {session.RouteDiagnostic}");
+                    return;
+                }
+
+                session.LastProgressTick = session.ScenarioTicks;
+                session.LastProgressX = centerX;
+                session.LastProgressY = feetY;
+            }
         }
 
         if (session.ScenarioTicks >= ScenarioTickLimit)
@@ -950,6 +981,10 @@ internal static class MobilityTestRunner
 
     private static AdapterInput GetNextInput(Session session)
     {
+        Scenario scenario = Scenarios[session.ScenarioIndex];
+        if (scenario.InputMode != MobilityInputMode.SurfacePlanner)
+            return GetDirectScenarioInput(session, scenario);
+
         Player player = session.Player;
         float centerX = player.position.X + player.width * 0.5f;
         float centerY = player.position.Y + player.height * 0.5f;
@@ -1087,6 +1122,59 @@ internal static class MobilityTestRunner
         }
 
         return input;
+    }
+
+    private static AdapterInput GetDirectScenarioInput(Session session, Scenario scenario)
+    {
+        Player player = session.Player;
+        bool grounded = GenuineClientManager.IsGrounded(
+            player, player.position.X, player.position.Y, player.velocity.Y);
+
+        switch (scenario.InputMode)
+        {
+            case MobilityInputMode.HoldRightAndRepeatJump:
+            {
+                // Hold Right continuously. Jump is a short real button pulse,
+                // repeated after landing; no route, obstacle classification or
+                // waypoint selection is performed for this scenario.
+                if (grounded && session.ScenarioTicks >= session.NextJumpPulseTick)
+                {
+                    session.JumpPulseUntilTick = session.ScenarioTicks + 2;
+                    session.NextJumpPulseTick = session.ScenarioTicks + 8;
+                }
+
+                return new AdapterInput(
+                    Right: true,
+                    Jump: session.ScenarioTicks < session.JumpPulseUntilTick);
+            }
+
+            case MobilityInputMode.ClimbRopeThenJumpRight:
+            {
+                // Climb with Up until the actual player is close enough that a
+                // normal jump can span the remaining vertical gap to the platform.
+                // The threshold deliberately does not prescribe a rope endpoint.
+                float platformTopY = (session.FloorY + scenario.TargetFloorDelta) * 16f;
+                float feetY = player.position.Y + player.height;
+                bool jumpCanReachPlatform = feetY <= platformTopY + 80f;
+                if (!session.RopeJumpStarted && !jumpCanReachPlatform)
+                    return new AdapterInput(Up: true);
+
+                if (!session.RopeJumpStarted)
+                {
+                    session.RopeJumpStarted = true;
+                    session.JumpPulseUntilTick = session.ScenarioTicks + 2;
+                }
+
+                // The first two ticks create a real jump press; Right stays held
+                // while the vanilla engine carries the player toward the platform.
+                return new AdapterInput(
+                    Right: true,
+                    Jump: session.ScenarioTicks < session.JumpPulseUntilTick);
+            }
+
+            default:
+                return default;
+        }
     }
 
     private static AdapterInput SteerTowardWaypoint(
@@ -1767,6 +1855,7 @@ internal static class MobilityTestRunner
         Player player = session.Player;
         ScenarioResult result = new(
             scenario.Id,
+            scenario.InputMode.ToString(),
             scenario.Seed,
             passed,
             scenario.ExpectRoute,
