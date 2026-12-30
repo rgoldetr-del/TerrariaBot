@@ -60,6 +60,7 @@ internal static class SurfaceNavigator
     private const float BaseJumpSpeed = 5.01f;
     private const int BaseJumpDuration = 15;
     private const float GravityEnvelope = 0.4f;
+    private const float BaseRunAcceleration = 0.08f;
     private const int HeldJumpTicks = BaseJumpDuration + 1;
     private const int DecelerationJumpTicks = 11;
     private const float JumpPhaseOneSpeed = BaseJumpSpeed - GravityEnvelope;
@@ -82,6 +83,32 @@ internal static class SurfaceNavigator
             height += upwardSpeed;
         }
         return height;
+    }
+
+    internal static float CalculateBaseJumpHorizontalDistance(float initialSpeed, float frames)
+    {
+        if (!float.IsFinite(initialSpeed) || !float.IsFinite(frames) || frames <= 0f)
+            return 0f;
+
+        // HorizontalMovement applies the vanilla runAcceleration once per tick
+        // while a direction is held. Cap at the conservative launch-speed
+        // envelope; this deliberately does not rely on later top-speed gains.
+        float speed = Math.Clamp(initialSpeed, 0f, RunSpeedEnvelope);
+        int fullFrames = (int)Math.Floor(frames);
+        float distance = 0f;
+        for (int frame = 0; frame < fullFrames; frame++)
+        {
+            speed = Math.Min(RunSpeedEnvelope, speed + BaseRunAcceleration);
+            distance += speed;
+        }
+
+        float partialFrame = frames - fullFrames;
+        if (partialFrame > 0f)
+        {
+            speed = Math.Min(RunSpeedEnvelope, speed + BaseRunAcceleration);
+            distance += speed * partialFrame;
+        }
+        return distance;
     }
     private const float MaxJumpHorizontal = 176f;
     private const float MaxSafeDrop = 320f;
@@ -550,7 +577,16 @@ internal static class SurfaceNavigator
         }
 
         float flightDx = to.X - launchX;
-        float horizontalFrames = Math.Abs(flightDx) / RunSpeedEnvelope;
+        float flightDistance = Math.Abs(flightDx);
+        float direction = Math.Sign(flightDx);
+        // A RunUp waypoint is consumed only after the genuine client reports
+        // the required launch speed. Without that waypoint, model acceleration
+        // from the live start velocity (or from rest for later graph nodes).
+        float initialHorizontalSpeed = runUp > 0f
+            ? RunSpeedEnvelope
+            : Math.Max(0f, liveVelocityX * direction);
+        initialHorizontalSpeed = Math.Min(initialHorizontalSpeed, RunSpeedEnvelope);
+
         float requiredRise = Math.Max(0f, from.FootY - to.FootY);
         if (requiredRise > MaxJumpHeight + 0.01f)
             return false;
@@ -559,16 +595,18 @@ internal static class SurfaceNavigator
         // speed for jumpDuration+1 ticks, then applies gravity until the apex.
         // At each sample we evaluate that exact two-phase discrete profile; after
         // the apex, normal gravity carries the player toward the landing surface.
-        // The client still owns and executes this jump.
+        // Horizontal reach is acceleration-limited when no RunUp waypoint exists.
         float dropAfterApex = MaxJumpHeight + (to.FootY - from.FootY);
         if (dropAfterApex < -0.01f)
             return false;
         float landingTime = JumpApexTime +
             (float)Math.Sqrt(2f * Math.Max(0f, dropAfterApex) / GravityEnvelope);
-        if (horizontalFrames > landingTime + 1f)
+        float availableHorizontalDistance =
+            CalculateBaseJumpHorizontalDistance(initialHorizontalSpeed, landingTime + 1f);
+        if (flightDistance > availableHorizontalDistance + 0.01f)
             return false;
 
-        int samples = Math.Max(12, (int)Math.Ceiling(Math.Max(horizontalFrames, landingTime)));
+        int samples = Math.Max(12, (int)Math.Ceiling(landingTime));
         bool arcClear = true;
         float previousFootY = launch.FootY;
         for (int i = 1; i <= samples; i++)
@@ -594,7 +632,10 @@ internal static class SurfaceNavigator
                     0.5f * GravityEnvelope * fallingTicks * fallingTicks;
             }
 
-            float x = Lerp(launch.X, to.X, u);
+            float horizontalProgress = Math.Min(
+                flightDistance,
+                CalculateBaseJumpHorizontalDistance(initialHorizontalSpeed, time));
+            float x = launch.X + direction * horizontalProgress;
             float footY = launch.FootY - upwardDisplacement;
 
             // Platforms can be passed while rising, but the first platform
