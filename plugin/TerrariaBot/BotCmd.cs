@@ -126,7 +126,11 @@ internal static class BotCmd
                     "start" => MobilityTestRunner.Start(),
                     "status" => MobilityTestRunner.Status(),
                     "stop" => MobilityTestRunner.Stop(),
-                    _ => "usage: /bot mobility start | status | stop (run only on an empty TerrariaBotTest dedicated server)"
+                    "preview" => args.Parameters.Count > 2 &&
+                                 args.Parameters[2].Equals("clear", StringComparison.OrdinalIgnoreCase)
+                        ? MobilityTestRunner.ClearPreview()
+                        : MobilityTestRunner.Preview(),
+                    _ => "usage: /bot mobility start | status | stop | preview [clear] (preview builds M040/M041 visibly in the empty TerrariaBotTest world)"
                 };
                 Reply(args, result);
                 Plugin.Log($"[mobility-test] command='{action}' result='{result}'");
@@ -163,7 +167,7 @@ internal static class BotCmd
                 break;
             }
             default:
-                Reply(args, "usage: /bot add [count] | /bot remove <index> | /bot list | /bot creds [name] | /bot mobility start|status|stop  (permission: fake.admin)");
+                Reply(args, "usage: /bot add [count] | /bot remove <index> | /bot list | /bot creds [name] | /bot mobility start|status|stop|preview [clear]  (permission: fake.admin)");
                 break;
         }
     }
