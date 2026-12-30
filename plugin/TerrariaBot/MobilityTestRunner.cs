@@ -23,7 +23,8 @@ internal static class MobilityTestRunner
     private const int ArenaHeight = ArenaAboveTiles + ArenaBelowTiles + 1;
     private const int ScenarioTickLimit = 720;
     private const int StuckTickLimit = 156;
-    private const int MaxRecoveryReplans = 3;
+    private const int RouteRefreshTicks = 42; // 700 ms at the 60 Hz server update cadence.
+    private const int MaxRecoveryReplans = GenuineClientSteering.MaxStuckRouteReplans;
     private const float TargetRangeX = 28f;
     private const float TargetRangeY = 40f;
 
@@ -114,6 +115,7 @@ internal static class MobilityTestRunner
         internal int RecoveryReplans;
         internal int WaypointIndex;
         internal int LastProgressTick;
+        internal int LastRoutePlanTick;
         internal float LastProgressX;
         internal float LastProgressY;
         internal float GoalX;
@@ -543,6 +545,7 @@ internal static class MobilityTestRunner
         session.RecoveryReplans = 0;
         session.WaypointIndex = 0;
         session.LastProgressTick = 0;
+        session.LastRoutePlanTick = 0;
         session.LastProgressX = startCenterX;
         session.LastProgressY = startFootY;
         session.SteeringMemory = new GenuineSteeringMemory(DateTime.MinValue, false, false, DateTime.MinValue);
@@ -741,6 +744,24 @@ internal static class MobilityTestRunner
                 return default;
         }
 
+        bool atGoal = Math.Abs(session.GoalX - centerX) <= TargetRangeX &&
+                      Math.Abs(session.GoalY - centerY) <= TargetRangeY &&
+                      grounded;
+
+        // Match GenuineClientManager: when a route segment is consumed before
+        // the actual target is reached, re-plan from the observed vanilla pose.
+        // The production controller refreshes a completed route after 700 ms;
+        // without this, the test runner can leave the player idle at the end of
+        // a valid partial route and report a false timeout.
+        if (session.WaypointIndex >= session.Waypoints.Count &&
+            !atGoal &&
+            (session.RouteIntermediateSegment ||
+             session.ScenarioTicks - session.LastRoutePlanTick >= RouteRefreshTicks))
+        {
+            if (!Replan(session))
+                return default;
+        }
+
         if (session.WaypointIndex >= session.Waypoints.Count)
             return default;
 
@@ -820,6 +841,10 @@ internal static class MobilityTestRunner
     private static bool Replan(Session session)
     {
         Player player = session.Player;
+        session.LastRoutePlanTick = session.ScenarioTicks;
+        session.LastProgressTick = session.ScenarioTicks;
+        session.LastProgressX = player.position.X + player.width * 0.5f;
+        session.LastProgressY = player.position.Y + player.height;
         SurfaceRouteResult? route = SurfaceNavigator.FindRoute(
             player,
             player.position.X,
