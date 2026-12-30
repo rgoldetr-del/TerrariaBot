@@ -72,6 +72,7 @@ internal static class SurfaceNavigator
     private const float MaxSafeDrop = 320f;
     private const float WalkHeightDelta = 18f;
     private const float RunSpeedEnvelope = 3f;
+    private const float MaxFallSpeed = 10f;
     private const int CostImpassable = int.MaxValue / 4;
 
     private readonly record struct Node(
