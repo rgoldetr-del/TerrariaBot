@@ -287,7 +287,8 @@ internal static class Program
             "Terraria.Player::JumpMovement",
             "Terraria.Player::DryCollision",
             "Terraria.Player::TileCollision",
-            "Terraria.Player::SlopingCollision"
+            "Terraria.Player::SlopingCollision",
+            "Terraria.MessageBuffer::GetData"
         };
 
         foreach (TypeDefinition type in EnumerateTypes(module.Types))
@@ -331,6 +332,10 @@ internal static class Program
     {
         if (target.DeclaringType.FullName == "Terraria.Player" &&
             target.Name == "Update")
+            return true;
+
+        if (target.DeclaringType.FullName == "Terraria.MessageBuffer" &&
+            target.Name == "GetData")
             return true;
 
         if (target.DeclaringType.FullName != "Terraria.Main")
