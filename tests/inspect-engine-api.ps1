@@ -72,6 +72,68 @@ foreach ($reportPath in $reports) {
     }
 
     Write-Output ''
+    Write-Output '--- Exact client input pipeline / hook callback IL ---'
+
+    $inputPipelineBodies = @(
+        $bodies | Where-Object {
+            $_.Method -match 'Terraria.Main::(DoUpdate_HandleInput|mfwh_DoUpdate_HandleInput)\\('
+        }
+    )
+    foreach ($body in $inputPipelineBodies) {
+        Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
+        foreach ($instruction in $body.Instructions) {
+            Write-Output ("  {0}" -f $instruction)
+        }
+    }
+
+    $tickHookBodies = @(
+        $bodies | Where-Object {
+            $_.DeclaringType -eq 'Terraria.Main' -and
+            (($_.Instructions -join "`n") -match 'OnTickForInternalCodeOnly|OnTickForThirdPartySoftwareOnly')
+        }
+    )
+    foreach ($body in $tickHookBodies) {
+        Write-Output ("HOOK IL {0}" -f $body.Method)
+        $instructions = @($body.Instructions)
+        for ($index = 0; $index -lt $instructions.Length; $index++) {
+            if ($instructions[$index] -match 'OnTickForInternalCodeOnly|OnTickForThirdPartySoftwareOnly|Invoke|DoUpdate_HandleInput|UpdateInput|DoUpdateInWorld|UpdateWorld_Players') {
+                $start = [Math]::Max(0, $index - 5)
+                $end = [Math]::Min($instructions.Length - 1, $index + 5)
+                for ($near = $start; $near -le $end; $near++) {
+                    Write-Output ("  {0}" -f $instructions[$near])
+                }
+                Write-Output '  ...'
+            }
+        }
+    }
+
+    $triggerResetBodies = @(
+        $bodies | Where-Object { $_.Method -match 'Terraria.GameInput.TriggersPack::Reset\\(' }
+    )
+    foreach ($body in $triggerResetBodies) {
+        Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
+        foreach ($instruction in $body.Instructions) {
+            Write-Output ("  {0}" -f $instruction)
+        }
+    }
+
+    Write-Output ''
+    Write-Output '--- Static initialization / constructors: client engine dependency hints ---'
+    $initializationBodies = @(
+        $bodies | Where-Object {
+            $_.Method -match 'Terraria\\.(Main|Player|NPC|Projectile|Item|GameInput\\.PlayerInput|GameInput\\.TriggersPack)::(\\.cctor|\\.ctor)\\('
+        }
+    )
+    foreach ($body in $initializationBodies) {
+        Write-Output ("INIT {0} (code size: {1})" -f $body.Method, $body.CodeSize)
+        foreach ($instruction in $body.Instructions) {
+            if ($instruction -match 'call |newobj|ldsfld|stsfld|Texture|Asset|Graphics|Content|Tile|WorldGen|Main::|Player::') {
+                Write-Output ("  {0}" -f $instruction)
+            }
+        }
+    }
+
+    Write-Output ''
     Write-Output '--- Main.DoUpdate and client input sampling IL ---'
 
     $mainDoUpdateBodies = @(
@@ -447,7 +509,7 @@ foreach ($reportPath in $reports) {
         }
     }
 
-    $typeNames = @('Terraria.Main', 'Terraria.Player', 'Terraria.GameInput.PlayerInput', 'Terraria.GameInput.Triggers', 'Terraria.NetMessage')
+    $typeNames = @('Terraria.Main', 'Terraria.Player', 'Terraria.GameInput.PlayerInput', 'Terraria.GameInput.Triggers', 'Terraria.GameInput.TriggersPack', 'Terraria.NetMessage')
 
     foreach ($typeName in $typeNames) {
         $type = $report.Types |
@@ -465,7 +527,83 @@ foreach ($reportPath in $reports) {
             $methods = @(
                 $type.CandidateMethods |
                     Where-Object {
-                        $_.Name -match '^(Update|DoUpdate|DoUpdateInWorld|UpdatePlayers|UpdateEntities|UpdateNPCs|UpdateProjectiles|UpdateTime|Update_NPC.*)$'
+                        $_.Name -match '^(Update|DoUpdate.*|mfwh_DoUpdate.*|DoUpdateInWorld|UpdatePlayers|UpdateEntities|UpdateNPCs|UpdateProjectiles|UpdateTime|Update_NPC.*)
+                    }
+            )
+        }
+        elseif ($typeName -eq 'Terraria.Player') {
+            $methods = @(
+                $type.CandidateMethods |
+                    Where-Object { $_.Name -match '^(Update|Update_NPCCollision)$' }
+            )
+        }
+        elseif ($typeName -eq 'Terraria.GameInput.PlayerInput') {
+            $methods = @(
+                $type.CandidateMethods |
+                    Where-Object { $_.Name -match 'Update|Input|Mouse|Keyboard|GamePad|Trigger' } |
+                    Select-Object -First 80
+            )
+        }
+        elseif ($typeName -eq 'Terraria.GameInput.Triggers' -or $typeName -eq 'Terraria.GameInput.TriggersPack') {
+            $methods = @(
+                $type.CandidateMethods |
+                    Where-Object { $_.Name -match 'Update|Reset|Trigger|Current|Set' } |
+                    Select-Object -First 80
+            )
+        }
+        else {
+            $methods = @(
+                $type.CandidateMethods |
+                    Where-Object { $_.Name -match 'SendData|TrySendData' } |
+                    Select-Object -First 80
+            )
+        }
+
+        foreach ($method in $methods) {
+            Write-Output ("METHOD {0}({1})" -f $method.Name, ($method.Parameters -join ', '))
+
+            $calls = @(
+                $method.Calls |
+                    Where-Object { $_ -match $callPattern } |
+                    Select-Object -First 120
+            )
+
+            foreach ($call in $calls) {
+                Write-Output ("  CALL {0}" -f $call)
+            }
+        }
+
+        if ($typeName -eq 'Terraria.Player') {
+            Write-Output ''
+            Write-Output '--- Terraria.Player: movement and collision methods ---'
+
+            $movementMethods = @(
+                $type.CandidateMethods |
+                    Where-Object {
+                        $_.Name -match 'movement|physics|tilecollision|collision|jump|fall|controls'
+                    }
+            )
+
+            foreach ($movementMethod in $movementMethods) {
+                Write-Output ("METHOD {0}({1})" -f $movementMethod.Name, ($movementMethod.Parameters -join ', '))
+
+                $calls = @(
+                    $movementMethod.Calls |
+                        Where-Object { $_ -match $callPattern } |
+                        Select-Object -First 45
+                )
+
+                foreach ($call in $calls) {
+                    Write-Output ("  CALL {0}" -f $call)
+                }
+            }
+        }
+    }
+}
+
+Write-Output ''
+Write-Output 'Interpretation note: this is a direct-call metadata trace, not proof that the methods execute at runtime.'
+
                     }
             )
         }
