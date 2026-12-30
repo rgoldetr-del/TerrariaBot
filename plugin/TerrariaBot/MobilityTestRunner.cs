@@ -52,7 +52,8 @@ internal static class MobilityTestRunner
         bool RequireStopped = false,
         int Seed = 0,
         Action<int, int, int>? BeforeTick = null,
-        bool RequireClimb = false);
+        bool RequireClimb = false,
+        bool RequireRopeExitJump = false);
 
     private sealed record TileBackup(
         Tile Target,
@@ -252,7 +253,7 @@ internal static class MobilityTestRunner
             SetPlatform(x + 20, y - 10);
             SetPlatform(x + 21, y - 10);
             SetPlatform(x + 22, y - 10);
-        }, TargetFloorDelta: -10, RequireClimb: true),
+        }, TargetFloorDelta: -10, RequireClimb: true, RequireRopeExitJump: true),
         new("M042-rope-climb-down", 17, true, static (x, y) =>
         {
             // Begin inside the rope and descend to an adjacent platform so
@@ -816,6 +817,21 @@ internal static class MobilityTestRunner
         {
             CompleteScenario(session, false, "planner returned a route without a genuine rope-climb edge");
             return;
+        }
+
+        if (scenario.RequireRopeExitJump)
+        {
+            int lastClimbIndex = session.Waypoints.FindLastIndex(
+                waypoint => waypoint.MoveKind == SurfaceMoveKind.Climb);
+            bool hasRopeExitJump = lastClimbIndex >= 0 &&
+                session.Waypoints.Skip(lastClimbIndex + 1)
+                    .Any(waypoint => waypoint.MoveKind == SurfaceMoveKind.Jump);
+            if (!hasRopeExitJump)
+            {
+                CompleteScenario(session, false,
+                    "planner returned no jump edge after the final rope-climb waypoint");
+                return;
+            }
         }
 
         Plugin.Log($"[mobility-test] scenario={scenario.Id} planned waypoints={session.Waypoints.Count} expanded={route.ExpandedNodes} surfaces={route.SurfaceCount} startedAirborne={route.StartedAirborne}");
