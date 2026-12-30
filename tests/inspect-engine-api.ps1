@@ -134,6 +134,35 @@ foreach ($reportPath in $reports) {
     }
 
     Write-Output ''
+    Write-Output '--- Trigger / Player.control* field access bridge ---'
+
+    $fieldAccesses = @($report.RelevantFieldAccesses)
+    foreach ($access in @($fieldAccesses | Where-Object {
+        $_.Access -eq 'write' -and $_.Field -match 'Terraria.Player::control'
+    })) {
+        Write-Output ("PLAYER CONTROL WRITE {0}::{1} IL_{2:x4} {3}" -f $access.CallerType, $access.CallerMethod, $access.Offset, $access.Field)
+    }
+
+    foreach ($access in @($fieldAccesses | Where-Object {
+        $_.Field -match 'Terraria.GameInput.Triggers'
+    })) {
+        Write-Output ("TRIGGER FIELD {0} {1}::{2} IL_{3:x4} {4}" -f $access.Access, $access.CallerType, $access.CallerMethod, $access.Offset, $access.Field)
+    }
+
+    $bridgeBodies = @(
+        $bodies | Where-Object {
+            $_.Method -match 'Terraria\\.(Main|Player|GameInput\\.PlayerInput|GameInput\\.TriggersPack|GameInput\\.TriggersSet)::' -and
+            (($_.Instructions -join "`n") -match 'Terraria.Player::control|Terraria.GameInput.Triggers')
+        }
+    )
+    foreach ($body in $bridgeBodies) {
+        Write-Output ("BRIDGE IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
+        foreach ($instruction in $body.Instructions) {
+            Write-Output ("  {0}" -f $instruction)
+        }
+    }
+
+    Write-Output ''
     Write-Output '--- Main.DoUpdate and client input sampling IL ---'
 
     $mainDoUpdateBodies = @(
