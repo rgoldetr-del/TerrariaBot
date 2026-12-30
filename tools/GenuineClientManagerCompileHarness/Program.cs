@@ -11,6 +11,7 @@ internal static class Program
             RunNavigationGeometrySelfTest();
             RunGatherApproachSelfTest();
             RunSurfaceNavigationSelfTest();
+            RunSlopeNavigationSelfTest();
             Console.WriteLine("Genuine client navigation selftest passed (surface graph, walk/jump/run-up/fall/platform/rope transitions, steering and tile geometry).");
             return 0;
         }
@@ -460,6 +461,41 @@ internal static class Program
             40 * 16f + 8f, 40 * 16f - 21f, 12f, 16f);
         Require(blockedRoute == null,
             "surface graph must reject a full-height solid barrier when no jump/landing path exists");
+    }
+
+    private static void RunSlopeNavigationSelfTest()
+    {
+        // Down-right slope connects a high floor on the left to a low floor
+        // on the right. The player-sized stance must clear the solid triangle.
+        ResetSurfaceWorld();
+        for (int x = 10; x <= 19; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        Terraria.Main.tile[20, 40] = new Terraria.Tile { type = 1, HasTile = true, Slope = 1 };
+        for (int x = 21; x <= 38; x++)
+            Terraria.Main.tile[x, 41] = new Terraria.Tile { type = 1, HasTile = true };
+        var downRightPlayer = PlayerOnFloor(15, 40);
+        var downRightRoute = SurfaceNavigator.FindRoute(
+            downRightPlayer, downRightPlayer.position.X, downRightPlayer.position.Y, 0f, 0f,
+            28 * 16f + 8f, 41 * 16f - 21f, 12f, 16f);
+        Require(downRightRoute != null &&
+                downRightRoute.Waypoints.All(x => x.MoveKind == SurfaceMoveKind.Walk),
+            "surface graph must walk down a hammered down-right slope without clipping the triangular solid");
+
+        // Down-left slope is the mirror image: a low floor on the left and
+        // a high floor on the right.
+        ResetSurfaceWorld();
+        for (int x = 10; x <= 19; x++)
+            Terraria.Main.tile[x, 41] = new Terraria.Tile { type = 1, HasTile = true };
+        Terraria.Main.tile[20, 40] = new Terraria.Tile { type = 1, HasTile = true, Slope = 2 };
+        for (int x = 21; x <= 38; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        var downLeftPlayer = PlayerOnFloor(15, 41);
+        var downLeftRoute = SurfaceNavigator.FindRoute(
+            downLeftPlayer, downLeftPlayer.position.X, downLeftPlayer.position.Y, 0f, 0f,
+            28 * 16f + 8f, 40 * 16f - 21f, 12f, 16f);
+        Require(downLeftRoute != null &&
+                downLeftRoute.Waypoints.All(x => x.MoveKind == SurfaceMoveKind.Walk),
+            "surface graph must walk up a hammered down-left slope without clipping the triangular solid");
     }
 
     private static void ResetSurfaceWorld()
