@@ -8,15 +8,10 @@ using Terraria.ID;
 namespace FakePlayer;
 using static FakePlayer.TileUtil;
 
-/// Примечание.
-/// Tile A* для навигации бота (задача 2: умное передвижение).
-/// Узел — тайл центра тела бота; тело занимает 2 тайла (center + head).
-/// Переходы: шаг (dy=0), прыжок вверх на 1–2 тайла (dy=-1,-2, стоимость + высота),
-/// падение/спуск вниз до 10 тайлов (dy=+1..+10, только через пустые клетки).
-/// Активные твёрдые тайлы копаемы (вес CostDigSoft), лава — impassable.
-/// Платформы/верёвки/открытые двери проходимы (вес 1), закрытые двери — вес 2,
-/// вода — вес 2 (медленнее). Возвращает список точек от следующей после старта до цели.
-/// Примечание.
+/// Legacy tile A* used only as a cheap candidate-reachability prefilter by NeedsDriver.
+/// It is not a movement planner and must never provide live client waypoints or input.
+/// All genuine-client movement is planned and executed through SurfaceNavigator.
+/// Keep this helper conservative: the live surface graph revalidates every selected goal.
 internal static class PathFinder
 {
     private const int MaxSearchRadius = 120;
