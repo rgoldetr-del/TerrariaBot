@@ -21,7 +21,7 @@ internal static class GenuineClientSteering
 {
     private static readonly TimeSpan JumpRetryDelay = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan JumpSafetyTimeout = TimeSpan.FromMilliseconds(900);
-    private const float MinimumRunUpLaunchSpeed = 2.5f;
+    internal const float MinimumRunUpLaunchSpeed = 2.5f;
     private const float RunUpLaunchTolerance = 18f;
     private const float RunUpOvershootTolerance = 6f;
     internal const float WaypointHorizontalArrivalTolerance = 14f;
