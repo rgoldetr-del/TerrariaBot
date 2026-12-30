@@ -309,8 +309,12 @@ function Invoke-PanelRestCommand {
     if ($success -and -not [string]::IsNullOrWhiteSpace($body)) {
         try {
             $payload = ConvertFrom-Json -InputObject $body -ErrorAction Stop
-            if ($payload.error -or
-                ($null -ne $payload.status -and [string]$payload.status -ne '200')) {
+            $errorProperty = $payload.PSObject.Properties['error']
+            $statusProperty = $payload.PSObject.Properties['status']
+            if (($null -ne $errorProperty -and [bool]$errorProperty.Value) -or
+                ($null -ne $statusProperty -and
+                    $null -ne $statusProperty.Value -and
+                    [string]$statusProperty.Value -ne '200')) {
                 $success = $false
             }
         }
