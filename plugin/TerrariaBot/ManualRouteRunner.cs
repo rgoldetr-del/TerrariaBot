@@ -284,6 +284,8 @@ internal static class ManualRouteRunner
     {
         BrainHttp.SetOrder(bot.Name, "goto", x, y, arg, 0);
         challenge.OrderSeq = BrainHttp.CurrentOrder(bot.Name).Seq;
+        challenge.ReportSaved = false;
+        challenge.ReportPath = null;
     }
 
     private static void Refresh(Challenge challenge)
