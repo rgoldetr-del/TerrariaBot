@@ -17,7 +17,7 @@ if (-not (Test-Path -LiteralPath $InspectionPath -PathType Leaf)) {
 }
 
 $raw = [System.IO.File]::ReadAllText((Resolve-Path -LiteralPath $InspectionPath).Path)
-$wantedHeader = '^--- (Exact client input pipeline / hook callback IL|Trigger / Player.control* field access bridge|Static initialization / constructors: client engine dependency hints|Main\.DoUpdate and client input sampling IL|NetMessage\.SendData / TrySendData IL around PlayerControls and transform encoding|Main world-tick dispatch IL|Player\.Update movement gates \(nearby IL instructions\)) ---$'
+$wantedHeader = '^--- (Exact client input pipeline / hook callback IL|Trigger / Player\.control\* field access bridge|Static initialization / constructors: client engine dependency hints|Main\.DoUpdate and client input sampling IL|NetMessage\.SendData / TrySendData IL around PlayerControls and transform encoding|Main world-tick dispatch IL|Player\.Update movement gates \(nearby IL instructions\)) ---$'
 $headers = [regex]::Matches($raw, '(?m)^--- [^\r\n]+ ---\r?$')
 $builder = [System.Text.StringBuilder]::new()
 $included = 0
@@ -43,6 +43,11 @@ for ($index = 0; $index -lt $headers.Count; $index++) {
 
 if ($included -eq 0) {
     throw 'No input-lifecycle sections were found. Rerun tests\inspect-engine-api.ps1 with the latest repository version.'
+}
+
+$bridgeHeader = '--- Trigger / Player.control* field access bridge ---'
+if ($raw.Contains($bridgeHeader) -and -not $builder.ToString().Contains($bridgeHeader)) {
+    throw 'The trigger-to-Player.control* bridge section exists in the inspection report but was not extracted.'
 }
 
 $outputDirectory = Split-Path -Parent $OutputPath
