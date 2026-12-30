@@ -34,9 +34,8 @@ internal static class MobilityTestRunner
         Action<int, int> Build);
 
     private sealed record TileBackup(
-        object Tile,
-        FieldInfo[] Fields,
-        object?[] Values);
+        Tile Target,
+        Tile Snapshot);
 
     private sealed record MobilityFrame(
         string Scenario,
@@ -144,7 +143,7 @@ internal static class MobilityTestRunner
             SetFloorGap(x, y, 10, 2);
             SetFloorGap(x, y, 21, 2);
         }),
-        new("M011-low-ceiling-over-gap", 30, false, static (x, y) =>
+        new("M011-low-ceiling-over-gap", 30, true, static (x, y) =>
         {
             SetFloorGap(x, y, 12, 2);
             for (int tileX = x + 8; tileX <= x + 18; tileX++)
@@ -695,29 +694,23 @@ internal static class MobilityTestRunner
         {
             for (int y = topY; y < topY + height; y++)
             {
-                object tile = Main.tile[x, y]
+                ITile source = Main.tile[x, y]
                     ?? throw new InvalidOperationException($"null tile at ({x},{y})");
-                FieldInfo[] fields = GetInstanceFields(tile.GetType())
-                    .Where(field => !field.IsInitOnly)
-                    .ToArray();
-                object?[] values = fields.Select(field => field.GetValue(tile)).ToArray();
-                snapshots.Add(new TileBackup(tile, fields, values));
+                if (source is not Tile target)
+                    throw new InvalidOperationException(
+                        $"tile provider returned {source.GetType().FullName}, which is not a vanilla Terraria.Tile");
+
+                // OTAPI providers may return heap-backed Tile subclasses. A shallow
+                // reflection copy only retains the shared backing byte[] and cannot
+                // undo writes. Terraria.Tile.CopyFrom copies actual tile values into
+                // an independent vanilla Tile instance.
+                var snapshot = new Tile();
+                snapshot.CopyFrom(target);
+                snapshots.Add(new TileBackup(target, snapshot));
             }
         }
 
         return snapshots;
-    }
-
-    private static FieldInfo[] GetInstanceFields(Type type)
-    {
-        var fields = new List<FieldInfo>();
-        for (Type? current = type; current != null; current = current.BaseType)
-        {
-            fields.AddRange(current.GetFields(
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly));
-        }
-
-        return fields.Where(field => !field.IsStatic).ToArray();
     }
 
     private static void SetSolid(int x, int y) => SetTile(
@@ -732,12 +725,16 @@ internal static class MobilityTestRunner
 
     private static void SetTile(object tile, bool solid)
     {
-        SetTileValue(tile, "type", (ushort)TileID.Dirt);
-        SetTileValue(tile, "active", solid);
-        SetTileValue(tile, "inActive", false);
-        SetTileValue(tile, "halfBrick", false);
-        SetTileValue(tile, "slope", (byte)0);
-        SetTileValue(tile, "liquid", (byte)0);
+        if (tile is not Tile vanillaTile)
+            throw new InvalidOperationException(
+                $"tile provider returned {tile.GetType().FullName}, which is not a vanilla Terraria.Tile");
+
+        // Clear the complete OTAPI tile record first, including wall, headers,
+        // actuator/slope flags, liquid and frames. The fixture then sets only
+        // the two values needed for an ordinary dirt cell.
+        vanillaTile.ClearEverything();
+        SetTileValue(vanillaTile, "type", (ushort)TileID.Dirt);
+        SetTileValue(vanillaTile, "active", solid);
     }
 
     private static void SetTileValue(object tile, string memberName, object value)
@@ -949,10 +946,7 @@ internal static class MobilityTestRunner
         try
         {
             foreach (TileBackup backup in session.TileBackups)
-            {
-                for (int i = 0; i < backup.Fields.Length; i++)
-                    backup.Fields[i].SetValue(backup.Tile, backup.Values[i]);
-            }
+                backup.Target.CopyFrom(backup.Snapshot);
         }
         catch (Exception ex)
         {
