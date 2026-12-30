@@ -21,6 +21,7 @@ internal static class Program
             ("rope contact approach envelope", TestRopeContactApproach),
             ("route terminal waypoint arrival envelope", TestRouteTerminalRange),
             ("waypoint distance progress detection", TestWaypointDistanceProgress),
+            ("fall waypoint walks off solid support", TestFallWalkOffEdge),
             ("adapter input-block semantics", TestInputBlockSemantics),
             ("bounded route recovery budgets", TestRecoveryBudgets),
             ("work-order interruption policy", TestWorkInterruptionPolicy),
@@ -237,6 +238,22 @@ internal static class Program
             "repeating the same jump arc must not count as new waypoint progress");
         Require(GenuineClientSteering.IsMeaningfulWaypointProgress(float.PositiveInfinity, 100f),
             "the first finite waypoint distance must initialize progress tracking");
+    }
+
+    private static void TestFallWalkOffEdge()
+    {
+        Require(GenuineClientSteering.ShouldWalkOffEdgeForFall(
+                grounded: true, currentCenterY: 100f, targetCenterY: 132f, horizontalDelta: 6f),
+            "a grounded player must keep moving horizontally when the Fall landing is lower");
+        Require(!GenuineClientSteering.ShouldWalkOffEdgeForFall(
+                grounded: false, currentCenterY: 100f, targetCenterY: 132f, horizontalDelta: 6f),
+            "an airborne player must switch from ledge run-off to landing steering");
+        Require(!GenuineClientSteering.ShouldWalkOffEdgeForFall(
+                grounded: true, currentCenterY: 100f, targetCenterY: 108f, horizontalDelta: 6f),
+            "near-level waypoints must not force the player off a ledge");
+        Require(!GenuineClientSteering.ShouldWalkOffEdgeForFall(
+                grounded: true, currentCenterY: 100f, targetCenterY: 132f, horizontalDelta: 2f),
+            "a vertical landing directly beneath the player must not invent horizontal movement");
     }
 
     private static void TestInputBlockSemantics()
