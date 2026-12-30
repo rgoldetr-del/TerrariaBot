@@ -22,7 +22,7 @@ internal static class GenuineClientSteering
     private static readonly TimeSpan JumpRetryDelay = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan JumpSafetyTimeout = TimeSpan.FromMilliseconds(900);
     internal const float MinimumRunUpLaunchSpeed = 2.5f;
-    private const float RunUpLaunchTolerance = 18f;
+    internal const float RunUpLaunchTolerancePixels = 18f;
     private const float RunUpOvershootTolerance = 6f;
     internal const float WaypointHorizontalArrivalTolerance = 14f;
     internal const float ResourceInteractionRangePixels = 80f;
@@ -49,7 +49,7 @@ internal static class GenuineClientSteering
             !float.IsFinite(horizontalVelocity))
             return false;
 
-        return Math.Abs(deltaToLaunch) <= RunUpLaunchTolerance &&
+        return Math.Abs(deltaToLaunch) <= RunUpLaunchTolerancePixels &&
                deltaToLaunch * launchDirection >= -RunUpOvershootTolerance &&
                Math.Abs(footDelta) <= 8f &&
                horizontalVelocity * launchDirection >= MinimumRunUpLaunchSpeed;
