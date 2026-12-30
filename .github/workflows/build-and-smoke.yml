@@ -113,6 +113,24 @@ jobs:
             throw 'TShock discovery must parse the quoted REST token.'
           }
 
+          $mobility = Get-Content 'plugin/TerrariaBot/MobilityTestRunner.cs' -Raw
+          foreach ($required in @(
+            'TryFindSafeArena(',
+            'FindActiveEntityInArena(GetArenaBounds(originX, floorY))',
+            'FindUnsafeTileInArena(originX, floorY)',
+            'CaptureTiles(originX, floorY - ArenaAboveTiles, ArenaWidth, ArenaHeight)',
+            'backup.Target.CopyFrom(backup.Snapshot)'
+          )) {
+            if (-not $mobility.Contains($required)) {
+              throw "Mobility runner is missing a required safe-arena/snapshot/restore guard: $required"
+            }
+          }
+          $arenaSearch = $mobility.IndexOf('TryFindSafeArena(preferredOriginX')
+          $arenaSnapshot = $mobility.IndexOf('CaptureTiles(originX, floorY - ArenaAboveTiles, ArenaWidth, ArenaHeight)')
+          if ($arenaSearch -lt 0 -or $arenaSnapshot -lt $arenaSearch) {
+            throw 'Mobility runner must find and validate a safe arena before snapshotting or changing tiles.'
+          }
+
           $panel = Get-Content 'scripts/terrariabot-control-panel.ps1' -Raw
           foreach ($required in @("'-ip'", "'127.0.0.1'", "'-rest-enabled'", "'-rest-port'", "'-rest-token'", "'/v2/server/off'", "'/v3/server/rawcmd'")) {
             if (-not $panel.Contains($required)) { throw "Control panel is missing REST integration marker: $required" }
