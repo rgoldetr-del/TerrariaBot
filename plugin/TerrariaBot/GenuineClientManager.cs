@@ -759,7 +759,7 @@ internal static class GenuineClientManager
              now.Ticks - entry.RouteLastDiagnosticUtcTicks >= TimeSpan.FromSeconds(15).Ticks))
         {
             entry.RouteLastDiagnosticUtcTicks = now.Ticks;
-            string geometry = PathFinder.DescribeApproachFailure(player, start, target);
+            string geometry = PathFinder.DescribeApproachFailure(player, start, target, clientX, clientY);
             Plugin.Log($"[genuine-client] route geometry name='{entry.Name}' " +
                 $"clientPos=({clientX:0.0},{clientY:0.0}) " +
                 $"serverPos=({player.position.X:0.0},{player.position.Y:0.0}) {geometry}");
