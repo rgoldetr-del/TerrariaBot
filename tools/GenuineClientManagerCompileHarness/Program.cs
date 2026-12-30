@@ -12,6 +12,7 @@ internal static class Program
             RunGatherApproachSelfTest();
             RunSurfaceNavigationSelfTest();
             RunSlopeNavigationSelfTest();
+            RunSurfaceHazardSelfTest();
             Console.WriteLine("Genuine client navigation selftest passed (surface graph, walk/jump/run-up/fall/platform/rope transitions, steering and tile geometry).");
             return 0;
         }
@@ -546,6 +547,67 @@ internal static class Program
                 downLeftRoute.Waypoints.All(x => x.MoveKind == SurfaceMoveKind.Walk),
             "surface graph must walk up a hammered down-left slope without clipping the triangular solid; " +
             downLeftDiagnostic + " " + downLeftMoves);
+    }
+
+    private static void RunSurfaceHazardSelfTest()
+    {
+        // A closed door is a blocking obstacle even when the tile type is not
+        // registered as an ordinary solid block.
+        ResetSurfaceWorld();
+        Terraria.ID.TileID.Sets.ForAdvancedCollision.ClosedDoors[4] = true;
+        for (int x = 0; x < 96; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        for (int y = 2; y <= 62; y++)
+            Terraria.Main.tile[25, y] = new Terraria.Tile { type = 4, HasTile = true };
+        var doorPlayer = PlayerOnFloor(10, 40);
+        var doorRoute = SurfaceNavigator.FindRoute(
+            doorPlayer, doorPlayer.position.X, doorPlayer.position.Y, 0f, 0f,
+            40 * 16f + 8f, 40 * 16f - 21f, 12f, 16f);
+        Require(doorRoute == null,
+            "surface graph must treat a closed door as blocking even when its tile type is not a solid block");
+
+        // Actuated solids are nonblocking in Terraria. The graph must not
+        // invent a wall or omit a valid straight route through them.
+        ResetSurfaceWorld();
+        for (int x = 0; x < 96; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        for (int y = 2; y <= 62; y++)
+            Terraria.Main.tile[25, y] = new Terraria.Tile
+            {
+                type = 1,
+                HasTile = true,
+                Inactive = true
+            };
+        var actuatedPlayer = PlayerOnFloor(10, 40);
+        var actuatedRoute = SurfaceNavigator.FindRoute(
+            actuatedPlayer, actuatedPlayer.position.X, actuatedPlayer.position.Y, 0f, 0f,
+            40 * 16f + 8f, 40 * 16f - 21f, 12f, 16f);
+        Require(actuatedRoute != null &&
+                actuatedRoute.Waypoints.All(x => x.MoveKind == SurfaceMoveKind.Walk),
+            "surface graph must ignore actuated blocks and preserve the supported straight route");
+
+        // Lava remains hazardous even when the underlying floor is solid.
+        // A broad lava field wider than the bare character's jump envelope
+        // must not be treated as walkable support or a safe landing region.
+        ResetSurfaceWorld();
+        for (int x = 0; x < 25; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        for (int x = 25; x <= 43; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile
+            {
+                type = 1,
+                HasTile = true,
+                Liquid = byte.MaxValue,
+                LiquidType = 1
+            };
+        for (int x = 44; x < 96; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        var lavaPlayer = PlayerOnFloor(10, 40);
+        var lavaRoute = SurfaceNavigator.FindRoute(
+            lavaPlayer, lavaPlayer.position.X, lavaPlayer.position.Y, 0f, 0f,
+            60 * 16f + 8f, 40 * 16f - 21f, 12f, 16f);
+        Require(lavaRoute == null,
+            "surface graph must reject a broad lava field wider than the bare-character jump envelope");
     }
 
     private static void ResetSurfaceWorld()
