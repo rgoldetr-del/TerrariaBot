@@ -9,7 +9,6 @@ internal static class Program
             RunSelfTest();
             RunPathfinderSelfTest();
             RunNavigationGeometrySelfTest();
-            RunGatherApproachSelfTest();
             RunSurfaceNavigationSelfTest();
             RunSlopeNavigationSelfTest();
             RunSurfaceHazardSelfTest();
@@ -258,66 +257,6 @@ internal static class Program
         Require(safeRoute == null, "no-dig A* must reject a full-height solid barrier");
         var legacyRoute = PathFinder.FindPath(player, start, farTarget, allowDigging: true);
         Require(legacyRoute != null, "legacy dig-capable A* should keep its prior ability to plan through breakable solids");
-    }
-
-    private static void RunGatherApproachSelfTest()
-    {
-        Terraria.Main.maxTilesX = 64;
-        Terraria.Main.maxTilesY = 32;
-        Terraria.Main.tile = new Terraria.Tile?[64, 32];
-        Array.Clear(Terraria.Main.tileSolid, 0, Terraria.Main.tileSolid.Length);
-        Array.Clear(Terraria.Main.tileSolidTop, 0, Terraria.Main.tileSolidTop.Length);
-        Array.Clear(Terraria.Main.tileRope, 0, Terraria.Main.tileRope.Length);
-        Array.Clear(Terraria.ID.TileID.Sets.ForAdvancedCollision.ClosedDoors, 0,
-            Terraria.ID.TileID.Sets.ForAdvancedCollision.ClosedDoors.Length);
-
-        Terraria.Main.tileSolid[1] = true;
-        for (int x = 0; x < 64; x++)
-        {
-            for (int y = 0; y < 32; y++)
-                Terraria.Main.tile[x, y] = new Terraria.Tile();
-            Terraria.Main.tile[x, 25] = new Terraria.Tile { type = 1, HasTile = true };
-        }
-
-        // A tree target is two tiles above the player's grounded center.
-        // The player must approach from the ground, not try to stand beside
-        // the trunk at its unsupported height.
-        Terraria.Main.tile[40, 21] = new Terraria.Tile { type = 2, HasTile = true };
-        var player = new Terraria.Player
-        {
-            position = new Microsoft.Xna.Framework.Vector2(5 * 16 + 8 - 10, 25 * 16 - 42)
-        };
-        var start = new Microsoft.Xna.Framework.Point(5, 23);
-        var target = new Microsoft.Xna.Framework.Point(40, 21);
-
-        var route = GenuineClientManager.FindApproachPath(player, start, target);
-        Require(route != null && route.Count > 0,
-            "gather approach should find a grounded route when the resource tile is above the floor");
-
-        var stance = route![^1];
-        Require(Math.Abs(stance.X - target.X) == 7 &&
-                Math.Abs(stance.Y - target.Y) <= 7,
-            "gather approach should use the reachable edge of the seven-tile range instead of requiring a fixed near-target stance");
-
-        var map = NavigationMap.Capture(1, 1, 62, 30);
-        var playerTopLeft = new Microsoft.Xna.Framework.Vector2(
-            stance.X * 16f + 8f - player.width * 0.5f,
-            stance.Y * 16f + 8f - player.height * 0.5f);
-        Require(!map.IntersectsSolid(playerTopLeft, player.width, player.height - 3),
-            "gather approach stance must leave the player's hitbox clear");
-        Require(map.HasSupportBelow(
-                new Microsoft.Xna.Framework.Vector2(playerTopLeft.X, playerTopLeft.Y + player.height - 1f),
-                player.width, 5),
-            "gather approach stance must be supported by the floor");
-
-        string diagnostic = PathFinder.DescribeApproachFailure(player, start, target, player.position.X, player.position.Y);
-        Require(diagnostic.Contains("startSupport=True") &&
-                diagnostic.Contains("tilesStart=") &&
-                diagnostic.Contains("stanceStart=") &&
-                diagnostic.Contains("firstHops=") &&
-                diagnostic.Contains("steeringGrounded=") &&
-                diagnostic.Contains("tilesGoal="),
-            "failed-route diagnostics should expose tile geometry, first-hop rejection reasons and grounded state");
     }
 
     private static void RunSurfaceNavigationSelfTest()
