@@ -368,6 +368,11 @@ internal static class Program
                 edgePlayer, edgePlayer.position.X, edgePlayer.position.Y, 0f),
             "grounded control must use the same full-width collision probe as route support, including a 2px edge overlap");
         Require(!GenuineClientManager.IsGrounded(
+                edgePlayer, edgePlayer.position.X, edgePlayer.position.Y, -1f) &&
+                !GenuineClientManager.IsGrounded(
+                    edgePlayer, edgePlayer.position.X, edgePlayer.position.Y, 1f),
+            "upward or downward client velocity must override residual support overlap when deciding grounded state");
+        Require(!GenuineClientManager.IsGrounded(
                 edgePlayer, edgePlayer.position.X, edgePlayer.position.Y, 1f),
             "positive client vertical velocity must override a marginal 2px map support and report airborne");
         var edgeRoute = SurfaceNavigator.FindRoute(
