@@ -225,129 +225,10 @@ foreach ($reportPath in $reports) {
         $playerControlsField = $null
         if ($null -ne $messageIdType) {
             $playerControlsField = $messageIdType.InterestingFields |
-                Where-Object { $_.Name -match '^PlayerControls?
-            if ($candidateCase -lt $switchTargets.Count) {
-                $targetOffset = $switchTargets[$candidateCase]
-                $targetIndex = -1
-                for ($index = 0; $index -lt $instructions.Length; $index++) {
-                    if ($instructions[$index] -match ("^IL_{0:x4}:" -f $targetOffset)) {
-                        $targetIndex = $index
-                        break
-                    }
-                }
-                if ($targetIndex -ge 0) {
-                    Write-Output ("MESSAGE_ID {0} entry:" -f $candidateCase)
-                    $end = [Math]::Min($instructions.Length - 1, $targetIndex + 90)
-                    for ($near = $targetIndex; $near -le $end; $near++) {
-                        Write-Output ("  {0}" -f $instructions[$near])
-                    }
-                    Write-Output '  ...'
-                }
-            }
-        }
-    }
-
-    Write-Output ''
-    Write-Output '--- MessageBuffer / RemoteClient / NetMessage packet methods ---'
-    foreach ($typeName in @('Terraria.MessageBuffer', 'Terraria.RemoteClient', 'Terraria.NetMessage')) {
-        $networkType = $report.Types |
-            Where-Object { $_.FullName -eq $typeName } |
-            Select-Object -First 1
-        if ($null -eq $networkType) { continue }
-        Write-Output ("TYPE {0}" -f $typeName)
-        foreach ($method in @($networkType.CandidateMethods | Where-Object {
-            $_.Name -match 'GetData|SendData|PlayerControls|Read|Write|Sync|Update'
-        })) {
-            Write-Output ("METHOD {0}({1})" -f $method.Name, ($method.Parameters -join ', '))
-            foreach ($call in @($method.Calls | Where-Object {
-                $_ -match 'Player::|Main::|MessageID|RemoteClient|MessageBuffer|NetMessage'
-            } | Select-Object -First 80)) {
-                Write-Output ("  CALL {0}" -f $call)
-            }
-            foreach ($field in @($method.FieldReferences | Where-Object {
-                $_ -match 'control|position|velocity|selectedItem|netMode|player|whoAmI|active'
-            } | Select-Object -First 80)) {
-                Write-Output ("  FIELD {0}" -f $field)
-            }
-        }
-    }
-
-    $typeNames = @('Terraria.Main', 'Terraria.Player')
-
-    foreach ($typeName in $typeNames) {
-        $type = $report.Types |
-            Where-Object { $_.FullName -eq $typeName } |
-            Select-Object -First 1
-
-        if ($null -eq $type) {
-            continue
-        }
-
-        Write-Output ''
-        Write-Output ("--- {0}: update entry points ---" -f $typeName)
-
-        if ($typeName -eq 'Terraria.Main') {
-            $methods = @(
-                $type.CandidateMethods |
-                    Where-Object {
-                        $_.Name -match '^(Update|DoUpdate|DoUpdateInWorld|UpdatePlayers|UpdateEntities|UpdateNPCs|UpdateProjectiles|UpdateTime|Update_NPC.*)$'
-                    }
-            )
-        }
-        else {
-            $methods = @(
-                $type.CandidateMethods |
-                    Where-Object { $_.Name -match '^(Update|Update_NPCCollision)$' }
-            )
-        }
-
-        foreach ($method in $methods) {
-            Write-Output ("METHOD {0}({1})" -f $method.Name, ($method.Parameters -join ', '))
-
-            $calls = @(
-                $method.Calls |
-                    Where-Object { $_ -match $callPattern } |
-                    Select-Object -First 120
-            )
-
-            foreach ($call in $calls) {
-                Write-Output ("  CALL {0}" -f $call)
-            }
-        }
-
-        if ($typeName -eq 'Terraria.Player') {
-            Write-Output ''
-            Write-Output '--- Terraria.Player: movement and collision methods ---'
-
-            $movementMethods = @(
-                $type.CandidateMethods |
-                    Where-Object {
-                        $_.Name -match 'movement|physics|tilecollision|collision|jump|fall|controls'
-                    }
-            )
-
-            foreach ($movementMethod in $movementMethods) {
-                Write-Output ("METHOD {0}({1})" -f $movementMethod.Name, ($movementMethod.Parameters -join ', '))
-
-                $calls = @(
-                    $movementMethod.Calls |
-                        Where-Object { $_ -match $callPattern } |
-                        Select-Object -First 45
-                )
-
-                foreach ($call in $calls) {
-                    Write-Output ("  CALL {0}" -f $call)
-                }
-            }
-        }
-    }
-}
-
-Write-Output ''
-Write-Output 'Interpretation note: this is a direct-call metadata trace, not proof that the methods execute at runtime.'
- } |
+                Where-Object { $_.Name -match '^PlayerControls?$' } |
                 Select-Object -First 1
         }
+
         if ($null -ne $playerControlsField -and $null -ne $playerControlsField.ConstantValue) {
             $playerControlsMessageId = [int]$playerControlsField.ConstantValue
             Write-Output ("PLAYER_CONTROLS_MESSAGE_ID = {0}" -f $playerControlsMessageId)
@@ -357,6 +238,7 @@ Write-Output 'Interpretation note: this is a direct-call metadata trace, not pro
             Write-Warning 'MessageID.PlayerControls constant was not found; packet switch entry cannot be selected by name.'
             $candidateCases = @()
         }
+
         foreach ($candidateCase in $candidateCases) {
             if ($candidateCase -lt $switchTargets.Count) {
                 $targetOffset = $switchTargets[$candidateCase]
