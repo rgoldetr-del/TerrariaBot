@@ -237,4 +237,43 @@ internal sealed class NavigationMap
 
         return false;
     }
+
+    /// <summary>
+    /// Checks for a solid shape crossing a short foot probe, or a one-way
+    /// solid-top surface whose top edge lies inside that probe.
+    /// </summary>
+    internal bool HasSupportBelow(Vector2 probePosition, int width, int height)
+    {
+        if (IntersectsSolid(probePosition, width, height))
+            return true;
+
+        if (width <= 0 || height <= 0)
+            return false;
+
+        float right = probePosition.X + width;
+        float bottom = probePosition.Y + height;
+        int minX = Math.Max(MinX, (int)Math.Floor(probePosition.X / 16f));
+        int maxX = Math.Min(MaxX, (int)Math.Floor((right - 0.001f) / 16f));
+        int minY = Math.Max(MinY, (int)Math.Floor(probePosition.Y / 16f));
+        int maxY = Math.Min(MaxY, (int)Math.Floor((bottom - 0.001f) / 16f));
+
+        for (int x = minX; x <= maxX; x++)
+        {
+            for (int y = minY; y <= maxY; y++)
+            {
+                NavigationTile tile = Get(x, y);
+                if (!tile.IsPlatform)
+                    continue;
+
+                float tileLeft = x * 16f;
+                float tileTop = y * 16f;
+                bool overlapsHorizontally = right > tileLeft && probePosition.X < tileLeft + 16f;
+                bool crossesTopSurface = probePosition.Y <= tileTop && bottom > tileTop;
+                if (overlapsHorizontally && crossesTopSurface)
+                    return true;
+            }
+        }
+
+        return false;
+    }
 }
