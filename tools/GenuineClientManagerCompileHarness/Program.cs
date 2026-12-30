@@ -25,7 +25,7 @@ internal static class Program
     {
         DateTime now = new(2026, 12, 29, 12, 0, 0, DateTimeKind.Utc);
         var empty = new GenuineSteeringMemory(
-            DateTime.MinValue, DateTime.MinValue, false, false, DateTime.MinValue);
+            DateTime.MinValue, DateTime.MinValue, false, false, DateTime.MinValue, 0f, 0f);
 
         GenuineSteeringPlan right = GenuineClientSteering.Compute(
             100, 100, 300, 100, 0f, 20, grounded: true, obstacleAhead: false, now, empty);
