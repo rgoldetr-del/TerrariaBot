@@ -43,6 +43,16 @@ internal static class GenuineClientSteering
     internal static float GetRouteTerminalRange(float requestedRange, float waypointArrivalTolerance)
         => Math.Max(0f, requestedRange - Math.Max(0f, waypointArrivalTolerance));
 
+    internal const float MinimumWaypointProgressPixels = 8f;
+
+    internal static bool IsMeaningfulWaypointProgress(
+        float bestDistance,
+        float currentDistance,
+        float minimumImprovement = MinimumWaypointProgressPixels)
+        => float.IsFinite(currentDistance) &&
+           (!float.IsFinite(bestDistance) ||
+            currentDistance <= bestDistance - Math.Max(0f, minimumImprovement));
+
     internal static bool ShouldTerminateRouteAfterStuckReplan(int replanAttempts)
         => replanAttempts >= MaxStuckRouteReplans;
 
