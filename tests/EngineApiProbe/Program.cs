@@ -210,7 +210,7 @@ internal static class Program
             module.Architecture.ToString(),
             module.Runtime.ToString(),
             DateTimeOffset.UtcNow,
-            typeReports,
+            typeReports.ToArray(),
             references);
     }
 
