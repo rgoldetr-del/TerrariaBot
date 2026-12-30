@@ -440,7 +440,7 @@ internal static class SurfaceNavigator
         // character's full base jump envelope. The parabolic envelope is bounded
         // by maxHeight and the collision map; it is a reachability filter, not a
         // replacement for Terraria's real jump physics.
-        float firstHeight = Math.Max(24f, (float)Math.Ceiling((up + 8f) / 8f) * 8f);
+        float firstHeight = Math.Max(24f, (float)Math.Ceiling(up / 8f) * 8f);
         bool arcClear = false;
         for (float maxHeight = firstHeight;
              maxHeight <= MaxJumpHeight + 0.01f && !arcClear;
