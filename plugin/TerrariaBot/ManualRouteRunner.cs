@@ -293,6 +293,12 @@ internal static class ManualRouteRunner
 
     private static void Refresh(Challenge challenge)
     {
+        // Once the route has completed or become blocked, later autonomous
+        // orders (for example night rest) must not rewrite its recorded result
+        // as a manual-route interruption when /bot route status is queried.
+        if (challenge.Phase is not ("approaching-start" or "running"))
+            return;
+
         if (!TryGetBot(challenge.BotName, out DummyPlayer? bot) || bot == null)
         {
             challenge.Phase = "interrupted";
@@ -359,7 +365,10 @@ internal static class ManualRouteRunner
                 {
                     challenge.Phase = "blocked";
                     challenge.FinishedUtc = DateTimeOffset.UtcNow;
-                    challenge.LastState = "unable-to-reach-start";
+                    if (string.IsNullOrWhiteSpace(challenge.LastState))
+                        challenge.LastState = "unable-to-reach-start";
+                    SaveReport(challenge);
+                    Plugin.Log($"[manual-route] bot could not reach start bot='{bot.Name}' state='{challenge.LastState}' action='{challenge.LastAction}' start=({challenge.StartX},{challenge.StartY})");
                 }
             }
         }
