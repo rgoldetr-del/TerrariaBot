@@ -33,7 +33,7 @@ The bare-character jump profile uses Terraria's default `jumpSpeed=5.01`, `jumpD
 
 undefined
 
-A missing route is retried at most three times; a route that makes no physical progress is replanned up to four times. When either budget is exhausted the manager releases movement keys and reports the order as blocked, allowing the brain to choose another goal instead of repeating the same impossible route indefinitely.
+A missing route is retried at most three times; a route that makes no physical progress is replanned up to four times. When either budget is exhausted the manager releases movement keys and reports the order as blocked. The needs planner then skips that target and its nearby resource area for one minute, filtering blocked candidates before the per-tick search cap, so a wall or unreachable tree does not hide the next reachable resource.
 
 Gather range uses the same seven-tile axis-aligned range as the action controller. A gather route ends at any reachable, grounded stance inside that range rather than requiring the character to stand beside the resource's tile.
 

@@ -145,8 +145,10 @@ try {
     $needs = Get-Content 'plugin/TerrariaBot/NeedsDriver.cs' -Raw
     if ($needs -notmatch 'FindSurfaceRouteToTile' -or
         $needs -notmatch 'NavigationBlockedUntilTicks' -or
+        $needs -notmatch 'NavigationBlockedBackoffTicks = 60 \* 60' -or
         $needs -notmatch 'MarkNavigationBlocked' -or
         $needs -notmatch 'IsNavigationTargetBlocked' -or
+        $needs -notmatch 'Where\(c => !IsNavigationTargetBlocked\(name, c\.X, c\.Y\)\)' -or
         $needs -notmatch 'SurfaceNavigator\.FindRoute' -or
         $needs -match 'PathFinder\.' -or
         $needs -notmatch 'scanStep = tileType == TileID\.Trees \? 1 : 4' -or

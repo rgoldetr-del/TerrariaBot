@@ -23,6 +23,7 @@ internal static class NeedsDriver
     private const int AutoHoldTicks = 300;
     private const int RetreatHoldTicks = 600;
     private const int FailBackoffTicks = 600;
+    private const int NavigationBlockedBackoffTicks = 60 * 60;
     private const int MaxCraftDepth = 4;
     private const float LowHpFraction = 0.35f;
     private const float EnemyNearTiles = 20f;
@@ -37,7 +38,7 @@ internal static class NeedsDriver
             return;
 
         string key = $"{name}|{tileX}|{tileY}";
-        NavigationBlockedUntilTicks[key] = Plugin.Tick + FailBackoffTicks;
+        NavigationBlockedUntilTicks[key] = Plugin.Tick + NavigationBlockedBackoffTicks;
 
         // Keep this lightweight map bounded during long-running worlds.
         long now = Plugin.Tick;
@@ -534,12 +535,10 @@ internal static class NeedsDriver
         }
 
         foreach (var candidate in candidates
+                     .Where(c => !IsNavigationTargetBlocked(name, c.X, c.Y))
                      .OrderBy(c => c.DistanceSquared)
                      .Take(8))
         {
-            if (IsNavigationTargetBlocked(name, candidate.X, candidate.Y))
-                continue;
-
             // The candidate itself is a resource tile, not a standing position.
             // Check the same interaction range using the runtime surface graph.
             if (!IsResourceReachableFromCurrentPosition(plr, candidate.X, candidate.Y))
@@ -634,10 +633,10 @@ internal static class NeedsDriver
                 .OrderBy(candidate => candidate.DistanceSquared);
         }
 
-        foreach (var candidate in orderedCandidates.Take(8))
+        foreach (var candidate in orderedCandidates
+                     .Where(candidate => !IsNavigationTargetBlocked(name, candidate.X, candidate.Y))
+                     .Take(8))
         {
-            if (IsNavigationTargetBlocked(name, candidate.X, candidate.Y))
-                continue;
             if (!IsResourceReachableFromCurrentPosition(plr, candidate.X, candidate.Y))
                 continue;
 
