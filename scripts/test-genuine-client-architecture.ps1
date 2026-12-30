@@ -175,9 +175,9 @@ try {
     if ($steering -notmatch 'RunUpLaunchTolerancePixels = 18f' -or
         $surfaceNavigator -notmatch 'CalculateEarliestRunUpLaunchOffset' -or
         $surfaceNavigator -notmatch 'runUpLaunchOffset' -or
-        $surfaceNavigator -notmatch 'runUpMarkerX' -or
-        $surfaceNavigator -notmatch 'CanWalk\(player, map, from, runUpMarker\)') {
-        throw 'Run-up jump planning must account for the controller launch tolerance and validate the full supported runway.'
+        $surfaceNavigator -notmatch 'ticksToLaunchSpeed' -or
+        $surfaceNavigator -notmatch 'CanWalk\(player, map, from, launch\)') {
+        throw 'Run-up jump planning must account for both the launch window and acceleration distance, and validate support to the actual launch point.'
     }
     foreach ($required in @(
         'SurfaceMoveKind\.RunUp',
