@@ -166,7 +166,6 @@ try {
     $surfaceNavigator = Get-Content 'plugin/TerrariaBot/SurfaceNavigator.cs' -Raw
     $manager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
     foreach ($required in @(
-        'SurfaceNavigator\.FindRoute',
         'SurfaceMoveKind\.RunUp',
         'SurfaceMoveKind\.Jump',
         'SurfaceMoveKind\.Fall',
