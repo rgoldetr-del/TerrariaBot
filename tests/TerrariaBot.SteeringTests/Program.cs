@@ -19,6 +19,8 @@ internal static class Program
             ("velocity-aware braking", TestVelocityAwareBraking),
             ("stalled waypoint recovery", TestStalledWaypointRecovery),
             ("jump landing preserves horizontal approach", TestJumpLandingApproach),
+            ("jump landing transitions to horizontal walk-in", TestJumpWaypointWalkIn),
+            ("rope exit clears the platform lip", TestClimbExitClearance),
             ("rope contact approach envelope", TestRopeContactApproach),
             ("route terminal waypoint arrival envelope", TestRouteTerminalRange),
             ("waypoint distance progress detection", TestWaypointDistanceProgress),
@@ -198,8 +200,12 @@ internal static class Program
             horizontalVelocity: 0f,
             arrivalTolerance: GenuineClientSteering.WaypointHorizontalArrivalTolerance,
             landingPending: true);
-        Require(stopDistance == 0f,
-            "a jump must keep horizontal steering active until the landing-height envelope is reached");
+        Require(stopDistance == 0f &&
+                GenuineClientSteering.IsJumpLandingPending(64f, -0.2f),
+            "a jump must keep horizontal steering active while ascending toward the landing surface");
+        Require(!GenuineClientSteering.IsJumpLandingPending(64f, 0.2f) &&
+                !GenuineClientSteering.IsJumpLandingPending(8f, -4f),
+            "normal braking must resume after the apex or once inside the landing-height envelope");
 
         GenuineSteeringPlan approach = GenuineClientSteering.Compute(
             100f, 114f, 0f, stopDistance, grounded: true,
@@ -214,6 +220,35 @@ internal static class Program
         Require(landedStopDistance == GenuineClientSteering.GetWaypointBrakingStopDistance(
                 16f, 14f, 0f, GenuineClientSteering.WaypointHorizontalArrivalTolerance),
             "normal momentum-aware braking must resume inside the landing-height envelope");
+    }
+
+    private static void TestJumpWaypointWalkIn()
+    {
+        Require(!GenuineClientSteering.ShouldRequestWaypointJump(
+                jumpWaypoint: true, grounded: true, deltaX: -15.5f, deltaY: 0f),
+            "a grounded player just outside the landing tolerance must walk into alignment instead of repeating the jump");
+        Require(GenuineClientSteering.ShouldRequestWaypointJump(
+                jumpWaypoint: true, grounded: true, deltaX: 48f, deltaY: 0f),
+            "a same-height jump with a real horizontal gap must remain enabled");
+        Require(GenuineClientSteering.ShouldRequestWaypointJump(
+                jumpWaypoint: true, grounded: true, deltaX: 0f, deltaY: -48f),
+            "a jump to a vertically separated landing surface must remain enabled");
+        Require(!GenuineClientSteering.ShouldRequestWaypointJump(
+                jumpWaypoint: false, grounded: true, deltaX: 48f, deltaY: 0f),
+            "non-jump waypoints must never request Jump");
+    }
+
+    private static void TestClimbExitClearance()
+    {
+        float exitTarget = GenuineClientSteering.GetClimbSteeringTargetCenterY(
+            waypointFootY: 3632f, playerHeight: 42, deltaX: 22f);
+        float alignedTarget = GenuineClientSteering.GetClimbSteeringTargetCenterY(
+            waypointFootY: 3632f, playerHeight: 42, deltaX: 3f);
+
+        Require(exitTarget == 3607f,
+            "a horizontal rope exit must lift the player's feet 4px above the platform lip");
+        Require(alignedTarget == 3611f,
+            "once horizontally aligned, rope steering must return to the platform's actual landing height");
     }
 
     private static void TestRopeContactApproach()
