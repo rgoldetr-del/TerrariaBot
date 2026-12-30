@@ -320,7 +320,7 @@ internal static class PathFinder
             {
                 NavigationTileShape.HalfBlock => 'h',
                 NavigationTileShape.SlopeDownRight => '/',
-                NavigationTileShape.SlopeDownLeft => '\\\\',
+                NavigationTileShape.SlopeDownLeft => '\\',
                 NavigationTileShape.SlopeUpRight => 'u',
                 NavigationTileShape.SlopeUpLeft => 'v',
                 _ => '#'
