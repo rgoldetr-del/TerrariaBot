@@ -1061,7 +1061,7 @@ internal static class GenuineClientManager
         float arrivalTolerance = moveKind == SurfaceMoveKind.Climb
             ? GenuineClientSteering.ClimbHorizontalArrivalTolerance
             : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
-        bool walkingOffEdge = moveKind == SurfaceMoveKind.Fall &&
+        bool walkingOffEdge = moveKind is SurfaceMoveKind.Fall or SurfaceMoveKind.Jump &&
             GenuineClientSteering.ShouldWalkOffEdgeForFall(
                 grounded, clientCenterY, targetY, dx);
         bool landingPending = moveKind == SurfaceMoveKind.Jump &&
