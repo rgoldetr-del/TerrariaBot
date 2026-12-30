@@ -22,6 +22,8 @@ $script:ProcessLogSinkAvailable = $false
 $script:ServerProcess = $null
 $script:ServerRestToken = $null
 $script:ServerRestPort = 7878
+$script:ServerStartLease = $null
+$script:ServerStartLeasePath = Join-Path $script:ServerRoot '.terrariabot-tshock-start.lock'
 $script:ExternalServerProcess = $null
 $script:ExternalServerInstanceKey = $null
 $script:RetiredExternalServerInstances = @{}
@@ -415,6 +417,58 @@ function Send-ServerCommand {
     return $true
 }
 
+function Acquire-TShockStartLease {
+    if ($null -ne $script:ServerStartLease) { return $true }
+    try {
+        $script:ServerStartLease = [System.IO.File]::Open(
+            $script:ServerStartLeasePath,
+            [System.IO.FileMode]::OpenOrCreate,
+            [System.IO.FileAccess]::ReadWrite,
+            [System.IO.FileShare]::None)
+        return $true
+    }
+    catch [System.IO.IOException] {
+        Add-PanelLog 'Не запускаю TShock: другая панель уже удерживает блокировку запуска этого сервера.'
+        return $false
+    }
+    catch {
+        Add-PanelLog "Не удалось получить блокировку запуска TShock: $($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Release-TShockStartLease {
+    if ($null -eq $script:ServerStartLease) { return }
+    try { $script:ServerStartLease.Dispose() } catch { }
+    $script:ServerStartLease = $null
+}
+
+function Test-TShockServerLogAvailable {
+    $serverLog = Join-Path $script:ServerRoot 'ServerLog.txt'
+    if (-not (Test-Path -LiteralPath $serverLog -PathType Leaf)) { return $true }
+
+    $stream = $null
+    try {
+        # ServerLogWriter needs write access. Probe that capability without changing the file.
+        $stream = [System.IO.File]::Open(
+            $serverLog,
+            [System.IO.FileMode]::Open,
+            [System.IO.FileAccess]::Write,
+            [System.IO.FileShare]::Read)
+        return $true
+    }
+    catch [System.IO.IOException] {
+        return $false
+    }
+    catch {
+        Add-PanelLog "Не удалось проверить ServerLog.txt: $($_.Exception.Message)"
+        return $false
+    }
+    finally {
+        if ($null -ne $stream) { $stream.Dispose() }
+    }
+}
+
 function Get-ExternalTShockInstanceKey {
     param($Candidate)
 
@@ -543,8 +597,19 @@ function Start-TShock {
     }
 
     $script:ServerRestPort = 7878
+    if (-not (Acquire-TShockStartLease)) {
+        Set-CheckState $script:TShockCheck $false
+        return
+    }
+    if (-not (Test-TShockServerLogAvailable)) {
+        Add-PanelLog 'Не запускаю TShock: ServerLog.txt занят другим процессом. Вероятно, прежний сервер ещё работает; не закрывай его принудительно. Проверь PID и штатно останови старый экземпляр.'
+        Release-TShockStartLease
+        Set-CheckState $script:TShockCheck $false
+        return
+    }
     if (-not (Test-TShockRestPortAvailable -Port $script:ServerRestPort)) {
         Add-PanelLog "Не запускаю TShock: REST-порт $($script:ServerRestPort) уже занят. Освободи порт и повтори запуск."
+        Release-TShockStartLease
         Set-CheckState $script:TShockCheck $false
         return
     }
@@ -569,6 +634,7 @@ function Start-TShock {
         Add-PanelLog "TShock запущен, PID=$($script:ServerProcess.Id). REST-управление включено на 127.0.0.1:$($script:ServerRestPort); ожидаю загрузку мира и TerrariaBot."
     }
     catch {
+        Release-TShockStartLease
         $script:ServerRestToken = $null
         Add-PanelLog "Ошибка запуска TShock: $($_.Exception.Message)"
         Set-CheckState $script:TShockCheck $false
@@ -649,6 +715,7 @@ function Stop-TShock {
         $script:ServerReady = $false
         $script:ServerRestToken = $null
         $script:ExternalServerRestToken = $null
+        Release-TShockStartLease
         return $true
     }
 
@@ -706,6 +773,7 @@ function Stop-TShock {
         $script:ServerProcess = $null
         $script:ServerRestToken = $null
         $script:ServerRestPort = 7878
+        Release-TShockStartLease
     }
     $script:ServerReady = $false
     $script:BotName = $null
@@ -1042,6 +1110,7 @@ $timer.Add_Tick({
         Add-PanelLog "TShock завершился с кодом $($script:ServerProcess.ExitCode)."
         try { $script:ServerProcess.Dispose() } catch { }
         $script:ServerProcess = $null
+        Release-TShockStartLease
         $script:ServerRestToken = $null
         $script:ServerRestPort = 7878
         $script:ServerReady = $false
