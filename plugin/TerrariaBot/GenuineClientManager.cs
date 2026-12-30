@@ -418,6 +418,17 @@ internal static class GenuineClientManager
         bool adapterControlLeft;
         bool adapterControlRight;
         bool adapterControlJump;
+        float adapterGravity;
+        float adapterRunAcceleration;
+        float adapterRunSlowdown;
+        float adapterMaxRunSpeed;
+        float adapterAccRunSpeed;
+        float adapterJumpSpeed;
+        int adapterJumpHeight;
+        int adapterJumpCounter;
+        bool adapterReleaseJump;
+        bool adapterOnWrongGround;
+        bool adapterSliding;
         try
         {
             using JsonDocument document = JsonDocument.Parse(telemetryJson);
@@ -449,6 +460,17 @@ internal static class GenuineClientManager
             adapterControlLeft = ReadBool(root, "controlLeft");
             adapterControlRight = ReadBool(root, "controlRight");
             adapterControlJump = ReadBool(root, "controlJump");
+            adapterGravity = ReadFloat(root, "gravity");
+            adapterRunAcceleration = ReadFloat(root, "runAcceleration");
+            adapterRunSlowdown = ReadFloat(root, "runSlowdown");
+            adapterMaxRunSpeed = ReadFloat(root, "maxRunSpeed");
+            adapterAccRunSpeed = ReadFloat(root, "accRunSpeed");
+            adapterJumpSpeed = ReadFloat(root, "jumpSpeed");
+            adapterJumpHeight = ReadInt(root, "jumpHeight");
+            adapterJumpCounter = ReadInt(root, "jumpCounter");
+            adapterReleaseJump = ReadBool(root, "releaseJump");
+            adapterOnWrongGround = ReadBool(root, "onWrongGround");
+            adapterSliding = ReadBool(root, "sliding");
             if (!float.IsFinite(clientX) || !float.IsFinite(clientY) ||
                 !float.IsFinite(clientVelocityX) || !float.IsFinite(clientVelocityY))
             {
@@ -656,7 +678,11 @@ internal static class GenuineClientManager
             adapterStatus, adapterBlockReason, adapterAppliedKeys, adapterInputBlockers,
             adapterMouseBlockers, adapterInputMode, adapterCursorIsBusy,
             adapterTriggerLeft, adapterTriggerRight, adapterTriggerJump,
-            adapterControlLeft, adapterControlRight, adapterControlJump, now);
+            adapterControlLeft, adapterControlRight, adapterControlJump,
+            adapterGravity, adapterRunAcceleration, adapterRunSlowdown,
+            adapterMaxRunSpeed, adapterAccRunSpeed, adapterJumpSpeed,
+            adapterJumpHeight, adapterJumpCounter, adapterReleaseJump,
+            adapterOnWrongGround, adapterSliding, now);
 
         if (QueueInput(entry, pipe, input, hotbar, aimX, aimY, now) && hotbar > 0)
         {
@@ -1061,6 +1087,17 @@ internal static class GenuineClientManager
         bool adapterControlLeft,
         bool adapterControlRight,
         bool adapterControlJump,
+        float adapterGravity,
+        float adapterRunAcceleration,
+        float adapterRunSlowdown,
+        float adapterMaxRunSpeed,
+        float adapterAccRunSpeed,
+        float adapterJumpSpeed,
+        int adapterJumpHeight,
+        int adapterJumpCounter,
+        bool adapterReleaseJump,
+        bool adapterOnWrongGround,
+        bool adapterSliding,
         DateTime now)
     {
         if (order.Kind is not ("goto" or "explore" or "gather" or "mine" or "fight" or "attack"))
@@ -1084,7 +1121,7 @@ internal static class GenuineClientManager
         if (desired.Length == 0)
             desired = "none";
 
-        string key = $"{order.Kind}|{entry.RouteIndex}|{waypoint}|{desired}|{adapterStatus}|{adapterBlockReason}|{adapterAppliedKeys}|{adapterInputBlockers}|{adapterMouseBlockers}|{adapterInputMode}|{adapterCursorIsBusy}|{adapterTriggerLeft}|{adapterTriggerRight}|{adapterTriggerJump}|{adapterControlLeft}|{adapterControlRight}|{adapterControlJump}";
+        string key = $"{order.Kind}|{entry.RouteIndex}|{waypoint}|{desired}|{adapterStatus}|{adapterBlockReason}|{adapterAppliedKeys}|{adapterInputBlockers}|{adapterMouseBlockers}|{adapterInputMode}|{adapterCursorIsBusy}|{adapterTriggerLeft}|{adapterTriggerRight}|{adapterTriggerJump}|{adapterControlLeft}|{adapterControlRight}|{adapterControlJump}|{adapterGravity:0.00}|{adapterRunAcceleration:0.00}|{adapterRunSlowdown:0.00}|{adapterMaxRunSpeed:0.00}|{adapterAccRunSpeed:0.00}|{adapterJumpSpeed:0.00}|{adapterJumpHeight}|{adapterJumpCounter}|{adapterReleaseJump}|{adapterOnWrongGround}|{adapterSliding}";
         bool changed = !string.Equals(key, entry.LastDriveDiagnosticKey, StringComparison.Ordinal);
         if (!changed &&
             now.Ticks - entry.LastDriveDiagnosticUtcTicks < TimeSpan.FromMilliseconds(600).Ticks)
@@ -1100,7 +1137,8 @@ internal static class GenuineClientManager
             $"inputBlockers='{adapterInputBlockers}' mouseBlockers='{adapterMouseBlockers}' " +
             $"inputMode={adapterInputMode} cursorBusy={adapterCursorIsBusy} " +
             $"trigger=(L:{adapterTriggerLeft},R:{adapterTriggerRight},J:{adapterTriggerJump}) " +
-            $"control=(L:{adapterControlLeft},R:{adapterControlRight},J:{adapterControlJump})");
+            $"control=(L:{adapterControlLeft},R:{adapterControlRight},J:{adapterControlJump}) " +
+            $"motion=(g:{adapterGravity:0.00},runAcc:{adapterRunAcceleration:0.00},runSlow:{adapterRunSlowdown:0.00},runMax:{adapterMaxRunSpeed:0.00},accMax:{adapterAccRunSpeed:0.00},jumpSpeed:{adapterJumpSpeed:0.00},jumpHeight:{adapterJumpHeight},jumpCounter:{adapterJumpCounter},releaseJump:{adapterReleaseJump},wrongGround:{adapterOnWrongGround},sliding:{adapterSliding})");
     }
 
     private static string DescribeInputBlockers(JsonElement root)
