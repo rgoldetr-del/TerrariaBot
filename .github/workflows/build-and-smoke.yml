@@ -34,7 +34,8 @@ jobs:
             'scripts/install-terrariabot-shortcut.ps1',
             'scripts/update-build-deploy.ps1',
             'tests/run-engine-api-probe.ps1',
-            'tests/inspect-engine-api.ps1'
+            'tests/inspect-engine-api.ps1',
+            'tests/extract-client-input-lifecycle.ps1'
           )
           foreach ($path in $paths) {
             $tokens = $null
