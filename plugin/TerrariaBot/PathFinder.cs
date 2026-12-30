@@ -29,10 +29,13 @@ internal static class PathFinder
     private const int MaxFallDown = 20;
 
     internal static List<Point>? FindPath(Player plr, int targetX, int targetY)
+        => FindPath(plr, targetX, targetY, allowDigging: true);
+
+    internal static List<Point>? FindPath(Player plr, int targetX, int targetY, bool allowDigging)
     {
         int startX = (int)(plr.Center.X / 16f);
         int startY = (int)(plr.Center.Y / 16f);
-        return FindPath(plr, new Point(startX, startY), new Point(targetX, targetY));
+        return FindPath(plr, new Point(startX, startY), new Point(targetX, targetY), allowDigging);
     }
 
     internal static List<Point>? FindPath(Player plr, Point start, Point target)
@@ -163,8 +166,9 @@ internal static class PathFinder
     }
 
     /// <summary>
-    /// Cheap candidate-goal prefilter used by autonomous exploration. The live
-    /// surface graph revalidates the selected goal before any movement begins.
+    /// Cheap candidate-goal prefilter for resource interactions. It searches for
+    /// a supported, non-digging stance inside interaction range of the target;
+    /// the live surface graph revalidates the selected goal before movement.
     /// </summary>
     internal static bool TryFindReachableGoal(Player player, Point start, Point preferred, out Point goal)
     {
