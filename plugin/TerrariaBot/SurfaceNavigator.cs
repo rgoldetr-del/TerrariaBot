@@ -172,6 +172,9 @@ internal static class SurfaceNavigator
             return null;
         }
 
+        bool startedAirborne = IsAirborneStart(player, map,
+            clientX, clientY, velocityY);
+
         int count = nodes.Count;
         var costs = new float[count];
         var parents = new int[count];
@@ -236,6 +239,12 @@ internal static class SurfaceNavigator
                         continue;
                     }
 
+                    // A live airborne pose is not a valid jump launch surface,
+                    // even if a broad tile probe still sees some overlap. It must
+                    // first reach a stable landing node and then take a new jump edge.
+                    if (currentIndex == 0 && startedAirborne && move == SurfaceMoveKind.Jump)
+                        continue;
+
                     switch (move)
                     {
                         case SurfaceMoveKind.Walk: walkEdges++; break;
@@ -276,8 +285,8 @@ internal static class SurfaceNavigator
         diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes} " +
             $"segmented={intermediateSegment} originalTarget=({originalTargetX:0},{originalTargetY:0}) " +
             $"segmentTarget=({targetX:0},{targetY:0})";
-        return new SurfaceRouteResult(route, expanded, count, IsAirborneStart(player, map,
-            clientX, clientY, velocityY), intermediateSegment);
+        return new SurfaceRouteResult(route, expanded, count,
+            startedAirborne, intermediateSegment);
     }
 
     private static void BuildSurfaceNodes(
