@@ -57,12 +57,22 @@ internal static class SurfaceNavigator
     private const int MaxExpandedNodes = 25000;
     private const int MaxSurfaceNodes = 18000;
     private const float MaxSegmentSpanPixels = 96f * 16f;
-    private const float MaxJumpHeight = 112f;       // seven vanilla tiles; runtime telemetry corrects failed arcs.
+    private const float BaseJumpSpeed = 5.01f;
+    private const int BaseJumpDuration = 15;
+    private const float GravityEnvelope = 0.4f;
+    private const int HeldJumpTicks = BaseJumpDuration + 1;
+    private const int DecelerationJumpTicks = 11;
+    private const float JumpPhaseOneSpeed = BaseJumpSpeed - GravityEnvelope;
+    private const float JumpPhaseTwoStartSpeed = BaseJumpSpeed - GravityEnvelope * 2f;
+    private const float JumpPhaseOneHeight = HeldJumpTicks * JumpPhaseOneSpeed;
+    private const float MaxJumpHeight = JumpPhaseOneHeight +
+        DecelerationJumpTicks * JumpPhaseTwoStartSpeed -
+        0.5f * GravityEnvelope * DecelerationJumpTicks * (DecelerationJumpTicks - 1);
+    private const float JumpApexTime = HeldJumpTicks + DecelerationJumpTicks;
     private const float MaxJumpHorizontal = 176f;
     private const float MaxSafeDrop = 320f;
     private const float WalkHeightDelta = 18f;
-    private const float RunSpeedEnvelope = 3.25f;
-    private const float GravityEnvelope = 0.30f;
+    private const float RunSpeedEnvelope = 3f;
     private const int CostImpassable = int.MaxValue / 4;
 
     private readonly record struct Node(
@@ -490,78 +500,86 @@ internal static class SurfaceNavigator
 
         float flightDx = to.X - launchX;
         float horizontalFrames = Math.Abs(flightDx) / RunSpeedEnvelope;
+        float requiredRise = Math.Max(0f, from.FootY - to.FootY);
+        if (requiredRise > MaxJumpHeight + 0.01f)
+            return false;
 
-        // Try the smallest useful vanilla jump arc first. For each candidate
-        // maximum height, derive the initial vertical speed from v² = 2*g*h,
-        // then solve the real ballistic time at which the requested landing
-        // height is reached. This is a path envelope only: Terraria executes
-        // the actual jump and its telemetry remains authoritative.
-        float firstHeight = Math.Max(24f, (float)Math.Ceiling(up / 8f) * 8f);
-        bool arcClear = false;
-        for (float maxHeight = firstHeight;
-             maxHeight <= MaxJumpHeight + 0.01f && !arcClear;
-             maxHeight += 8f)
+        // The bare character has one normal jump profile. Terraria holds upward
+        // speed for jumpDuration+1 ticks, then applies gravity until the apex.
+        // At each sample we evaluate that exact two-phase discrete profile; after
+        // the apex, normal gravity carries the player toward the landing surface.
+        // The client still owns and executes this jump.
+        float dropAfterApex = MaxJumpHeight + (to.FootY - from.FootY);
+        if (dropAfterApex < -0.01f)
+            return false;
+        float landingTime = JumpApexTime +
+            (float)Math.Sqrt(2f * Math.Max(0f, dropAfterApex) / GravityEnvelope);
+        if (horizontalFrames > landingTime + 1f)
+            return false;
+
+        int samples = Math.Max(12, (int)Math.Ceiling(Math.Max(horizontalFrames, landingTime)));
+        bool arcClear = true;
+        float previousFootY = launch.FootY;
+        for (int i = 1; i <= samples; i++)
         {
-            float initialVerticalSpeed =
-                (float)Math.Sqrt(2f * GravityEnvelope * maxHeight);
-            float discriminant =
-                initialVerticalSpeed * initialVerticalSpeed -
-                2f * GravityEnvelope * up;
-            if (discriminant < -0.001f)
-                continue;
-
-            float landingTime = (
-                initialVerticalSpeed + (float)Math.Sqrt(Math.Max(0f, discriminant))) /
-                GravityEnvelope;
-            if (horizontalFrames > landingTime + 2f)
-                continue;
-
-            int samples = Math.Max(12, (int)Math.Ceiling(Math.Max(horizontalFrames, landingTime)));
-            bool clear = true;
-            float previousFootY = launch.FootY;
-            for (int i = 1; i <= samples; i++)
+            float u = i / (float)samples;
+            float time = landingTime * u;
+            float upwardDisplacement;
+            if (time <= HeldJumpTicks)
             {
-                float u = i / (float)samples;
-                float time = landingTime * u;
-                float x = Lerp(launch.X, to.X, u);
-                float footY = launch.FootY -
-                              initialVerticalSpeed * time +
-                              0.5f * GravityEnvelope * time * time;
-
-                // Platforms can be passed while rising, but the first platform
-                // crossed while descending catches the player. Do not route to a
-                // lower landing through an intermediate one-way platform.
-                if (CrossesOneWayPlatform(
-                    map, x, player.width, previousFootY, footY,
-                    from.FootY, to.FootY))
-                {
-                    clear = false;
-                    break;
-                }
-
-                FindSupportTile(map, x, footY, player.width,
-                    out int supportX, out int supportY, out _, out _);
-                if (i < samples * 0.18f)
-                {
-                    supportX = launch.SupportX;
-                    supportY = launch.SupportY;
-                }
-                else if (i > samples * 0.86f)
-                {
-                    supportX = to.SupportX;
-                    supportY = to.SupportY;
-                }
-
-                if (!PoseClear(player, map, x, footY, supportX, supportY))
-                {
-                    clear = false;
-                    break;
-                }
-                previousFootY = footY;
+                upwardDisplacement = JumpPhaseOneSpeed * time;
+            }
+            else if (time <= JumpApexTime)
+            {
+                float decelerationTicks = time - HeldJumpTicks;
+                upwardDisplacement = JumpPhaseOneHeight +
+                    JumpPhaseTwoStartSpeed * decelerationTicks -
+                    0.5f * GravityEnvelope * decelerationTicks * (decelerationTicks - 1f);
+            }
+            else
+            {
+                float fallingTicks = time - JumpApexTime;
+                upwardDisplacement = MaxJumpHeight -
+                    0.5f * GravityEnvelope * fallingTicks * fallingTicks;
             }
 
-            arcClear = clear;
+            float x = Lerp(launch.X, to.X, u);
+            float footY = launch.FootY - upwardDisplacement;
+
+            // Platforms can be passed while rising, but the first platform
+            // crossed while descending catches the player. Do not route to a
+            // lower landing through an intermediate one-way platform.
+            if (CrossesOneWayPlatform(
+                map, x, player.width, previousFootY, footY,
+                from.FootY, to.FootY))
+            {
+                arcClear = false;
+                break;
+            }
+
+            FindSupportTile(map, x, footY, player.width,
+                out int supportX, out int supportY, out _, out _);
+            if (i < samples * 0.18f)
+            {
+                supportX = launch.SupportX;
+                supportY = launch.SupportY;
+            }
+            else if (i > samples * 0.86f)
+            {
+                supportX = to.SupportX;
+                supportY = to.SupportY;
+            }
+
+            if (!PoseClear(player, map, x, footY, supportX, supportY))
+            {
+                arcClear = false;
+                break;
+            }
+            previousFootY = footY;
         }
+
+        if (!arcClear)
+            return false;
 
         if (!arcClear)
             return false;
