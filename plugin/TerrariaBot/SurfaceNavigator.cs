@@ -209,11 +209,21 @@ internal static class SurfaceNavigator
         // airborne; transitions out of it are checked with the same swept-body
         // tests as every other edge. This removes the old "must begin on a tile"
         // assumption that stranded the bot at map edges.
+        bool startOnRope = IntersectsRope(
+            player, map, clientX, clientY);
         FindSupportTile(map, startCenterX, startFootY, player.width,
             out int startSupportX, out int startSupportY, out bool startPlatform, out bool startSlope);
+        if (startOnRope)
+        {
+            // Preserve real rope contact on the exact live-pose node.
+            startSupportX = -1;
+            startSupportY = -1;
+            startPlatform = false;
+            startSlope = false;
+        }
         AddNode(nodes, columns, unique,
             new Node(startCenterX, startFootY, startSupportX, startSupportY,
-                startPlatform, false, startSlope), force: true);
+                startPlatform, startOnRope, startSlope), force: true);
 
         BuildSurfaceNodes(player, map, nodes, columns, unique);
         int surfaceNodes = nodes.Count - 1;
@@ -346,6 +356,38 @@ internal static class SurfaceNavigator
             $"segmentTarget=({targetX:0},{targetY:0})";
         return new SurfaceRouteResult(route, expanded, count,
             startedAirborne, intermediateSegment);
+    }
+
+    private static bool IntersectsRope(
+        Player player,
+        NavigationMap map,
+        float clientX,
+        float clientY)
+    {
+        float right = clientX + player.width;
+        float bottom = clientY + player.height;
+        int minX = (int)Math.Floor(clientX / 16f);
+        int maxX = (int)Math.Floor((right - 0.001f) / 16f);
+        int minY = (int)Math.Floor(clientY / 16f);
+        int maxY = (int)Math.Floor((bottom - 0.001f) / 16f);
+
+        for (int x = minX; x <= maxX; x++)
+        {
+            for (int y = minY; y <= maxY; y++)
+            {
+                NavigationTile tile = map.Get(x, y);
+                if (!tile.Active || tile.Actuated || !tile.Rope)
+                    continue;
+
+                float tileLeft = x * 16f;
+                float tileTop = y * 16f;
+                if (right > tileLeft && clientX < tileLeft + 16f &&
+                    bottom > tileTop && clientY < tileTop + 16f)
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     private static void BuildSurfaceNodes(
