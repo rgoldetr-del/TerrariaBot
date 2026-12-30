@@ -677,12 +677,13 @@ internal static class GenuineClientManager
                            Math.Abs(dy) <= verticalTolerance;
             if (waypoint.MoveKind == SurfaceMoveKind.RunUp)
             {
-                bool movingTowardLaunch = Math.Sign(dx) == Math.Sign(clientVelocityX) &&
-                                          Math.Abs(clientVelocityX) >= 1.5f &&
-                                          Math.Abs(dx) <= 20f;
-                reached = (Math.Abs(dx) <= 10f || movingTowardLaunch) &&
-                          Math.Abs(dy) <= verticalTolerance &&
-                          IsGrounded(player, clientX, clientY, clientVelocityY);
+                int launchDirection = entry.RouteIndex + 1 < entry.Route.Count &&
+                                      entry.Route[entry.RouteIndex + 1].MoveKind == SurfaceMoveKind.Jump
+                    ? Math.Sign(entry.Route[entry.RouteIndex + 1].CenterX - waypoint.CenterX)
+                    : Math.Sign(dx);
+                reached = GenuineClientSteering.IsRunUpReady(
+                    dx, dy, clientVelocityX, launchDirection,
+                    IsGrounded(player, clientX, clientY, clientVelocityY));
             }
             if (waypoint.MoveKind is SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough)
                 reached &= IsGrounded(player, clientX, clientY, clientVelocityY);
@@ -767,9 +768,21 @@ internal static class GenuineClientManager
         DateTime now)
     {
         float targetCenterY = waypoint.FootY - player.height * 0.5f;
-        float stopDistance = waypoint.MoveKind == SurfaceMoveKind.RunUp
-            ? 0f
-            : Math.Clamp(horizontalStopDistance, 10f, 18f);
+        if (waypoint.MoveKind == SurfaceMoveKind.RunUp)
+        {
+            float clientCenterX = clientX + player.width * 0.5f;
+            int launchDirection = entry.Route != null &&
+                                  entry.RouteIndex + 1 < entry.Route.Count &&
+                                  entry.Route[entry.RouteIndex + 1].MoveKind == SurfaceMoveKind.Jump
+                ? Math.Sign(entry.Route[entry.RouteIndex + 1].CenterX - waypoint.CenterX)
+                : Math.Sign(waypoint.CenterX - clientCenterX);
+            return GenuineClientSteering.SteerForRunUp(
+                waypoint.CenterX - clientCenterX,
+                launchDirection,
+                IsGrounded(player, clientX, clientY, clientVelocityY));
+        }
+
+        float stopDistance = Math.Clamp(horizontalStopDistance, 10f, 18f);
 
         if (waypoint.MoveKind == SurfaceMoveKind.DropThrough)
         {

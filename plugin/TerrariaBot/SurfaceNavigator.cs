@@ -1062,7 +1062,8 @@ internal static class SurfaceNavigator
         if (horizontal < 72f && rise < 64f)
             return 0f;
 
-        return horizontal < 24f ? 0f : Math.Min(48f, horizontal * 0.30f);
+        float runUp = Math.Min(48f, horizontal * 0.30f);
+        return runUp >= 24f ? runUp : 0f;
     }
 
     private static List<SurfaceWaypoint> Reconstruct(

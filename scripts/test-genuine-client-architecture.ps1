@@ -199,11 +199,18 @@ try {
     if ($manager -notmatch 'SurfaceNavigator\.FindRoute' -or
         $manager -notmatch 'SurfaceWaypoint' -or
         $manager -notmatch 'jumpRequested' -or
+        $manager -notmatch 'GenuineClientSteering\.IsRunUpReady' -or
+        $manager -notmatch 'GenuineClientSteering\.SteerForRunUp' -or
         $manager -notmatch 'Down = dropPressed' -or
         $manager -notmatch 'Up = targetY' -or
         $manager -notmatch 'intermediateSegment' -or
         $manager -notmatch 'verticalVelocity < -0.15f || verticalVelocity > 0.65f') {
-        throw 'Genuine client movement must execute surface waypoints using live telemetry and real directional/jump/drop inputs.'
+        throw 'Genuine client movement must execute surface waypoints using live telemetry, speed-gated run-ups, and real directional/jump/drop inputs.'
+    }
+    if ($steering -notmatch 'MinimumRunUpLaunchSpeed = 2.5f' -or
+        $steering -notmatch 'horizontalVelocity \* launchDirection >= MinimumRunUpLaunchSpeed' -or
+        $steering -notmatch 'deltaToLaunch \* launchDirection < -RunUpOvershootTolerance') {
+        throw 'Run-up movement must reach the planned take-off marker at launch speed and correct overshoots.'
     }
     if ($steering -notmatch 'bool wantsSustainedClimb\s*=\s*jumpRequested\s*\|\|' -or
         $manager -match 'HasObstacleAhead') {

@@ -25,6 +25,44 @@ internal static class GenuineClientSteering
     private static readonly TimeSpan ShortJumpCooldown = TimeSpan.FromMilliseconds(650);
     private static readonly TimeSpan ClimbJumpRetryDelay = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan ClimbJumpSafetyTimeout = TimeSpan.FromMilliseconds(900);
+    private const float MinimumRunUpLaunchSpeed = 2.5f;
+    private const float RunUpLaunchTolerance = 18f;
+    private const float RunUpOvershootTolerance = 6f;
+
+    internal static bool IsRunUpReady(
+        float deltaToLaunch,
+        float footDelta,
+        float horizontalVelocity,
+        int launchDirection,
+        bool grounded)
+    {
+        if (!grounded || launchDirection == 0 ||
+            !float.IsFinite(deltaToLaunch) ||
+            !float.IsFinite(footDelta) ||
+            !float.IsFinite(horizontalVelocity))
+            return false;
+
+        return Math.Abs(deltaToLaunch) <= RunUpLaunchTolerance &&
+               deltaToLaunch * launchDirection >= -RunUpOvershootTolerance &&
+               Math.Abs(footDelta) <= 8f &&
+               horizontalVelocity * launchDirection >= MinimumRunUpLaunchSpeed;
+    }
+
+    internal static AdapterInput SteerForRunUp(
+        float deltaToLaunch,
+        int launchDirection,
+        bool grounded)
+    {
+        if (!grounded || launchDirection == 0 || !float.IsFinite(deltaToLaunch))
+            return default;
+
+        // A small overshoot is accepted as a valid launch point. Beyond that,
+        // reverse toward the take-off marker instead of running off the ledge.
+        int direction = deltaToLaunch * launchDirection < -RunUpOvershootTolerance
+            ? -launchDirection
+            : launchDirection;
+        return new AdapterInput(Left: direction < 0, Right: direction > 0);
+    }
 
     internal static GenuineSteeringPlan Compute(
         float currentX,

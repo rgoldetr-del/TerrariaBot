@@ -164,6 +164,23 @@ internal static class Program
         Require(GenuineClientSteering.GetBrakingStopDistance(20f, 80f, 4f) < 80f,
             "braking margin must not stop the player too early on a long segment");
 
+        Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, 2.0f, 1, grounded: true),
+            "a run-up waypoint must not launch before the validated minimum horizontal speed");
+        Require(GenuineClientSteering.IsRunUpReady(8f, 0f, 2.6f, 1, grounded: true),
+            "a rightward run-up should launch only after reaching the take-off window at speed");
+        Require(GenuineClientSteering.IsRunUpReady(-4f, 0f, -2.6f, -1, grounded: true),
+            "a leftward run-up should use the signed horizontal velocity");
+        Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, -2.6f, 1, grounded: true) &&
+                !GenuineClientSteering.IsRunUpReady(8f, 0f, 2.6f, 1, grounded: false),
+            "opposite velocity or an airborne stance must never satisfy the launch gate");
+        Require(GenuineClientSteering.SteerForRunUp(20f, 1, grounded: true).Right &&
+                GenuineClientSteering.SteerForRunUp(20f, -1, grounded: true).Left,
+            "run-up steering must accelerate in the direction of the following jump");
+        Require(GenuineClientSteering.SteerForRunUp(-12f, 1, grounded: true).Left,
+            "run-up steering must correct a missed take-off marker instead of running farther off the ledge");
+        Require(!GenuineClientSteering.SteerForRunUp(20f, 1, grounded: false).Right,
+            "run-up steering must wait for a real grounded state");
+
         var compacted = GenuineClientSteering.CompactRoute(
             new Microsoft.Xna.Framework.Point(5, 23),
             new[]
