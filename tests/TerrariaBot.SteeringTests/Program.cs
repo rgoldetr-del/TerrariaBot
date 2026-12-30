@@ -12,6 +12,7 @@ internal static class Program
         var tests = new (string Name, Action Run)[]
         {
             ("walk direction and arrival stop", TestWalkDirectionAndStop),
+            ("teleport and respawn route invalidation", TestPositionDiscontinuity),
             ("horizontal acceleration-braking-stop order", TestHorizontalAccelerationBrakingStop),
             ("horizontal momentum reversal order", TestHorizontalMomentumReversal),
             ("horizontal sequence rejects airborne and jump contamination", TestHorizontalSequenceSafety),
@@ -64,6 +65,25 @@ internal static class Program
 
         Console.WriteLine($"TerrariaBot steering unit tests passed ({tests.Length} cases; no world or physics simulation).");
         return 0;
+    }
+
+    private static void TestPositionDiscontinuity()
+    {
+        Require(!GenuineClientSteering.IsPositionDiscontinuity(
+            100f, 100f, 124f, 112f, 0.1d),
+            "ordinary short movement must not invalidate a live route");
+        Require(!GenuineClientSteering.IsPositionDiscontinuity(
+            100f, 100f, 280f, 220f, 0.5d),
+            "a long fall/knockback movement inside the generous vanilla envelope must not be mistaken for a teleport");
+        Require(GenuineClientSteering.IsPositionDiscontinuity(
+            100f, 100f, 900f, 600f, 0.1d),
+            "a large external teleport must discard stale waypoints");
+        Require(GenuineClientSteering.IsPositionDiscontinuity(
+            100f, 100f, 108f, 100f, 1.5d),
+            "a long telemetry gap must force a fresh plan after respawn/reconnect");
+        Require(GenuineClientSteering.IsPositionDiscontinuity(
+            float.NaN, 100f, 108f, 100f, 0.1d),
+            "invalid pose telemetry must never preserve a stale route");
     }
 
     private static void TestWalkDirectionAndStop()

@@ -111,6 +111,31 @@ internal static class GenuineClientSteering
     internal const int MaxRoutePlanFailures = 3;
     internal const int MaxStuckRouteReplans = 4;
 
+    /// <summary>
+    /// Detects teleport/spawn/network-correction jumps in genuine position telemetry.
+    /// The allowance is intentionally wider than ordinary run, jump, terminal fall
+    /// and knockback movement; this only discards stale routes, never edits physics.
+    /// </summary>
+    internal static bool IsPositionDiscontinuity(
+        float previousX, float previousY,
+        float currentX, float currentY,
+        double elapsedSeconds)
+    {
+        if (!float.IsFinite(previousX) || !float.IsFinite(previousY) ||
+            !float.IsFinite(currentX) || !float.IsFinite(currentY) ||
+            !double.IsFinite(elapsedSeconds) || elapsedSeconds < 0d)
+            return true;
+
+        if (elapsedSeconds >= 1d)
+            return true;
+
+        float dx = currentX - previousX;
+        float dy = currentY - previousY;
+        float distanceSquared = dx * dx + dy * dy;
+        float maximumExpected = 64f + (float)(elapsedSeconds * 60d * 24d);
+        return !float.IsFinite(distanceSquared) || distanceSquared > maximumExpected * maximumExpected;
+    }
+
     internal static bool ShouldTerminateRouteAfterPlanningFailure(int failures)
         => failures >= MaxRoutePlanFailures;
 

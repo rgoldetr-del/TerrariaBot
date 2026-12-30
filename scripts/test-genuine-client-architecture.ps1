@@ -446,6 +446,12 @@ try {
     if ($learning -notmatch 'Math\.Abs\(radius - 28d\) \* 0\.5d') {
         throw 'Exploration must prefer a moderate frontier horizon before testing the farthest candidate.'
     }
+    if ($steering -notmatch 'IsPositionDiscontinuity' -or
+        $manager -notmatch 'HasClientPose' -or
+        $manager -notmatch 'poseDiscontinuity' -or
+        $manager -notmatch 'discarded stale route and will plan from new telemetry') {
+        throw 'Teleport/respawn/discontinuous client telemetry must invalidate the old route and plan from the new genuine pose.'
+    }
     if ($manager -match 'PathFinder\.' -or $needs -match 'PathFinder\.') {
         throw 'The legacy tile-center A* planner must not remain in any live navigation or goal-selection path.'
     }

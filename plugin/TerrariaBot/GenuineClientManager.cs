@@ -87,6 +87,10 @@ internal static class GenuineClientManager
         internal long LastDriveDiagnosticUtcTicks;
         internal string LastDriveDiagnosticKey = "";
         internal string LastHitboxMismatch = "";
+        internal bool HasClientPose;
+        internal float LastClientPoseX;
+        internal float LastClientPoseY;
+        internal long LastClientPoseTelemetryUtcTicks;
     }
 
     private static readonly object Gate = new();
@@ -548,6 +552,43 @@ internal static class GenuineClientManager
         // The server Player remains authoritative for tiles, NPCs and account
         // state. Position, velocity, grounding and braking come from the genuine
         // client's own post-physics telemetry to avoid network-lag steering.
+        bool poseDiscontinuity = false;
+        if (entry.HasClientPose)
+        {
+            double elapsedSeconds = Math.Max(0d,
+                (telemetryTicks - entry.LastClientPoseTelemetryUtcTicks) /
+                (double)TimeSpan.TicksPerSecond);
+            poseDiscontinuity = GenuineClientSteering.IsPositionDiscontinuity(
+                entry.LastClientPoseX, entry.LastClientPoseY,
+                clientX, clientY, elapsedSeconds);
+        }
+
+        entry.HasClientPose = true;
+        entry.LastClientPoseX = clientX;
+        entry.LastClientPoseY = clientY;
+        entry.LastClientPoseTelemetryUtcTicks = telemetryTicks;
+
+        if (poseDiscontinuity)
+        {
+            entry.Route = null;
+            entry.RouteIndex = 0;
+            entry.RoutePlanned = false;
+            entry.RouteIntermediateSegment = false;
+            entry.RouteTerminalFailure = false;
+            entry.RoutePlanFailures = 0;
+            entry.RouteReplans = 0;
+            entry.RecoveryGoalActive = false;
+            entry.RouteWorldFingerprint = 0UL;
+            entry.RouteLastFingerprintCheckUtcTicks = 0;
+            entry.JumpHeld = false;
+            entry.JumpAirborne = false;
+            entry.JumpStartedUtc = DateTime.MinValue;
+            entry.NextJumpUtc = now;
+            entry.DropPulseUntilUtc = DateTime.MinValue;
+            entry.NextDropUtc = DateTime.MinValue;
+            Plugin.Log($"[genuine-client] player pose discontinuity; discarded stale route and will plan from new telemetry name='{entry.Name}' current=({clientX:0.0},{clientY:0.0})");
+        }
+
         float clientCenterX = clientX + body.width * 0.5f;
         float clientCenterY = clientY + body.height * 0.5f;
 
