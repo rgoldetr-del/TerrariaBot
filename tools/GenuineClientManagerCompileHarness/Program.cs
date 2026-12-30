@@ -267,9 +267,9 @@ internal static class Program
             "gather approach should find a grounded route when the resource tile is above the floor");
 
         var stance = route![^1];
-        Require(Math.Abs(stance.X - target.X) <= 7 &&
+        Require(Math.Abs(stance.X - target.X) == 7 &&
                 Math.Abs(stance.Y - target.Y) <= 7,
-            "gather approach stance must remain inside the tool's seven-tile reach");
+            "gather approach should use the reachable edge of the seven-tile range instead of requiring a fixed near-target stance");
 
         var map = NavigationMap.Capture(1, 1, 62, 30);
         var playerTopLeft = new Microsoft.Xna.Framework.Vector2(
