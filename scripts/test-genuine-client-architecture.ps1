@@ -397,6 +397,20 @@ try {
         $mobilityRunner -notmatch 'walkingDownStep') {
         throw 'A grounded Walk waypoint below the current support must clear the ledge before normal horizontal braking.'
     }
+    $learning = Get-Content 'plugin/TerrariaBot/NavigationLearning.cs' -Raw
+    if ($learning -notmatch 'GetLandingCostAdjustment' -or
+        $learning -notmatch 'LastFailureUtc' -or
+        $learning -notmatch 'LastVisitedUtc' -or
+        $learning -notmatch 'SaveAll' -or
+        $learning -notmatch 'File.Move\(temporary, path, overwrite: true\)' -or
+        $manager -notmatch 'NavigationLearning\.GetSnapshot' -or
+        $manager -notmatch 'NavigationLearning\.RecordLandingOutcome' -or
+        $surfaceNavigator -notmatch 'learningAdjustment' -or
+        $needs -notmatch 'GetFrontierCandidates' -or
+        $needs -match 'Main\.rand\.Next\(2\)') {
+        throw 'Navigation memory must persist per bot/world, bias but never override physical route checks, and replace random exploration with learned frontier candidates.'
+    }
+
     if ($manager -match 'PathFinder\.' -or $needs -match 'PathFinder\.') {
         throw 'The legacy tile-center A* planner must not remain in any live navigation or goal-selection path.'
     }

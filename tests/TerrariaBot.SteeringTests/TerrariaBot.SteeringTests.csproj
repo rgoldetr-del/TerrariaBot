@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../plugin/TerrariaBot/GenuineClientSteering.cs" Link="Production/GenuineClientSteering.cs" />
+    <Compile Include="../../plugin/TerrariaBot/NavigationLearning.cs" Link="Production/NavigationLearning.cs" />
     <Compile Include="../../shared/ClientAdapterPipeClient.cs" Link="Shared/ClientAdapterPipeClient.cs" />
   </ItemGroup>
 </Project>

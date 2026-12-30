@@ -1,0 +1,446 @@
+using System.Text.Json;
+
+namespace FakePlayer;
+
+internal sealed class NavigationLandingMemory
+{
+    public int Successes { get; set; }
+    public int Failures { get; set; }
+    public DateTime LastSuccessUtc { get; set; }
+    public DateTime LastFailureUtc { get; set; }
+}
+
+internal sealed class NavigationFrontierMemory
+{
+    public int Attempts { get; set; }
+    public int Failures { get; set; }
+    public int Visits { get; set; }
+    public DateTime LastAttemptUtc { get; set; }
+    public DateTime LastFailureUtc { get; set; }
+    public DateTime LastVisitedUtc { get; set; }
+}
+
+internal sealed class NavigationLearningDocument
+{
+    public int SchemaVersion { get; set; } = 1;
+    public string WorldKey { get; set; } = "";
+    public Dictionary<string, NavigationLandingMemory> Landings { get; set; } = new();
+    public Dictionary<string, NavigationFrontierMemory> Frontiers { get; set; } = new();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateTime LastSavedUtc { get; set; }
+}
+
+internal readonly record struct NavigationFrontierCandidate(int X, int Y, double Score);
+
+internal sealed class NavigationLearningSnapshot
+{
+    private readonly Dictionary<string, NavigationLandingMemory> _landings;
+
+    internal NavigationLearningSnapshot(
+        IReadOnlyDictionary<string, NavigationLandingMemory> landings)
+    {
+        _landings = landings.ToDictionary(
+            pair => pair.Key,
+            pair => new NavigationLandingMemory
+            {
+                Successes = pair.Value.Successes,
+                Failures = pair.Value.Failures,
+                LastSuccessUtc = pair.Value.LastSuccessUtc,
+                LastFailureUtc = pair.Value.LastFailureUtc
+            },
+            StringComparer.Ordinal);
+    }
+
+    internal float GetLandingCostAdjustment(
+        float centerX, float footY, string moveKind, DateTime? utcNow = null)
+    {
+        if (!float.IsFinite(centerX) || !float.IsFinite(footY) ||
+            string.IsNullOrWhiteSpace(moveKind))
+            return 0f;
+
+        string key = NavigationLearningStore.LandingKey(centerX, footY, moveKind);
+        if (!_landings.TryGetValue(key, out NavigationLandingMemory? memory))
+            return 0f;
+
+        DateTime now = utcNow ?? DateTime.UtcNow;
+        float penalty = 0f;
+        if (memory.Failures > 0 && memory.LastFailureUtc != DateTime.MinValue)
+        {
+            double ageMinutes = Math.Max(0d, (now - memory.LastFailureUtc).TotalMinutes);
+            if (ageMinutes < 60d)
+                penalty = Math.Min(24f, memory.Failures * 8f) *
+                          (float)Math.Max(0d, 1d - ageMinutes / 60d);
+        }
+
+        float reward = 0f;
+        if (memory.Successes > 0 && memory.LastSuccessUtc != DateTime.MinValue)
+        {
+            double ageDays = Math.Max(0d, (now - memory.LastSuccessUtc).TotalDays);
+            if (ageDays < 7d)
+                reward = Math.Min(4f, memory.Successes) *
+                         (float)Math.Max(0d, 1d - ageDays / 7d);
+        }
+
+        return Math.Clamp(penalty - reward, -4f, 24f);
+    }
+}
+
+/// <summary>
+/// Per-bot, per-world movement experience. Only live waypoint outcomes are
+/// recorded. Learned costs are bounded hints and never bypass tile collision.
+/// </summary>
+internal sealed class NavigationLearningStore
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
+
+    private readonly object _gate = new();
+    private readonly string? _rootPath;
+    private readonly Dictionary<string, NavigationLearningDocument> _documents =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    internal NavigationLearningStore(string? rootPath)
+        => _rootPath = string.IsNullOrWhiteSpace(rootPath) ? null : Path.GetFullPath(rootPath);
+
+    internal NavigationLearningSnapshot GetSnapshot(string botName, string worldKey)
+    {
+        lock (_gate)
+            return new NavigationLearningSnapshot(GetDocumentLocked(botName, worldKey).Landings);
+    }
+
+    internal void RecordLandingOutcome(
+        string botName, string worldKey, float centerX, float footY,
+        string moveKind, bool success, DateTime? utcNow = null)
+    {
+        if (string.IsNullOrWhiteSpace(botName) ||
+            !float.IsFinite(centerX) || !float.IsFinite(footY) ||
+            string.IsNullOrWhiteSpace(moveKind) ||
+            string.Equals(moveKind, "RunUp", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        DateTime now = utcNow ?? DateTime.UtcNow;
+        lock (_gate)
+        {
+            NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
+            string key = LandingKey(centerX, footY, moveKind);
+            if (!document.Landings.TryGetValue(key, out NavigationLandingMemory? memory))
+            {
+                memory = new NavigationLandingMemory();
+                document.Landings[key] = memory;
+            }
+
+            if (success)
+            {
+                memory.Successes = Math.Min(1000, memory.Successes + 1);
+                memory.LastSuccessUtc = now;
+                memory.Failures = Math.Max(0, memory.Failures - 1);
+            }
+            else
+            {
+                memory.Failures = Math.Min(1000, memory.Failures + 1);
+                memory.LastFailureUtc = now;
+            }
+
+            TrimLandings(document);
+            SaveIfDueLocked(botName, document, now, force: false);
+        }
+    }
+
+    internal IReadOnlyList<NavigationFrontierCandidate> GetFrontierCandidates(
+        string botName, string worldKey, int centerTileX, int centerTileY)
+    {
+        lock (_gate)
+        {
+            NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
+            int[] radii = [12, 20, 28, 36, 44, 52, 60];
+            int[] verticalOffsets = [-16, -8, 0, 8, 16];
+            var candidates = new Dictionary<string, NavigationFrontierCandidate>(StringComparer.Ordinal);
+
+            foreach (int radius in radii)
+            {
+                foreach (int direction in new[] { -1, 1 })
+                {
+                    foreach (int vertical in verticalOffsets)
+                    {
+                        int x = centerTileX + direction * radius;
+                        int y = centerTileY + vertical;
+                        string key = FrontierKey(x, y);
+                        if (candidates.ContainsKey(key))
+                            continue;
+
+                        document.Frontiers.TryGetValue(key, out NavigationFrontierMemory? memory);
+                        double score = -Math.Min(64d, radius) * 0.35d +
+                                       Math.Abs(vertical) * 0.12d;
+                        if (memory != null)
+                        {
+                            score += Math.Min(200d, memory.Attempts * 18d);
+                            score += Math.Min(120d, memory.Failures * 30d);
+                            if (memory.LastAttemptUtc != DateTime.MinValue)
+                            {
+                                double ageMinutes = Math.Max(0d,
+                                    (DateTime.UtcNow - memory.LastAttemptUtc).TotalMinutes);
+                                if (ageMinutes < 5d)
+                                    score += 500d * (1d - ageMinutes / 5d);
+                            }
+                            if (memory.LastVisitedUtc != DateTime.MinValue)
+                            {
+                                double ageMinutes = Math.Max(0d,
+                                    (DateTime.UtcNow - memory.LastVisitedUtc).TotalMinutes);
+                                if (ageMinutes < 120d)
+                                    score += 1000d * (1d - ageMinutes / 120d);
+                            }
+                        }
+
+                        candidates[key] = new NavigationFrontierCandidate(x, y, score);
+                    }
+                }
+            }
+
+            return candidates.Values
+                .OrderBy(candidate => candidate.Score)
+                .ThenBy(candidate => candidate.X)
+                .ThenBy(candidate => candidate.Y)
+                .ToArray();
+        }
+    }
+
+    internal void RecordFrontierAttempt(
+        string botName, string worldKey, int tileX, int tileY,
+        bool routeFound, DateTime? utcNow = null)
+    {
+        if (string.IsNullOrWhiteSpace(botName))
+            return;
+        DateTime now = utcNow ?? DateTime.UtcNow;
+        lock (_gate)
+        {
+            NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
+            string key = FrontierKey(tileX, tileY);
+            if (!document.Frontiers.TryGetValue(key, out NavigationFrontierMemory? memory))
+            {
+                memory = new NavigationFrontierMemory();
+                document.Frontiers[key] = memory;
+            }
+            memory.Attempts = Math.Min(1000, memory.Attempts + 1);
+            memory.LastAttemptUtc = now;
+            if (!routeFound)
+            {
+                memory.Failures = Math.Min(1000, memory.Failures + 1);
+                memory.LastFailureUtc = now;
+            }
+            TrimFrontiers(document);
+            SaveIfDueLocked(botName, document, now, force: false);
+        }
+    }
+
+    internal void RecordFrontierVisited(
+        string botName, string worldKey, int tileX, int tileY, DateTime? utcNow = null)
+    {
+        if (string.IsNullOrWhiteSpace(botName))
+            return;
+        DateTime now = utcNow ?? DateTime.UtcNow;
+        lock (_gate)
+        {
+            NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
+            string key = FrontierKey(tileX, tileY);
+            if (!document.Frontiers.TryGetValue(key, out NavigationFrontierMemory? memory))
+            {
+                memory = new NavigationFrontierMemory();
+                document.Frontiers[key] = memory;
+            }
+            memory.Visits = Math.Min(1000, memory.Visits + 1);
+            memory.Attempts = 0;
+            memory.Failures = Math.Max(0, memory.Failures - 1);
+            memory.LastVisitedUtc = now;
+            TrimFrontiers(document);
+            SaveIfDueLocked(botName, document, now, force: false);
+        }
+    }
+
+    internal void RecordFrontierFailure(
+        string botName, string worldKey, int tileX, int tileY, DateTime? utcNow = null)
+        => RecordFrontierAttempt(botName, worldKey, tileX, tileY, routeFound: false, utcNow);
+
+    internal void SaveAll()
+    {
+        lock (_gate)
+        {
+            foreach (var pair in _documents)
+                SaveIfDueLocked(pair.Key, pair.Value, DateTime.UtcNow, force: true);
+        }
+    }
+
+    internal static string LandingKey(float centerX, float footY, string moveKind)
+        => $"{(int)MathF.Round(centerX / 8f)}:{(int)MathF.Round(footY / 8f)}:{moveKind}";
+
+    private static string FrontierKey(int tileX, int tileY) => $"{tileX}:{tileY}";
+
+    private NavigationLearningDocument GetDocumentLocked(string botName, string worldKey)
+    {
+        string name = Sanitize(botName);
+        if (_documents.TryGetValue(name, out NavigationLearningDocument? cached))
+        {
+            if (string.Equals(cached.WorldKey, worldKey, StringComparison.Ordinal))
+                return cached;
+            cached = NewDocument(worldKey);
+            _documents[name] = cached;
+            return cached;
+        }
+
+        NavigationLearningDocument document = NewDocument(worldKey);
+        string? path = GetPath(name);
+        if (path != null && File.Exists(path))
+        {
+            try
+            {
+                NavigationLearningDocument? loaded =
+                    JsonSerializer.Deserialize<NavigationLearningDocument>(File.ReadAllText(path), JsonOptions);
+                if (loaded != null && loaded.SchemaVersion == 1 &&
+                    string.Equals(loaded.WorldKey, worldKey, StringComparison.Ordinal))
+                {
+                    document = loaded;
+                    document.Landings ??= new();
+                    document.Frontiers ??= new();
+                }
+            }
+            catch (Exception ex)
+            {
+                Plugin.LogError($"[navigation-memory] failed to read '{name}'", ex);
+            }
+        }
+
+        _documents[name] = document;
+        return document;
+    }
+
+    private static NavigationLearningDocument NewDocument(string worldKey)
+        => new() { SchemaVersion = 1, WorldKey = worldKey ?? "" };
+
+    private string? GetPath(string safeName)
+        => _rootPath == null ? null : Path.Combine(_rootPath, safeName + ".json");
+
+    private void SaveIfDueLocked(string botName, NavigationLearningDocument document, DateTime now, bool force)
+    {
+        if (_rootPath == null)
+            return;
+        if (!force && document.LastSavedUtc != DateTime.MinValue &&
+            now - document.LastSavedUtc < TimeSpan.FromSeconds(5))
+            return;
+
+        try
+        {
+            Directory.CreateDirectory(_rootPath);
+            string path = GetPath(Sanitize(botName))!;
+            string temporary = path + ".tmp";
+            File.WriteAllText(temporary, JsonSerializer.Serialize(document, JsonOptions));
+            File.Move(temporary, path, overwrite: true);
+            document.LastSavedUtc = now;
+        }
+        catch (Exception ex)
+        {
+            Plugin.LogError($"[navigation-memory] failed to save '{botName}'", ex);
+        }
+    }
+
+    private static void TrimLandings(NavigationLearningDocument document)
+    {
+        const int limit = 2048;
+        if (document.Landings.Count <= limit)
+            return;
+        foreach (string key in document.Landings
+                     .OrderBy(pair => MaxDate(pair.Value.LastSuccessUtc, pair.Value.LastFailureUtc))
+                     .Take(document.Landings.Count - limit)
+                     .Select(pair => pair.Key).ToArray())
+            document.Landings.Remove(key);
+    }
+
+    private static void TrimFrontiers(NavigationLearningDocument document)
+    {
+        const int limit = 4096;
+        if (document.Frontiers.Count <= limit)
+            return;
+        foreach (string key in document.Frontiers
+                     .OrderBy(pair => MaxDate(
+                         pair.Value.LastVisitedUtc,
+                         MaxDate(pair.Value.LastAttemptUtc, pair.Value.LastFailureUtc)))
+                     .Take(document.Frontiers.Count - limit)
+                     .Select(pair => pair.Key).ToArray())
+            document.Frontiers.Remove(key);
+    }
+
+    private static DateTime MaxDate(DateTime a, DateTime b) => a >= b ? a : b;
+
+    private static string Sanitize(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "unknown";
+        char[] chars = name.Select(c => char.IsLetterOrDigit(c) || c is '_' or '-' ? c : '_').ToArray();
+        string safe = new(chars).Trim('_');
+        return safe.Length == 0 ? "unknown" : safe;
+    }
+}
+
+internal static class NavigationLearning
+{
+    private static readonly object Gate = new();
+    private static NavigationLearningStore _store = new(rootPath: null);
+
+    internal static void Initialize(string rootPath)
+    {
+        lock (Gate)
+        {
+            _store.SaveAll();
+            _store = new NavigationLearningStore(rootPath);
+        }
+    }
+
+    internal static NavigationLearningSnapshot GetSnapshot(string botName, string worldKey)
+    {
+        lock (Gate)
+            return _store.GetSnapshot(botName, worldKey);
+    }
+
+    internal static IReadOnlyList<NavigationFrontierCandidate> GetFrontierCandidates(
+        string botName, string worldKey, int centerTileX, int centerTileY)
+    {
+        lock (Gate)
+            return _store.GetFrontierCandidates(botName, worldKey, centerTileX, centerTileY);
+    }
+
+    internal static void RecordLandingOutcome(
+        string botName, string worldKey, float centerX, float footY, string moveKind, bool success)
+    {
+        lock (Gate)
+            _store.RecordLandingOutcome(botName, worldKey, centerX, footY, moveKind, success);
+    }
+
+    internal static void RecordFrontierAttempt(
+        string botName, string worldKey, int tileX, int tileY, bool routeFound)
+    {
+        lock (Gate)
+            _store.RecordFrontierAttempt(botName, worldKey, tileX, tileY, routeFound);
+    }
+
+    internal static void RecordFrontierVisited(string botName, string worldKey, int tileX, int tileY)
+    {
+        lock (Gate)
+            _store.RecordFrontierVisited(botName, worldKey, tileX, tileY);
+    }
+
+    internal static void RecordFrontierFailure(string botName, string worldKey, int tileX, int tileY)
+    {
+        lock (Gate)
+            _store.RecordFrontierFailure(botName, worldKey, tileX, tileY);
+    }
+
+    internal static void SaveAll()
+    {
+        lock (Gate)
+            _store.SaveAll();
+    }
+
+    internal static string WorldKey(string worldName, int width, int height)
+        => $"{worldName ?? ""}|{width}x{height}";
+}

@@ -25,6 +25,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     public override void Initialize()
     {
         LoadConfig();
+        NavigationLearning.Initialize(Path.Combine(TShock.SavePath, PluginName, "navigation"));
         // Примечание.
         // Примечание.
         GeneralHooks.ReloadEvent += ReloadConfig;
@@ -44,6 +45,8 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     {
         if (disposing)
         {
+            try { NavigationLearning.SaveAll(); }
+            catch (Exception ex) { Log($"[navigation-memory] flush during plugin unload failed: {ex}"); }
             try { MobilityTestRunner.Shutdown(); }
             catch (Exception ex) { Log($"[mobility-test] cleanup during plugin unload failed: {ex}"); }
             try { ManualRouteRunner.Shutdown(); }

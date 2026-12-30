@@ -327,27 +327,50 @@ internal static class NeedsDriver
         int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
         bool queuedExplore = false;
         int preferredX = cx;
-        for (int attempt = 0; attempt < 6; attempt++)
+        int preferredY = cy;
+        string worldKey = NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY);
+        IReadOnlyList<NavigationFrontierCandidate> frontiers =
+            NavigationLearning.GetFrontierCandidates(name, worldKey, cx, cy);
+
+        // Every frontier remains subject to the genuine surface graph.
+        // Learned failures lower priority but never permanently forbid a route.
+        foreach (NavigationFrontierCandidate frontier in frontiers.Take(32))
         {
-            int direction = Main.rand.Next(2) == 0 ? -1 : 1;
-            preferredX = cx + direction * Main.rand.Next(8, 19);
-            if (IsNavigationTargetBlocked(name, preferredX, cy))
+            preferredX = frontier.X;
+            preferredY = frontier.Y;
+            if (!WorldGen.InWorld(preferredX, preferredY, 4) ||
+                IsNavigationTargetBlocked(name, preferredX, preferredY))
+            {
+                NavigationLearning.RecordFrontierAttempt(
+                    name, worldKey, preferredX, preferredY, routeFound: false);
                 continue;
+            }
 
-            SurfaceRouteResult? exploreRoute =
-                FindSurfaceRouteToTile(plr, preferredX, cy, horizontalRange: 28f, verticalRange: 40f);
+            SurfaceRouteResult? exploreRoute = FindSurfaceRouteToTile(
+                plr, preferredX, preferredY, horizontalRange: 28f, verticalRange: 40f);
             if (exploreRoute == null)
+            {
+                NavigationLearning.RecordFrontierAttempt(
+                    name, worldKey, preferredX, preferredY, routeFound: false);
                 continue;
+            }
 
-            queuedExplore = BrainHttp.SetOrder(name, "explore", preferredX, cy, state.CurrentStage, 900);
+            queuedExplore = BrainHttp.SetOrder(
+                name, "explore", preferredX, preferredY, state.CurrentStage, 900);
             if (queuedExplore)
-                LogHybrid(name, $"explore surface-reachable ground ({preferredX},{cy})");
+            {
+                NavigationLearning.RecordFrontierAttempt(
+                    name, worldKey, preferredX, preferredY, routeFound: true);
+                LogHybrid(name,
+                    $"explore frontier ({preferredX},{preferredY}) score={frontier.Score:0.0} routePoints={exploreRoute.Waypoints.Count}");
+            }
             break;
         }
 
         if (!queuedExplore &&
-            BrainHttp.SetOrder(name, "rest", 0, 0, "no-reachable-explore-ground", 300))
-            LogHybrid(name, $"explore paused: no reachable supported ground near ({preferredX},{cy})");
+            BrainHttp.SetOrder(name, "rest", 0, 0, "no-reachable-explore-frontier", 300))
+            LogHybrid(name,
+                $"explore paused: no reachable frontier near ({preferredX},{preferredY}) after {frontiers.Count} candidates");
     }
 
     private static void LogHybrid(string name, string message)

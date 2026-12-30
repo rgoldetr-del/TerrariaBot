@@ -37,6 +37,12 @@ Long goals are split into bounded 96-tile planning segments. At an intermediate 
 
 A missing route is retried at most three times; a route that makes no physical progress is replanned up to four times. When either budget is exhausted the manager releases movement keys and reports the order as blocked. The needs planner then skips that target and its nearby resource area for one minute, filtering blocked candidates before the per-tick search cap, so a wall or unreachable tree does not hide the next reachable resource.
 
+## Navigation memory and exploration
+
+The controller records a landing only after live telemetry confirms that a waypoint was reached. Failed jump/fall/drop landings and stalled waypoints are recorded separately from successful ones. Memory is scoped to the bot and world name/dimensions, persisted atomically, bounded in size, and flushed during plugin shutdown. Recently failed landing surfaces receive a temporary bounded route-cost penalty; successful use reduces that penalty and earns a small preference. Memory never turns a wall, lava tile, missing support, or unsafe trajectory into a valid edge.
+
+Exploration uses a deterministic frontier list around the current pose, in both horizontal directions and across several height bands. Candidate scoring deprioritizes recently attempted, failed, and visited coordinates. Each candidate must still pass the production surface planner before an explore order is issued. Unreachable candidates are remembered as attempts, and completed explore destinations are marked visited so the next decision can choose a different sector.
+
 Gather range uses the same seven-tile axis-aligned range as the action controller. A gather route ends at any reachable, grounded stance inside that range rather than requiring the character to stand beside the resource's tile.
 
 ## Verification boundary

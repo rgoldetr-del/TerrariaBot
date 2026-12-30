@@ -36,6 +36,7 @@ internal static class Program
             ("jump waypoint recovers from intermediate landing", TestJumpLandingOnIntermediateSurface),
             ("adapter input-block semantics", TestInputBlockSemantics),
             ("bounded route recovery budgets", TestRecoveryBudgets),
+            ("persistent navigation learning and frontier novelty", TestNavigationLearning),
             ("work-order interruption policy", TestWorkInterruptionPolicy),
             ("hotbar selection policy", TestHotbarSelectionPolicy)
         };
@@ -678,6 +679,80 @@ internal static class Program
         Require(!GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(3) &&
                 GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(4),
             "stuck physical routes must stop after the configured bounded recovery budget");
+    }
+
+    private static void TestNavigationLearning()
+    {
+        DateTime now = new(2026, 12, 31, 12, 0, 0, DateTimeKind.Utc);
+        var store = new NavigationLearningStore(rootPath: null);
+        const string world = "world-a|4200x1200";
+
+        float initial = store.GetSnapshot("bot-a", world)
+            .GetLandingCostAdjustment(160f, 320f, "Fall", now);
+        Require(initial == 0f, "unknown landing surfaces must not alter route costs");
+
+        store.RecordLandingOutcome("bot-a", world, 160f, 320f, "Fall", success: false, utcNow: now);
+        float failed = store.GetSnapshot("bot-a", world)
+            .GetLandingCostAdjustment(160f, 320f, "Fall", now);
+        Require(failed == 8f, "a recently failed landing must receive a bounded positive penalty");
+
+        float decayed = store.GetSnapshot("bot-a", world)
+            .GetLandingCostAdjustment(160f, 320f, "Fall", now.AddHours(2));
+        Require(decayed == 0f, "old failures must decay instead of permanently blacklisting a surface");
+
+        store.RecordLandingOutcome("bot-a", world, 160f, 320f, "Fall", success: true, utcNow: now);
+        float recovered = store.GetSnapshot("bot-a", world)
+            .GetLandingCostAdjustment(160f, 320f, "Fall", now);
+        Require(recovered < 0f, "successful use must earn a small route-cost preference and clear one failure");
+
+        NavigationFrontierCandidate[] initialFrontiers = store.GetFrontierCandidates(
+            "bot-a", world, 100, 200).ToArray();
+        Require(initialFrontiers.Length >= 60,
+            "frontier planning must expose candidates in both directions and multiple height bands");
+        NavigationFrontierCandidate selected = initialFrontiers[0];
+
+        store.RecordFrontierAttempt(
+            "bot-a", world, selected.X, selected.Y, routeFound: false, utcNow: now);
+        NavigationFrontierCandidate[] afterFailure = store.GetFrontierCandidates(
+            "bot-a", world, 100, 200).ToArray();
+        Require(afterFailure[0].X != selected.X || afterFailure[0].Y != selected.Y,
+            "a recently unreachable frontier must be deprioritized");
+
+        store.RecordFrontierVisited("bot-a", world, selected.X, selected.Y, now);
+        NavigationFrontierCandidate[] afterVisit = store.GetFrontierCandidates(
+            "bot-a", world, 100, 200).ToArray();
+        Require(afterVisit[0].X != selected.X || afterVisit[0].Y != selected.Y,
+            "a completed frontier must be deprioritized on the next exploration decision");
+
+        float otherBot = store.GetSnapshot("bot-b", world)
+            .GetLandingCostAdjustment(160f, 320f, "Fall", now);
+        float otherWorld = store.GetSnapshot("bot-a", "world-b|4200x1200")
+            .GetLandingCostAdjustment(160f, 320f, "Fall", now);
+        Require(otherBot == 0f && otherWorld == 0f,
+            "learning must be isolated by bot identity and world identity");
+
+        string root = Path.Combine(Path.GetTempPath(), "TerrariaBotNavigationTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var persistent = new NavigationLearningStore(root);
+            persistent.RecordLandingOutcome("persisted", world, 240f, 400f, "Jump", true, now);
+            persistent.SaveAll();
+
+            var restored = new NavigationLearningStore(root);
+            float restoredAdjustment = restored.GetSnapshot("persisted", world)
+                .GetLandingCostAdjustment(240f, 400f, "Jump", now);
+            Require(restoredAdjustment < 0f,
+                "successful landing knowledge must survive a store reload");
+            float otherWorldAdjustment = restored.GetSnapshot("persisted", "different-world")
+                .GetLandingCostAdjustment(240f, 400f, "Jump", now);
+            Require(otherWorldAdjustment == 0f,
+                "a saved world map must not leak into a different world");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
     }
 
     private static void TestWorkInterruptionPolicy()

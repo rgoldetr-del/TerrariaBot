@@ -144,7 +144,8 @@ internal static class SurfaceNavigator
         float targetY,
         float rangeX,
         float rangeY,
-        out string diagnostic)
+        out string diagnostic,
+        NavigationLearningSnapshot? learning = null)
     {
         diagnostic = "invalid input";
         if (player == null || player.width <= 0 || player.height <= 0 ||
@@ -315,7 +316,9 @@ internal static class SurfaceNavigator
                         case SurfaceMoveKind.Climb: climbEdges++; break;
                     }
 
-                    float tentative = costs[currentIndex] + moveCost;
+                    float learningAdjustment = learning?.GetLandingCostAdjustment(
+                        next.X, next.FootY, move.ToString()) ?? 0f;
+                    float tentative = costs[currentIndex] + Math.Max(1f, moveCost + learningAdjustment);
                     if (tentative >= costs[nextIndex])
                         continue;
 

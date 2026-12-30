@@ -720,6 +720,15 @@ internal static class GenuineClientManager
             done = true;
         }
 
+        if (order.Kind == "explore")
+        {
+            string worldKey = NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY);
+            if (done && string.Equals(state, "done", StringComparison.OrdinalIgnoreCase))
+                NavigationLearning.RecordFrontierVisited(entry.Name, worldKey, order.X, order.Y);
+            else if (string.Equals(state, "blocked", StringComparison.OrdinalIgnoreCase))
+                NavigationLearning.RecordFrontierFailure(entry.Name, worldKey, order.X, order.Y);
+        }
+
         LogDriveDiagnostics(
             entry, order, input, body,
             clientX, clientY, clientVelocityX, clientVelocityY,
@@ -804,6 +813,12 @@ internal static class GenuineClientManager
                 clientFeetY,
                 activeWaypoint.FootY))
             {
+                NavigationLearning.RecordLandingOutcome(
+                    entry.Name,
+                    NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY),
+                    activeWaypoint.CenterX, activeWaypoint.FootY,
+                    activeWaypoint.MoveKind.ToString(), success: false);
+
                 if (GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(entry.RouteReplans))
                 {
                     entry.Route = null;
@@ -858,6 +873,12 @@ internal static class GenuineClientManager
                 reached &= Math.Abs(clientVelocityY) < 1.5f || Math.Abs(dy) <= 8f;
             if (!reached)
                 break;
+
+            if (waypoint.MoveKind != SurfaceMoveKind.RunUp)
+                NavigationLearning.RecordLandingOutcome(
+                    entry.Name,
+                    NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY),
+                    waypoint.CenterX, waypoint.FootY, waypoint.MoveKind.ToString(), success: true);
 
             entry.RouteIndex++;
             entry.RouteLastProgressUtcTicks = now.Ticks;
@@ -929,6 +950,16 @@ internal static class GenuineClientManager
 
         if (now.Ticks - entry.RouteLastProgressUtcTicks > TimeSpan.FromMilliseconds(2600).Ticks)
         {
+            if (entry.RouteIndex < entry.Route.Count)
+            {
+                SurfaceWaypoint failedWaypoint = entry.Route[entry.RouteIndex];
+                NavigationLearning.RecordLandingOutcome(
+                    entry.Name,
+                    NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY),
+                    failedWaypoint.CenterX, failedWaypoint.FootY,
+                    failedWaypoint.MoveKind.ToString(), success: false);
+            }
+
             if (GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(entry.RouteReplans))
             {
                 entry.Route = null;
@@ -1053,7 +1084,9 @@ internal static class GenuineClientManager
         SurfaceRouteResult? result = SurfaceNavigator.FindRoute(
             player, clientX, clientY, clientVelocityX, clientVelocityY,
             target.X * 16f + 8f, target.Y * 16f + 8f, rangeX, rangeY,
-            out string routeDiagnostic);
+            out string routeDiagnostic,
+            NavigationLearning.GetSnapshot(
+                entry.Name, NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY)));
         List<SurfaceWaypoint>? waypoints = result?.Waypoints.ToList();
 
         entry.Route = waypoints;
