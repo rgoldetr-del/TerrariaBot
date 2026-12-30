@@ -25,6 +25,7 @@ internal static class Program
             ("route terminal waypoint arrival envelope", TestRouteTerminalRange),
             ("waypoint distance progress detection", TestWaypointDistanceProgress),
             ("fall waypoint walks off solid support", TestFallWalkOffEdge),
+            ("jump waypoint recovers from intermediate landing", TestJumpLandingOnIntermediateSurface),
             ("adapter input-block semantics", TestInputBlockSemantics),
             ("bounded route recovery budgets", TestRecoveryBudgets),
             ("work-order interruption policy", TestWorkInterruptionPolicy),
@@ -232,7 +233,10 @@ internal static class Program
             "a same-height jump with a real horizontal gap must remain enabled");
         Require(GenuineClientSteering.ShouldRequestWaypointJump(
                 jumpWaypoint: true, grounded: true, deltaX: 0f, deltaY: -48f),
-            "a jump to a vertically separated landing surface must remain enabled");
+            "a jump to a higher landing surface must remain enabled");
+        Require(!GenuineClientSteering.ShouldRequestWaypointJump(
+                jumpWaypoint: true, grounded: true, deltaX: 6f, deltaY: 48f),
+            "after landing on a higher intermediate surface, the controller must walk off toward a lower waypoint instead of jumping in place");
         Require(!GenuineClientSteering.ShouldRequestWaypointJump(
                 jumpWaypoint: false, grounded: true, deltaX: 48f, deltaY: 0f),
             "non-jump waypoints must never request Jump");
@@ -300,6 +304,22 @@ internal static class Program
             "repeating the same jump arc must not count as new waypoint progress");
         Require(GenuineClientSteering.IsMeaningfulWaypointProgress(float.PositiveInfinity, 100f),
             "the first finite waypoint distance must initialize progress tracking");
+    }
+
+    private static void TestJumpLandingOnIntermediateSurface()
+    {
+        Require(GenuineClientSteering.ShouldWalkOffEdgeForFall(
+                grounded: true,
+                currentCenterY: 3723f,
+                targetCenterY: 3771f,
+                horizontalDelta: 6f),
+            "a grounded player on an unexpectedly higher surface must move off support toward the lower jump waypoint");
+        Require(!GenuineClientSteering.ShouldWalkOffEdgeForFall(
+                grounded: false,
+                currentCenterY: 3723f,
+                targetCenterY: 3771f,
+                horizontalDelta: 6f),
+            "edge departure must stop applying once the player is airborne");
     }
 
     private static void TestFallWalkOffEdge()
