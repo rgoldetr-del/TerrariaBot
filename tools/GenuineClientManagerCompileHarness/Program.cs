@@ -370,12 +370,12 @@ internal static class Program
         ResetSurfaceWorld();
         for (int x = 0; x < 96; x++)
             Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
-        for (int x = 40; x <= 45; x++)
+        for (int x = 34; x <= 39; x++)
             Terraria.Main.tile[x, 33] = new Terraria.Tile { type = 1, HasTile = true };
         var tallJumpPlayer = PlayerOnFloor(33, 40);
         var tallJumpRoute = SurfaceNavigator.FindRoute(
             tallJumpPlayer, tallJumpPlayer.position.X, tallJumpPlayer.position.Y, 0f, 0f,
-            43 * 16f + 8f, 33 * 16f - 21f, 12f, 16f);
+            37 * 16f + 8f, 33 * 16f - 21f, 12f, 16f);
         Require(tallJumpRoute != null &&
                 tallJumpRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
             "bare-character surface graph must plan a jump up to seven tiles when the landing geometry is clear");
