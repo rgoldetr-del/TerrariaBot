@@ -436,7 +436,7 @@ internal static class SurfaceNavigator
     {
         float drop = to.FootY - from.FootY;
         float dx = to.X - from.X;
-        float frames = Math.Sqrt(2f * drop / GravityEnvelope);
+        float frames = (float)Math.Sqrt(2f * drop / GravityEnvelope);
         if (frames <= 0f || frames > 48f || Math.Abs(dx) > RunSpeedEnvelope * frames + 12f)
             return false;
 
