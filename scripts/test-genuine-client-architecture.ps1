@@ -192,6 +192,9 @@ try {
         }
     }
     if ($manager -notmatch 'SurfaceNavigator\.FindRoute' -or
+        $manager -notmatch 'RoutePlanFailures' -or
+        $manager -notmatch 'RouteTerminalFailure' -or
+        $manager -notmatch 'route blocked after' -or
         $manager -notmatch 'SurfaceWaypoint' -or
         $manager -notmatch 'jumpRequested' -or
         $manager -notmatch 'GenuineClientSteering\.IsRunUpReady' -or
@@ -203,6 +206,8 @@ try {
         throw 'Genuine client movement must execute surface waypoints using live telemetry, speed-gated run-ups, and real directional/jump/drop inputs.'
     }
     if ($steering -notmatch 'MinimumRunUpLaunchSpeed = 2.5f' -or
+        $steering -notmatch 'MaxRoutePlanFailures = 3' -or
+        $steering -notmatch 'MaxStuckRouteReplans = 4' -or
         $steering -notmatch 'horizontalVelocity \* launchDirection >= MinimumRunUpLaunchSpeed' -or
         $steering -notmatch 'deltaToLaunch \* launchDirection < -RunUpOvershootTolerance') {
         throw 'Run-up movement must reach the planned take-off marker at launch speed and correct overshoots.'

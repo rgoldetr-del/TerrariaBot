@@ -72,6 +72,8 @@ internal static class GenuineClientManager
         internal float RouteLastProgressX;
         internal float RouteLastProgressY;
         internal int RouteReplans;
+        internal int RoutePlanFailures;
+        internal bool RouteTerminalFailure;
         internal DateTime DropPulseUntilUtc;
         internal DateTime NextDropUtc;
     }
@@ -471,6 +473,13 @@ internal static class GenuineClientManager
             return;
         }
 
+        if (order.Seq != entry.LastReportedOrderSeq)
+        {
+            entry.RoutePlanFailures = 0;
+            entry.RouteTerminalFailure = false;
+            entry.RoutePlanned = false;
+        }
+
         AdapterInput input;
         int? aimX = null;
         int? aimY = null;
@@ -504,11 +513,13 @@ internal static class GenuineClientManager
                 entry, body, clientX, clientY, clientVelocityX, clientVelocityY,
                 order.Kind, target, approach: false, horizontalStopDistance: 20f,
                 now, out routeInput, out routeArrived);
-            done |= routeArrived;
+            bool terminalBlock = !done && !routeArrived && entry.RouteTerminalFailure;
+            done |= routeArrived || terminalBlock;
             input = done ? default : routeOk ? routeInput : default;
-            state = done ? "done" : routeOk
-                ? (input.Left || input.Right || input.Jump ? "moving" : "acting")
-                : "blocked";
+            state = routeArrived ? "done" : terminalBlock ? "blocked" :
+                done ? "done" : routeOk
+                    ? (input.Left || input.Right || input.Jump ? "moving" : "acting")
+                    : "blocked";
             action = done ? "idle" : "walking";
         }
         else if (order.Kind is "fight" or "attack")
@@ -545,15 +556,17 @@ internal static class GenuineClientManager
                         approach: false, horizontalStopDistance: 170f,
                         now, out routeInput, out _);
 
-                    input = inRange ? default : routeOk ? routeInput : default;
+                    bool terminalBlock = !inRange && entry.RouteTerminalFailure;
+                    done = terminalBlock;
+                    input = inRange || terminalBlock ? default : routeOk ? routeInput : default;
                     input = input with { UseItem = inRange };
                     aimX = (int)Math.Floor(npc.Center.X / 16f);
                     aimY = (int)Math.Floor(npc.Center.Y / 16f);
                     if (GenuineClientSteering.ShouldSelectHotbar(
                         entry.LastHotbarOrderSeq, entry.LastHotbarSlot, order.Seq, weaponSlot))
                         hotbar = weaponSlot + 1;
-                    state = inRange ? "acting" : routeOk ? "moving" : "blocked";
-                    action = inRange ? "fighting" : "walking";
+                    state = inRange ? "acting" : terminalBlock ? "blocked" : routeOk ? "moving" : "blocked";
+                    action = inRange ? "fighting" : terminalBlock ? "blocked" : "walking";
                 }
             }
         }
@@ -588,15 +601,17 @@ internal static class GenuineClientManager
                         "gather", new Microsoft.Xna.Framework.Point(order.X, order.Y),
                         approach: true, horizontalStopDistance: 88f,
                         now, out routeInput, out _);
-                    input = inReach ? default : routeOk ? routeInput : default;
+                    bool terminalBlock = !inReach && entry.RouteTerminalFailure;
+                    done = terminalBlock;
+                    input = inReach || terminalBlock ? default : routeOk ? routeInput : default;
                     input = input with { UseItem = inReach };
                     aimX = order.X;
                     aimY = order.Y;
                     if (GenuineClientSteering.ShouldSelectHotbar(
                         entry.LastHotbarOrderSeq, entry.LastHotbarSlot, order.Seq, toolSlot))
                         hotbar = toolSlot + 1;
-                    state = inReach ? "acting" : routeOk ? "moving" : "blocked";
-                    action = inReach ? "mining" : "walking";
+                    state = inReach ? "acting" : terminalBlock ? "blocked" : routeOk ? "moving" : "blocked";
+                    action = inReach ? "mining" : terminalBlock ? "blocked" : "walking";
                 }
             }
         }
@@ -648,6 +663,8 @@ internal static class GenuineClientManager
         if (targetChanged)
         {
             entry.RouteReplans = 0;
+            entry.RoutePlanFailures = 0;
+            entry.RouteTerminalFailure = false;
             PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
                 kind, target, approach, now);
         }
@@ -658,7 +675,7 @@ internal static class GenuineClientManager
                 kind, target, approach, now);
         }
 
-        if (entry.Route == null)
+        if (entry.RouteTerminalFailure || entry.Route == null)
             return false;
 
         // Consume waypoints by physical position, not by tile-center proximity.
@@ -697,6 +714,8 @@ internal static class GenuineClientManager
             entry.RouteLastProgressX = clientCenterX;
             entry.RouteLastProgressY = clientCenterY;
             entry.DropPulseUntilUtc = DateTime.MinValue;
+            if (waypoint.MoveKind == SurfaceMoveKind.DropThrough)
+                entry.NextDropUtc = DateTime.MinValue;
         }
 
         if (entry.RouteIndex >= entry.Route.Count)
@@ -736,10 +755,12 @@ internal static class GenuineClientManager
         }
         else if (now.Ticks - entry.RouteLastProgressUtcTicks > TimeSpan.FromMilliseconds(2600).Ticks)
         {
-            if (entry.RouteReplans >= 4)
+            if (GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(entry.RouteReplans))
             {
                 entry.Route = null;
+                entry.RouteTerminalFailure = true;
                 entry.RouteLastPlanUtcTicks = now.Ticks;
+                Plugin.Log($"[genuine-client] route blocked after {entry.RouteReplans} recovery replans name='{entry.Name}' kind='{kind}' target=({target.X},{target.Y})");
                 return false;
             }
 
@@ -833,6 +854,20 @@ internal static class GenuineClientManager
         List<SurfaceWaypoint>? waypoints = result?.Waypoints.ToList();
 
         entry.Route = waypoints;
+        if (result == null)
+        {
+            entry.RoutePlanFailures++;
+            if (GenuineClientSteering.ShouldTerminateRouteAfterPlanningFailure(entry.RoutePlanFailures))
+            {
+                entry.RouteTerminalFailure = true;
+                Plugin.Log($"[genuine-client] route blocked after {entry.RoutePlanFailures} planning attempts name='{entry.Name}' kind='{kind}' target=({target.X},{target.Y})");
+            }
+        }
+        else
+        {
+            entry.RoutePlanFailures = 0;
+            entry.RouteTerminalFailure = false;
+        }
         entry.RouteIndex = 0;
         entry.RoutePlanned = true;
         entry.RouteKind = kind;

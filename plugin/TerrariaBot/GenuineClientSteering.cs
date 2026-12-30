@@ -28,6 +28,14 @@ internal static class GenuineClientSteering
     private const float MinimumRunUpLaunchSpeed = 2.5f;
     private const float RunUpLaunchTolerance = 18f;
     private const float RunUpOvershootTolerance = 6f;
+    internal const int MaxRoutePlanFailures = 3;
+    internal const int MaxStuckRouteReplans = 4;
+
+    internal static bool ShouldTerminateRouteAfterPlanningFailure(int failures)
+        => failures >= MaxRoutePlanFailures;
+
+    internal static bool ShouldTerminateRouteAfterStuckReplan(int replanAttempts)
+        => replanAttempts >= MaxStuckRouteReplans;
 
     internal static bool IsRunUpReady(
         float deltaToLaunch,

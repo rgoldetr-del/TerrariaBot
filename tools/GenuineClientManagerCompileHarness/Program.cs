@@ -203,6 +203,13 @@ internal static class Program
             "updated gather args must reselect a changed tool slot even with the same order seq");
         Require(GenuineClientSteering.ShouldSelectHotbar(9, 2, 10, 2),
             "a new order must select its hotbar slot even when the slot is unchanged");
+
+        Require(!GenuineClientSteering.ShouldTerminateRouteAfterPlanningFailure(2) &&
+                GenuineClientSteering.ShouldTerminateRouteAfterPlanningFailure(3),
+            "a route with no valid graph path must stop retrying after three failed plans");
+        Require(!GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(3) &&
+                GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(4),
+            "a stalled physical route must stop after its bounded recovery budget");
     }
 
     private static void RunGatherSurfaceApproachSelfTest()
