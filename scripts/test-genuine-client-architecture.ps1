@@ -100,6 +100,9 @@ try {
     if ($mobilityRunner -notmatch 'player\.Update\(session\.PlayerSlot\)' -or
         $mobilityRunner -notmatch 'SurfaceNavigator\.FindRoute' -or
         $mobilityRunner -notmatch 'GenuineClientSteering\.Compute' -or
+        $mobilityRunner -notmatch 'snapshot\.CopyFrom\(target\)' -or
+        $mobilityRunner -notmatch 'backup\.Target\.CopyFrom\(backup\.Snapshot\)' -or
+        $mobilityRunner -notmatch 'vanillaTile\.ClearEverything\(\)' -or
         $mobilityRunner -match 'player\.position\s*=' -or
         $mobilityRunner -match 'player\.velocity\s*=' -or
         $mobilityRunner -match 'Terraria\.exe|Process\.Start') {

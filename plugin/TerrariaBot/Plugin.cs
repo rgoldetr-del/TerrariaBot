@@ -44,6 +44,8 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     {
         if (disposing)
         {
+            try { MobilityTestRunner.Stop(); }
+            catch (Exception ex) { Log($"[mobility-test] cleanup during plugin unload failed: {ex}"); }
             GeneralHooks.ReloadEvent -= ReloadConfig;
             ServerApi.Hooks.ServerJoin.Deregister(this, OnServerJoin);
             ServerApi.Hooks.GameUpdate.Deregister(this, OnGameUpdate);

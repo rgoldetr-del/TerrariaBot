@@ -107,7 +107,8 @@ internal static class MobilityTestRunner
         internal float GoalY;
         internal float StartX;
         internal float StartY;
-        internal float DropPulseUntilTick;
+        internal int DropPulseUntilTick;
+        internal int NextDropPulseTick;
         internal bool NeedsScenarioSetup = true;
         internal bool RouteFound;
         internal string RouteDiagnostic = "";
@@ -361,6 +362,7 @@ internal static class MobilityTestRunner
         session.LastProgressY = startFootY;
         session.SteeringMemory = new GenuineSteeringMemory(DateTime.MinValue, false, false, DateTime.MinValue);
         session.DropPulseUntilTick = 0;
+        session.NextDropPulseTick = 0;
         session.NeedsScenarioSetup = false;
 
         SurfaceRouteResult? route = SurfaceNavigator.FindRoute(
@@ -556,8 +558,13 @@ internal static class MobilityTestRunner
 
         if (next.MoveKind == SurfaceMoveKind.DropThrough)
         {
-            if (grounded && session.ScenarioTicks >= session.DropPulseUntilTick)
+            // Press Down+Jump briefly, then wait for a fresh grounded observation
+            // before pulsing again. Do not hold the one-way-platform input down.
+            if (grounded && session.ScenarioTicks >= session.NextDropPulseTick)
+            {
                 session.DropPulseUntilTick = session.ScenarioTicks + 2;
+                session.NextDropPulseTick = session.ScenarioTicks + 18;
+            }
 
             AdapterInput fall = SteerTowardWaypoint(session, next, centerX, grounded, jumpRequested: false);
             bool drop = session.ScenarioTicks < session.DropPulseUntilTick;
