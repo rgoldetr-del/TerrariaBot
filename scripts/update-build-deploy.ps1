@@ -112,10 +112,24 @@ function Read-PluginConfig {
         throw "GenuineClientLauncherPath должен указывать на ClientLauncher.exe, сейчас: $launcher"
     }
 
+    $gameDirectory = ''
+    $gameDirectoryProperty = $config.PSObject.Properties |
+        Where-Object { $_.Name -ieq "GenuineClientGameDirectory" } |
+        Select-Object -First 1
+    if ($null -ne $gameDirectoryProperty -and
+        -not [string]::IsNullOrWhiteSpace([string]$gameDirectoryProperty.Value)) {
+        $gameDirectory = [string]$gameDirectoryProperty.Value
+        if (-not [IO.Path]::IsPathRooted($gameDirectory)) {
+            $gameDirectory = Join-Path (Split-Path -Parent $Path) $gameDirectory
+        }
+        $gameDirectory = [IO.Path]::GetFullPath($gameDirectory)
+    }
+
     return [pscustomobject]@{
         ConfigPath = (Resolve-Path -LiteralPath $Path).Path
         LauncherPath = $launcher
         RuntimeDirectory = (Split-Path -Parent $launcher)
+        GameDirectory = $gameDirectory
     }
 }
 
@@ -590,6 +604,9 @@ try {
     Write-Host "Plugin config:  $($clientConfig.ConfigPath)"
     Write-Host "ClientLauncher: $($clientConfig.LauncherPath)"
     Write-Host "Runtime dir:    $runtimeDirectory"
+    if (-not [string]::IsNullOrWhiteSpace($clientConfig.GameDirectory)) {
+        Write-Host "Game dir:       $($clientConfig.GameDirectory)"
+    }
 
     $serverProcesses = @(Get-Process -Name "TShock.Server" -ErrorAction SilentlyContinue)
     if ($serverProcesses.Count -gt 0) {
@@ -628,11 +645,26 @@ try {
 
     $engineApiOutput = Join-Path $repoRoot "local\tests\engine-api"
     $engineProbeScript = Join-Path $repoRoot "tests\run-engine-api-probe.ps1"
-    & $engineProbeScript -ServerAssemblyPath $otapiPath -AdditionalSearchDirectories @(
-        (Join-Path $TShockRoot "bin"),
-        (Join-Path $TShockRoot "ServerPlugins"),
-        $TShockRoot
-    )
+    $engineProbeArguments = @{
+        ServerAssemblyPath = $otapiPath
+        AdditionalSearchDirectories = @(
+            (Join-Path $TShockRoot "bin"),
+            (Join-Path $TShockRoot "ServerPlugins"),
+            $TShockRoot
+        )
+    }
+    $configuredClientExe = ''
+    if (-not [string]::IsNullOrWhiteSpace($clientConfig.GameDirectory)) {
+        $candidateClientExe = Join-Path $clientConfig.GameDirectory 'Terraria.exe'
+        if (Test-Path -LiteralPath $candidateClientExe -PathType Leaf) {
+            $configuredClientExe = (Resolve-Path -LiteralPath $candidateClientExe).Path
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($configuredClientExe)) {
+        $engineProbeArguments.ClientAssemblyPath = $configuredClientExe
+    }
+
+    & $engineProbeScript @engineProbeArguments
     if ($LASTEXITCODE -ne 0) {
         throw "Анализ API vanilla Terraria/OTAPI завершился с кодом $LASTEXITCODE."
     }
@@ -644,10 +676,16 @@ try {
         throw "Подробный IL-анализ движка завершился с кодом $LASTEXITCODE."
     }
 
-    $extractClientInputScript = Join-Path $repoRoot "tests\extract-client-input-lifecycle.ps1"
-    & $extractClientInputScript
-    if ($LASTEXITCODE -ne 0) {
-        throw "Извлечение client-input lifecycle завершилось с кодом $LASTEXITCODE."
+    $clientProbeReport = Join-Path $engineApiOutput 'Terraria-1.4.6.2.json'
+    if (Test-Path -LiteralPath $clientProbeReport -PathType Leaf) {
+        $extractClientInputScript = Join-Path $repoRoot "tests\extract-client-input-lifecycle.ps1"
+        & $extractClientInputScript
+        if ($LASTEXITCODE -ne 0) {
+            throw "Извлечение client-input lifecycle завершилось с кодом $LASTEXITCODE."
+        }
+    }
+    else {
+        Write-Warning "Клиентская Terraria.exe не найдена в GenuineClientGameDirectory или стандартном Steam-каталоге; пропускаю только клиентский IL-отчёт. Серверный OTAPI-анализ остаётся обязательным."
     }
 
     $extractMobilityScript = Join-Path $repoRoot "tests\extract-mobility-engine-context.ps1"
