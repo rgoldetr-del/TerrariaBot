@@ -255,20 +255,11 @@ internal static class SurfaceNavigator
                         continue;
 
                     float footY = supportY * 16f + surfaceOffset;
-                    if (slope)
-                    {
-                        // The body must clear the highest point of the slope
-                        // underneath its complete width, not merely the point
-                        // below its center. Terraria collides the full player box.
-                        float localLeft = Math.Clamp(left - tileLeft, 0.25f, 15.75f);
-                        float localRight = Math.Clamp(right - tileLeft, 0.25f, 15.75f);
-                        footY = tile.Shape == NavigationTileShape.SlopeDownRight
-                            ? supportY * 16f + localLeft
-                            : supportY * 16f + 16f - localRight;
-                    }
                     if (!WorldGen.InWorld(supportX, supportY, 2))
                         continue;
 
+                    footY = HighestSurfaceUnderHitbox(
+                        map, centerX, player.width, footY);
                     var candidate = new Node(centerX, footY, supportX, supportY, platform, false, slope);
                     if (!HasStableSupport(player, map, candidate))
                         continue;
@@ -691,6 +682,62 @@ internal static class SurfaceNavigator
                 // stable gravity-facing walking surfaces.
                 return false;
         }
+    }
+
+    private static float HighestSurfaceUnderHitbox(
+        NavigationMap map,
+        float centerX,
+        int playerWidth,
+        float candidateFootY)
+    {
+        float left = centerX - playerWidth * 0.5f;
+        float right = centerX + playerWidth * 0.5f;
+        int minX = (int)Math.Floor(left / 16f);
+        int maxX = (int)Math.Floor((right - 0.001f) / 16f);
+        int minY = (int)Math.Floor((candidateFootY - WalkHeightDelta - 4f) / 16f);
+        int maxY = (int)Math.Floor((candidateFootY + 4f) / 16f);
+        float highest = candidateFootY;
+
+        for (int x = minX; x <= maxX; x++)
+        {
+            float tileLeft = x * 16f;
+            float overlapLeft = Math.Max(left, tileLeft);
+            float overlapRight = Math.Min(right, tileLeft + 16f);
+            if (overlapRight <= overlapLeft)
+                continue;
+
+            for (int y = minY; y <= maxY; y++)
+            {
+                NavigationTile tile = map.Get(x, y);
+                if (!TryGetSurfaceOffset(
+                    tile, (overlapLeft + overlapRight) * 0.5f - tileLeft,
+                    out float offset, out _, out _))
+                    continue;
+
+                float localContact = tile.Shape switch
+                {
+                    NavigationTileShape.SlopeDownRight =>
+                        Math.Clamp(overlapLeft - tileLeft, 0.25f, 15.75f),
+                    NavigationTileShape.SlopeDownLeft =>
+                        Math.Clamp(overlapRight - tileLeft, 0.25f, 15.75f),
+                    _ => Math.Clamp(centerX - tileLeft, 0.25f, 15.75f)
+                };
+                if (tile.Shape is NavigationTileShape.SlopeDownRight or NavigationTileShape.SlopeDownLeft)
+                {
+                    if (tile.Shape == NavigationTileShape.SlopeDownRight)
+                        offset = localContact;
+                    else
+                        offset = 16f - localContact;
+                }
+
+                float surfaceY = y * 16f + offset;
+                if (surfaceY < highest &&
+                    candidateFootY - surfaceY <= WalkHeightDelta + 4f)
+                    highest = surfaceY;
+            }
+        }
+
+        return highest;
     }
 
     private static bool HasStableSupport(Player player, NavigationMap map, Node node)
