@@ -36,6 +36,9 @@ internal static class GenuineClientSteering
     internal static bool ShouldTerminateRouteAfterStuckReplan(int replanAttempts)
         => replanAttempts >= MaxStuckRouteReplans;
 
+    internal static bool IsAdapterInputBlocked(string status)
+        => string.Equals(status, "blocked", StringComparison.OrdinalIgnoreCase);
+
     internal static bool IsRunUpReady(
         float deltaToLaunch,
         float footDelta,
