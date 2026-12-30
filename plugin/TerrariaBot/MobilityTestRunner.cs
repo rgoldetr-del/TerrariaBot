@@ -237,6 +237,16 @@ internal static class MobilityTestRunner
         {
             for (int tileY = 1; tileY <= 7; tileY++)
                 SetSolid(x + 12, y - tileY);
+        }),
+        new("M035-short-lava-gap", 30, true, static (x, y) =>
+        {
+            for (int offset = 12; offset < 16; offset++)
+                SetLava(x + offset, y);
+        }),
+        new("M036-unreachable-lava-lake", 46, false, static (x, y) =>
+        {
+            for (int offset = 10; offset < 25; offset++)
+                SetLava(x + offset, y);
         })
     ];
 
@@ -873,6 +883,15 @@ internal static class MobilityTestRunner
     {
         for (int x = originX + offset; x < originX + offset + length; x++)
             SetTile(Main.tile[x, floorY] ?? throw new InvalidOperationException($"null tile at ({x},{floorY})"), false);
+    }
+
+    private static void SetLava(int x, int y)
+    {
+        ITile tile = Main.tile[x, y]
+            ?? throw new InvalidOperationException($"null tile at ({x},{y})");
+        tile.ClearEverything();
+        SetTileValue(tile, "liquid", byte.MaxValue);
+        SetTileValue(tile, "liquidType", (byte)1);
     }
 
     private static void SetRopeColumn(int x, int topY, int bottomY)
