@@ -221,6 +221,8 @@ internal static class Program
             .OrderBy(reference => reference.Name, StringComparer.Ordinal)
             .ToArray();
 
+        CallSiteReport[] relevantCallSites = FindRelevantCallSites(module);
+
         return new AssemblyReport(
             path,
             assemblyName,
@@ -231,7 +233,65 @@ internal static class Program
             module.Runtime.ToString(),
             DateTimeOffset.UtcNow,
             typeReports.ToArray(),
-            references);
+            references,
+            relevantCallSites);
+    }
+
+    private static CallSiteReport[] FindRelevantCallSites(ModuleDefinition module)
+    {
+        var callSites = new List<CallSiteReport>();
+
+        foreach (TypeDefinition callerType in EnumerateTypes(module.Types))
+        {
+            foreach (MethodDefinition callerMethod in callerType.Methods)
+            {
+                if (!callerMethod.HasBody)
+                    continue;
+
+                foreach (Instruction instruction in callerMethod.Body.Instructions)
+                {
+                    if (instruction.Operand is not MethodReference target ||
+                        !IsRelevantCallTarget(target))
+                        continue;
+
+                    callSites.Add(new CallSiteReport(
+                        callerType.FullName,
+                        callerMethod.FullName,
+                        target.FullName));
+                }
+            }
+        }
+
+        return callSites
+            .OrderBy(site => site.TargetMethod, StringComparer.Ordinal)
+            .ThenBy(site => site.CallerType, StringComparer.Ordinal)
+            .ThenBy(site => site.CallerMethod, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    private static IEnumerable<TypeDefinition> EnumerateTypes(IEnumerable<TypeDefinition> types)
+    {
+        foreach (TypeDefinition type in types)
+        {
+            yield return type;
+
+            foreach (TypeDefinition nestedType in EnumerateTypes(type.NestedTypes))
+                yield return nestedType;
+        }
+    }
+
+    private static bool IsRelevantCallTarget(MethodReference target)
+    {
+        if (target.DeclaringType.FullName == "Terraria.Player" &&
+            target.Name == "Update")
+            return true;
+
+        if (target.DeclaringType.FullName != "Terraria.Main")
+            return false;
+
+        return target.Name is "Update" or "DoUpdate" or "DoUpdateInWorld" or
+            "ShouldUpdateEntities" or "UpdatePlayers" or "UpdateNPCs" or
+            "UpdateProjectiles";
     }
 
     private static string[] BuildSearchDirectories(
@@ -378,6 +438,7 @@ internal static class Program
         Console.WriteLine($"{report.AssemblyName} {report.AssemblyVersion}");
         Console.WriteLine($"  File: {report.InputPath}");
         Console.WriteLine($"  Runtime: {report.Runtime}; architecture: {report.Architecture}");
+        Console.WriteLine($"  Relevant reverse call sites: {report.RelevantCallSites.Length}");
 
         foreach (TypeReport type in report.Types)
         {
@@ -433,6 +494,7 @@ internal static class Program
                     [new MethodReport("Update", "System.Void", false, true, true, "Public", [], ["System.Void Terraria.Player::Update()"], [])],
                     [])
             ],
+            [],
             []);
 
         string json = JsonSerializer.Serialize(fixture, JsonOptions);
@@ -477,7 +539,8 @@ internal static class Program
         string Runtime,
         DateTimeOffset InspectedAtUtc,
         TypeReport[] Types,
-        AssemblyReferenceReport[] References);
+        AssemblyReferenceReport[] References,
+        CallSiteReport[] RelevantCallSites);
 
     private sealed record TypeReport(
         string FullName,
@@ -506,4 +569,9 @@ internal static class Program
         string[] FieldReferences);
 
     private sealed record AssemblyReferenceReport(string Name, string Version);
+
+    private sealed record CallSiteReport(
+        string CallerType,
+        string CallerMethod,
+        string TargetMethod);
 }
