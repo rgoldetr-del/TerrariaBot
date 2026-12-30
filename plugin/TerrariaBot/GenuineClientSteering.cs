@@ -34,7 +34,8 @@ internal static class GenuineClientSteering
         bool grounded,
         bool obstacleAhead,
         DateTime now,
-        GenuineSteeringMemory memory)
+        GenuineSteeringMemory memory,
+        bool jumpRequested = false)
     {
         float dx = targetX - currentX;
         float dy = targetY - currentY;
@@ -53,8 +54,9 @@ internal static class GenuineClientSteering
                                   Math.Abs(dx) <= horizontalStopDistance + 112f;
         // A high route step needs sustained Jump input. Terraria decides the actual
         // jump arc; this controller only holds the real key while the player ascends.
-        bool wantsSustainedClimb = dy <= -32f &&
-                                   Math.Abs(dx) <= horizontalStopDistance + 112f;
+        bool wantsSustainedClimb =
+            (jumpRequested && (dy <= -16f || Math.Abs(dx) >= 56f)) ||
+            (dy <= -32f && Math.Abs(dx) <= horizontalStopDistance + 112f);
 
         if (climbHeld)
         {
@@ -87,7 +89,7 @@ internal static class GenuineClientSteering
                 // time to start. Re-jumps still require a fresh grounded observation.
                 nextJump = now + ClimbJumpRetryDelay;
             }
-            else if (obstacleAhead || targetAboveAndNear)
+            else if (jumpRequested || obstacleAhead || targetAboveAndNear)
             {
                 // Small obstructions use a short press; do not bounce continuously.
                 pulseUntil = now + ShortJumpPulse;
