@@ -291,6 +291,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
         BotBridge.Update();
         BotCmd.UpdateBodies();
         HybridBodies.Update();
+        MobilityTestRunner.Update();
         if (Tick == 1 || Tick == 301)
             TShock.Log.ConsoleInfo($"[TerrariaBot] tick={Tick} world='{Main.worldName}' autostart={Config.AutoStart}");
 

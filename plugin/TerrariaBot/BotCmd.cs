@@ -116,6 +116,22 @@ internal static class BotCmd
                 Reply(args, items.Count == 0 ? "no bots" : "bots: " + string.Join("; ", items));
                 break;
             }
+            case "mobility":
+            {
+                string action = args.Parameters.Count > 1
+                    ? args.Parameters[1].ToLowerInvariant()
+                    : "help";
+                string result = action switch
+                {
+                    "start" => MobilityTestRunner.Start(),
+                    "status" => MobilityTestRunner.Status(),
+                    "stop" => MobilityTestRunner.Stop(),
+                    _ => "usage: /bot mobility start | status | stop (run only on an empty TerrariaBotTest dedicated server)"
+                };
+                Reply(args, result);
+                Plugin.Log($"[mobility-test] command='{action}' result='{result}'");
+                break;
+            }
             case "creds":
             {
                 // Выдача реквизитов аккаунта бота из DummyInfo для ручного запуска тела (P0).
@@ -147,7 +163,7 @@ internal static class BotCmd
                 break;
             }
             default:
-                Reply(args, "usage: /bot add [count] | /bot remove <index> | /bot list | /bot creds [name]  (permission: fake.admin)");
+                Reply(args, "usage: /bot add [count] | /bot remove <index> | /bot list | /bot creds [name] | /bot mobility start|status|stop  (permission: fake.admin)");
                 break;
         }
     }

@@ -166,6 +166,9 @@ internal static class MobilityTestRunner
         if (Main.netMode != 2)
             return "mobility tests require a Terraria dedicated server (netMode=2)";
 
+        if (Plugin.Config.AutoStart)
+            return "disable AutoStart in the test-server plugin config before running mobility tests";
+
         if (string.IsNullOrWhiteSpace(Main.worldName) ||
             !Main.worldName.Contains("TerrariaBotTest", StringComparison.OrdinalIgnoreCase))
             return "refusing to modify this world; load the separate TerrariaBotTest.wld test world first";
