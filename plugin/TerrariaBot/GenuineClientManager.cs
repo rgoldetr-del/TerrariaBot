@@ -1009,20 +1009,17 @@ internal static class GenuineClientManager
         float clientCenterY = clientY + player.height * 0.5f;
         bool grounded = IsGrounded(player, clientX, clientY, clientVelocityY);
         float dx = targetX - clientCenterX;
+        float arrivalTolerance = moveKind == SurfaceMoveKind.Climb
+            ? GenuineClientSteering.ClimbHorizontalArrivalTolerance
+            : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
         float effectiveStopDistance = moveKind == SurfaceMoveKind.RunUp
             ? 0f
             : GenuineClientSteering.GetWaypointBrakingStopDistance(
-                horizontalStopDistance, dx, clientVelocityX);
-        int direction = Math.Abs(dx) <= effectiveStopDistance ? 0 : dx > 0f ? 1 : -1;
+                horizontalStopDistance, dx, clientVelocityX, arrivalTolerance);
         // The surface graph has already classified this transition. A walk
         // edge may be a vanilla StepUp/slope contour, so do not inject a second,
         // reactive jump that would fight Terraria's own collision response.
         // Jump keys are requested only by explicit Jump waypoints.
-        float arrivalTolerance = moveKind == SurfaceMoveKind.Climb
-            ? GenuineClientSteering.ClimbHorizontalArrivalTolerance
-            : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
-        effectiveStopDistance = GenuineClientSteering.GetWaypointBrakingStopDistance(
-            horizontalStopDistance, dx, clientVelocityX, arrivalTolerance);
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
             clientCenterX, targetX, clientVelocityY,
             effectiveStopDistance, grounded, now,
