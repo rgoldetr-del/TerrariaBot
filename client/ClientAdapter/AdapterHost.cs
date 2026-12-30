@@ -930,7 +930,10 @@ namespace TerrariaBot.ClientAdapter
                 MouseInterface = s.MouseInterface,
                 BlockMouse = s.BlockMouse,
                 InputMode = s.InputMode,
-                CursorIsBusy = s.CursorIsBusy
+                CursorIsBusy = s.CursorIsBusy,
+                TriggerLeft = s.TriggerLeft,
+                TriggerRight = s.TriggerRight,
+                TriggerJump = s.TriggerJump
             };
             _pipe.EnqueueJson(Protocol.FrameTelemetry, dto);
         }
