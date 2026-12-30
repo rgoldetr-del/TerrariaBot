@@ -63,6 +63,16 @@ jobs:
           )) {
             if (-not $panel.Contains($required)) { throw "Control panel is missing exited-process discovery guard: $required" }
           }
+          foreach ($required in @(
+            'function Acquire-TShockStartLease {',
+            '[System.IO.FileShare]::None)',
+            'function Test-TShockServerLogAvailable {',
+            "Join-Path $script:ServerRoot 'ServerLog.txt'",
+            'if (-not (Test-TShockServerLogAvailable)) {',
+            'Release-TShockStartLease'
+          )) {
+            if (-not $panel.Contains($required)) { throw "Control panel is missing duplicate-server startup guard: $required" }
+          }
           foreach ($removed in @('ClientCheck', 'Start-GameClient', 'Stop-GameClient', 'ClientLauncher', 'WidthInput', 'HeightInput')) {
             if ($panel.Contains($removed)) { throw "Normal Terraria client UI remains in control panel: $removed" }
           }
