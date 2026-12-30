@@ -364,8 +364,8 @@ internal static class PathFinder
 
         Vector2 playerPosition = PlayerTopLeft(player, x, y);
         float feetY = playerPosition.Y + player.height;
-        Vector2 probePosition = new(playerPosition.X + 3f, feetY - 1f);
-        return map.HasSupportBelow(probePosition, Math.Max(1, player.width - 6), 5);
+        Vector2 probePosition = new(playerPosition.X, feetY - 1f);
+        return map.HasSupportBelow(probePosition, player.width, 5);
     }
 
     private static bool Standable(Player player, NavigationMap map, int x, int y)
