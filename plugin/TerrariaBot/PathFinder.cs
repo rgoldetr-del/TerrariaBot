@@ -39,9 +39,10 @@ internal static class PathFinder
         => FindPath(plr, start, target, allowDigging: true);
 
     /// <summary>
-    /// Plans a route for a genuine Terraria client. When allowDigging is false,
-    /// solid blocks and closed doors are impassable; route planning never assumes
-    /// the controller can walk through tiles it has not explicitly mined.
+    /// Legacy tile-A* candidate prefilter for NeedsDriver. Its points are never
+    /// sent to the genuine client; GenuineClientManager always re-plans the
+    /// selected destination with SurfaceNavigator before issuing real input.
+    /// When allowDigging is false, this filter rejects solid blocks and doors.
     /// </summary>
     internal static List<Point>? FindPath(Player plr, Point start, Point target, bool allowDigging)
         => FindPathInternal(plr, start, target, allowDigging, 0, 0, out _);
@@ -162,8 +163,8 @@ internal static class PathFinder
     }
 
     /// <summary>
-    /// Finds a nearby supported destination that the real player can actually reach.
-    /// Candidate checks are cheap; only a small number are passed through A*.
+    /// Cheap candidate-goal prefilter used by autonomous exploration. The live
+    /// surface graph revalidates the selected goal before any movement begins.
     /// </summary>
     internal static bool TryFindReachableGoal(Player player, Point start, Point preferred, out Point goal)
     {
