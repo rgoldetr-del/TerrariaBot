@@ -166,7 +166,11 @@ foreach ($reportPath in $reports) {
             $instructionText = [string]$instructions[$index]
             if ($instructionText -match '\bswitch\b') {
                 $switchCount++
-                $switchTail = ($instructionText -split '\bswitch\s*\(', 2 | Select-Object -Last 1)
+                # Mono.Cecil formats switch operands as "switch IL_xxxx,..."
+                # (without parentheses). Split after the opcode so the switch
+                # instruction's own IL label is never mistaken for target slot 0.
+                $switchParts = $instructionText -split '\bswitch\b\s*', 2
+                $switchTail = if ($switchParts.Count -gt 1) { $switchParts[1] } else { '' }
                 $candidateTargets = @([regex]::Matches($switchTail, 'IL_([0-9a-fA-F]+)') |
                     ForEach-Object { [Convert]::ToInt32($_.Groups[1].Value, 16) })
 
@@ -251,19 +255,28 @@ foreach ($reportPath in $reports) {
                 Select-Object -First 1
         }
 
+        $switchIndexAdjustment = 0
+        if ($switchIndex -ge 2 -and
+            $instructions[$switchIndex - 1] -match ':\s*sub$' -and
+            $instructions[$switchIndex - 2] -match ':\s*ldc\.i4\.1$') {
+            $switchIndexAdjustment = -1
+        }
+        Write-Output ("SWITCH INDEX ADJUSTMENT: {0} (message ID + adjustment = switch slot)" -f $switchIndexAdjustment)
+
         if ($null -ne $playerControlsField -and $null -ne $playerControlsField.ConstantValue) {
             $playerControlsMessageId = [int]$playerControlsField.ConstantValue
             Write-Output ("PLAYER_CONTROLS_MESSAGE_ID = {0}" -f $playerControlsMessageId)
-            $candidateCases = @($playerControlsMessageId, $playerControlsMessageId + 1)
+            $candidateMessageIds = @($playerControlsMessageId, $playerControlsMessageId + 1)
         }
         else {
             Write-Warning 'MessageID.PlayerControls constant was not found; packet switch entry cannot be selected by name.'
-            $candidateCases = @()
+            $candidateMessageIds = @()
         }
 
-        foreach ($candidateCase in $candidateCases) {
-            if ($candidateCase -lt $switchTargets.Count) {
-                $targetOffset = $switchTargets[$candidateCase]
+        foreach ($candidateMessageId in $candidateMessageIds) {
+            $candidateSlot = $candidateMessageId + $switchIndexAdjustment
+            if ($candidateSlot -ge 0 -and $candidateSlot -lt $switchTargets.Count) {
+                $targetOffset = $switchTargets[$candidateSlot]
                 $targetIndex = -1
                 for ($index = 0; $index -lt $instructions.Length; $index++) {
                     if ($instructions[$index] -match ("^IL_{0:x4}:" -f $targetOffset)) {
@@ -272,13 +285,19 @@ foreach ($reportPath in $reports) {
                     }
                 }
                 if ($targetIndex -ge 0) {
-                    Write-Output ("MESSAGE_ID {0} entry:" -f $candidateCase)
-                    $end = [Math]::Min($instructions.Length - 1, $targetIndex + 90)
+                    Write-Output ("MESSAGE_ID {0} (switch slot {1}) entry:" -f $candidateMessageId, $candidateSlot)
+                    $end = [Math]::Min($instructions.Length - 1, $targetIndex + 120)
                     for ($near = $targetIndex; $near -le $end; $near++) {
                         Write-Output ("  {0}" -f $instructions[$near])
                     }
                     Write-Output '  ...'
                 }
+                else {
+                    Write-Warning ("Could not find IL target IL_{0:x4} for message ID {1} / slot {2}." -f $targetOffset, $candidateMessageId, $candidateSlot)
+                }
+            }
+            else {
+                Write-Warning ("Message ID {0} resolves to out-of-range switch slot {1}." -f $candidateMessageId, $candidateSlot)
             }
         }
     }
