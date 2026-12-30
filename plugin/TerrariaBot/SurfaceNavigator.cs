@@ -375,6 +375,20 @@ internal static class SurfaceNavigator
             startedAirborne, intermediateSegment, string.Join(";", pathTrace));
     }
 
+    internal static bool IsPlayerOnRope(Player player, float clientX, float clientY)
+    {
+        if (player == null || player.width <= 0 || player.height <= 0 ||
+            !float.IsFinite(clientX) || !float.IsFinite(clientY))
+            return false;
+
+        int minX = (int)Math.Floor(clientX / 16f);
+        int maxX = (int)Math.Floor((clientX + player.width - 0.001f) / 16f);
+        int minY = (int)Math.Floor(clientY / 16f);
+        int maxY = (int)Math.Floor((clientY + player.height - 0.001f) / 16f);
+        NavigationMap map = NavigationMap.Capture(minX, minY, maxX, maxY);
+        return IntersectsRope(player, map, clientX, clientY);
+    }
+
     private static bool IntersectsRope(
         Player player,
         NavigationMap map,
@@ -557,9 +571,10 @@ internal static class SurfaceNavigator
 
         if (from.Rope)
         {
+            string ropeJumpRejection = "rope exit is outside the jump envelope";
             if (dy <= 8f && dy >= -MaxJumpHeight &&
                 Math.Abs(dx) <= MaxJumpHorizontal &&
-                CanJump(player, map, from, to, liveVelocityX, out string ropeJumpRejection))
+                CanJump(player, map, from, to, liveVelocityX, out ropeJumpRejection))
             {
                 move = SurfaceMoveKind.Jump;
                 cost = 24f + Math.Abs(dx) / 8f + Math.Max(0f, -dy) / 10f;
