@@ -23,6 +23,8 @@ $script:ServerProcess = $null
 $script:ServerRestToken = $null
 $script:ServerRestPort = 7878
 $script:ExternalServerProcess = $null
+$script:ExternalServerInstanceKey = $null
+$script:RetiredExternalServerInstances = @{}
 $script:ExternalServerVerified = $false
 $script:ExternalServerRestToken = $null
 $script:ExternalServerRestPort = 7878
@@ -413,10 +415,30 @@ function Send-ServerCommand {
     return $true
 }
 
+function Get-ExternalTShockInstanceKey {
+    param($Candidate)
+
+    $processId = [int]$Candidate.ProcessId
+    $creationDate = [string]$Candidate.CreationDate
+    if ([string]::IsNullOrWhiteSpace($creationDate)) { $creationDate = 'unknown' }
+    return ('{0}|{1}' -f $processId, $creationDate)
+}
+
 function Get-ExternalTShockProcess {
     if (Test-ProcessRunning $script:ServerProcess) { return $null }
     if (Test-ProcessRunning $script:ExternalServerProcess) { return $script:ExternalServerProcess }
+
+    # A process can exit between timer ticks. Retire its exact PID/creation-time
+    # identity before scanning CIM again; otherwise a stale CIM row can make the
+    # same dead PID appear to be adopted once per second.
+    if ($script:ExternalServerProcess) {
+        if ($script:ExternalServerInstanceKey) {
+            $script:RetiredExternalServerInstances[$script:ExternalServerInstanceKey] = $true
+        }
+        try { $script:ExternalServerProcess.Dispose() } catch { }
+    }
     $script:ExternalServerProcess = $null
+    $script:ExternalServerInstanceKey = $null
     $script:ExternalServerVerified = $false
     $script:ExternalServerRestToken = $null
     $script:ExternalServerRestPort = 7878
@@ -433,7 +455,26 @@ function Get-ExternalTShockProcess {
                 [StringComparison]::OrdinalIgnoreCase)
             $argsMatch = $commandLine -match '(?i)"?-port"?\s+"?7777"?' -and $commandLine -match 'TerrariaBotTest\.wld'
             if ($pathMatches -and $argsMatch) {
-                $script:ExternalServerProcess = [System.Diagnostics.Process]::GetProcessById([int]$candidate.ProcessId)
+                $instanceKey = Get-ExternalTShockInstanceKey $candidate
+                if ($script:RetiredExternalServerInstances.ContainsKey($instanceKey)) { continue }
+
+                $candidateProcess = $null
+                try {
+                    $candidateProcess = [System.Diagnostics.Process]::GetProcessById([int]$candidate.ProcessId)
+                }
+                catch {
+                    # The CIM snapshot can outlive the process. Do not re-adopt it.
+                    $script:RetiredExternalServerInstances[$instanceKey] = $true
+                    continue
+                }
+                if (-not (Test-ProcessRunning $candidateProcess)) {
+                    $script:RetiredExternalServerInstances[$instanceKey] = $true
+                    try { $candidateProcess.Dispose() } catch { }
+                    continue
+                }
+
+                $script:ExternalServerProcess = $candidateProcess
+                $script:ExternalServerInstanceKey = $instanceKey
                 $script:ExternalServerVerified = $true
 
                 $tokenMatch = [regex]::Match($commandLine, '(?i)"?(?:--rest-token|-rest-token)"?\s+(?:"(?<quoted>[^"]+)"|(?<plain>[^\s]+))')
@@ -461,7 +502,7 @@ function Get-ExternalTShockProcess {
 
     try {
         $found = Get-Process -Name 'TShock.Server' -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($found) {
+        if ($found -and (Test-ProcessRunning $found)) {
             $script:ExternalServerProcess = $found
             $script:ExternalServerVerified = $false
             $script:ExternalServerRestToken = $null
@@ -653,7 +694,11 @@ function Stop-TShock {
     Add-PanelLog "TShock PID=$processId штатно завершился через REST."
     try { $targetProcess.Dispose() } catch { }
     if ($isExternal) {
+        if ($script:ExternalServerInstanceKey) {
+            $script:RetiredExternalServerInstances[$script:ExternalServerInstanceKey] = $true
+        }
         $script:ExternalServerProcess = $null
+        $script:ExternalServerInstanceKey = $null
         $script:ExternalServerVerified = $false
         $script:ExternalServerRestToken = $null
         $script:ExternalServerRestPort = 7878
@@ -977,9 +1022,13 @@ $timer.Add_Tick({
     Read-NewLogLines -Path $script:LlmLogPath -Position ([ref]$script:LlmLogPosition) -Prefix '[LLM]'
 
     if ($script:ExternalServerProcess -and -not (Test-ProcessRunning $script:ExternalServerProcess)) {
+        if ($script:ExternalServerInstanceKey) {
+            $script:RetiredExternalServerInstances[$script:ExternalServerInstanceKey] = $true
+        }
         Add-PanelLog 'Подхваченный TShock завершился.'
         try { $script:ExternalServerProcess.Dispose() } catch { }
         $script:ExternalServerProcess = $null
+        $script:ExternalServerInstanceKey = $null
         $script:ExternalServerVerified = $false
         $script:ExternalServerRestToken = $null
         $script:ExternalServerRestPort = 7878
