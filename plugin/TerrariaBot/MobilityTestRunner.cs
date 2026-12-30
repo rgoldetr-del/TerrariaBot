@@ -198,6 +198,18 @@ internal static class MobilityTestRunner
             SetSlopeTile(x + 13, y - 1, 4);
         }),
         new("M027-half-block-step", 30, true, static (x, y) => SetHalfBlock(x + 12, y - 1)),
+        new("M041-rope-climb-up", 18, true, static (x, y) =>
+        {
+            for (int tileX = x + 15; tileX <= x + 21; tileX++)
+                SetPlatform(tileX, y - 10);
+            SetRopeColumn(x + 18, y - 9, y - 1);
+        }, TargetFloorDelta: -10),
+        new("M042-rope-climb-down", 18, true, static (x, y) =>
+        {
+            for (int tileX = x + 15; tileX <= x + 21; tileX++)
+                SetPlatform(tileX, y - 10);
+            SetRopeColumn(x + 18, y - 9, y - 1);
+        }, StartCenterOffset: 18.5f, StartFloorDelta: -10),
         new("M028-zigzag-maze", 44, true, static (x, y) =>
         {
             SetMazeGate(x + 10, y, highOpening: false);
@@ -861,6 +873,22 @@ internal static class MobilityTestRunner
     {
         for (int x = originX + offset; x < originX + offset + length; x++)
             SetTile(Main.tile[x, floorY] ?? throw new InvalidOperationException($"null tile at ({x},{floorY})"), false);
+    }
+
+    private static void SetRopeColumn(int x, int topY, int bottomY)
+    {
+        int ropeType = Array.FindIndex(Main.tileRope, static isRope => isRope);
+        if (ropeType < 0)
+            throw new InvalidOperationException("Terraria did not expose any vanilla rope tile type");
+
+        for (int y = topY; y <= bottomY; y++)
+        {
+            ITile tile = Main.tile[x, y]
+                ?? throw new InvalidOperationException($"null tile at ({x},{y})");
+            tile.ClearEverything();
+            SetTileValue(tile, "type", (ushort)ropeType);
+            SetTileValue(tile, "active", true);
+        }
     }
 
     private static void SetMazeGate(int wallX, int floorY, bool highOpening)
