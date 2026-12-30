@@ -56,7 +56,10 @@ internal static class GenuineClientSteering
            float.IsFinite(targetCenterY) &&
            float.IsFinite(horizontalDelta) &&
            targetCenterY - currentCenterY > 12f &&
-           Math.Abs(horizontalDelta) > ClimbHorizontalArrivalTolerance;
+           // Even a few pixels of horizontal overlap can be the only remaining
+           // support contact. Do not brake inside the tighter climb tolerance:
+           // the player still has to clear that edge before falling.
+           Math.Abs(horizontalDelta) > 0.5f;
 
     internal static bool IsMeaningfulWaypointProgress(
         float bestDistance,
