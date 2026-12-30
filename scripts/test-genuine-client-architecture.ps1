@@ -173,8 +173,11 @@ try {
         'SurfaceMoveKind\.Climb',
         'CalculateRunUpDistance',
         'MaxJumpHeight = 112f',
+        'MaxSegmentSpanPixels = 96f \* 16f',
         'map\.HasSupportBelow',
         'map\.IntersectsSolid',
+        'map\.IntersectsLava',
+        'CrossesOneWayPlatform',
         'Collision\.LavaCollision'
     )) {
         if ($surfaceNavigator -notmatch $required) {
@@ -185,7 +188,8 @@ try {
         $manager -notmatch 'SurfaceWaypoint' -or
         $manager -notmatch 'jumpRequested' -or
         $manager -notmatch 'Down = dropPressed' -or
-        $manager -notmatch 'Up = targetY') {
+        $manager -notmatch 'Up = targetY' -or
+        $manager -notmatch 'intermediateSegment') {
         throw 'Genuine client movement must execute surface waypoints using live telemetry and real directional/jump/drop inputs.'
     }
     if ($manager -match 'PathFinder\.FindPath\(') {
