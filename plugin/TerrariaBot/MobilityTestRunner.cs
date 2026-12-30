@@ -119,6 +119,7 @@ internal static class MobilityTestRunner
         internal int NextDropPulseTick;
         internal bool NeedsScenarioSetup = true;
         internal bool RouteFound;
+        internal bool RouteIntermediateSegment;
         internal string RouteDiagnostic = "";
         internal List<SurfaceWaypoint> Waypoints = [];
         internal GenuineSteeringMemory SteeringMemory =
@@ -546,6 +547,7 @@ internal static class MobilityTestRunner
         session.RouteDiagnostic = diagnostic;
         session.ExpandedNodes = route?.ExpandedNodes ?? 0;
         session.Waypoints = route?.Waypoints.ToList() ?? [];
+        session.RouteIntermediateSegment = route?.IsIntermediateSegment ?? false;
 
         if (!scenario.ExpectRoute)
         {
@@ -704,6 +706,19 @@ internal static class MobilityTestRunner
             session.WaypointIndex++;
         }
 
+        // Long routes are returned as bounded intermediate segments. Replan
+        // immediately from the observed vanilla pose when one segment is
+        // consumed; do not sit idle until the ordinary stuck timeout fires.
+        for (int segment = 0;
+             session.WaypointIndex >= session.Waypoints.Count &&
+             session.RouteIntermediateSegment &&
+             segment < 4;
+             segment++)
+        {
+            if (!Replan(session))
+                return default;
+        }
+
         if (session.WaypointIndex >= session.Waypoints.Count)
             return default;
 
@@ -797,11 +812,15 @@ internal static class MobilityTestRunner
 
         session.RouteDiagnostic = diagnostic;
         if (route == null)
+        {
+            session.RouteIntermediateSegment = false;
             return false;
+        }
 
         session.Waypoints = route.Waypoints.ToList();
         session.WaypointIndex = 0;
         session.ExpandedNodes = route.ExpandedNodes;
+        session.RouteIntermediateSegment = route.IsIntermediateSegment;
         session.SteeringMemory = new GenuineSteeringMemory(DateTime.MinValue, false, false, DateTime.MinValue);
         return true;
     }

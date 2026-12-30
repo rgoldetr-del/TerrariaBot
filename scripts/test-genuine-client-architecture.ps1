@@ -100,6 +100,10 @@ try {
     if ($mobilityRunner -notmatch 'player\.Update\(session\.PlayerSlot\)' -or
         $mobilityRunner -notmatch 'SurfaceNavigator\.FindRoute' -or
         $mobilityRunner -notmatch 'GenuineClientSteering\.Compute' -or
+        $mobilityRunner -notmatch 'float StartVelocityX = 0f' -or
+        $mobilityRunner -notmatch 'scenario\.StartVelocityX' -or
+        $mobilityRunner -notmatch 'ScenarioTime\(session\)' -or
+        $mobilityRunner -notmatch 'RouteIntermediateSegment' -or
         $mobilityRunner -notmatch 'ScenarioIndex > 0' -or
         $mobilityRunner -notmatch 'CreateBarePlayer\(session\.PlayerSlot\)' -or
         $mobilityRunner -notmatch 'snapshot\.CopyFrom\(target\)' -or
