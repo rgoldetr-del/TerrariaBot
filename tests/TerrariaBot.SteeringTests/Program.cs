@@ -263,6 +263,8 @@ internal static class Program
             "a 125px jump must fail a 110px maximum-height contract");
 
         JumpMotionSample[] landedBeforeRelease = fullHeight.ToArray();
+        landedBeforeRelease[7] = landedBeforeRelease[7] with { JumpPressed = true };
+        landedBeforeRelease[8] = landedBeforeRelease[8] with { JumpPressed = true };
         landedBeforeRelease[^1] = landedBeforeRelease[^1] with { JumpPressed = true };
         JumpMotionSample[] delayedRelease = landedBeforeRelease.Append(
             new JumpMotionSample(11, 800f, 800f, 0f, false, true, true)).ToArray();
