@@ -174,6 +174,8 @@ try {
         'SurfaceMoveKind\.Climb',
         'CalculateRunUpDistance',
         'MaxJumpHeight = 98.07f',
+        'MaxFallSpeed = 10f',
+        'MaxSafeDrop = 320f',
         'MaxSegmentSpanPixels = 96f \* 16f',
         'map\.HasSupportBelow',
         'map\.IntersectsSolid',
