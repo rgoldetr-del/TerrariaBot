@@ -158,6 +158,8 @@ namespace TerrariaBot.ClientAdapter
         // PlayerFileData
         private readonly Type _playerFileDataType;
         private readonly MethodInfo _playerFileDataCreateAndSave;
+        private readonly MethodInfo _playerLoadPlayer;
+        private object _preparedCharacterFileData;
         private readonly PropertyInfo _playerFileDataNameProperty;
         private readonly FieldInfo _playerFileDataNameField;
         private readonly PropertyInfo _playerFileDataPathProperty;
@@ -266,6 +268,14 @@ namespace TerrariaBot.ClientAdapter
             _triggersSetKeyStatus = RequireField(triggersSetType, "KeyStatus", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 
             _playerFileDataCreateAndSave = RequireMethod(_playerFileDataType, "CreateAndSave", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerLoadPlayer = _playerType.GetMethod(
+                "LoadPlayer",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
+                null,
+                new[] { typeof(string), typeof(bool) },
+                null);
+            if (_playerLoadPlayer == null)
+                throw new MissingMethodException("Terraria.Player", "LoadPlayer(string, bool)");
             _playerFileDataNameProperty = _playerFileDataType.GetProperty("Name", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerFileDataNameField = _playerFileDataType.GetField("Name", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerFileDataPathProperty = _playerFileDataType.GetProperty("Path", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -582,7 +592,10 @@ namespace TerrariaBot.ClientAdapter
                 object existingPlayer = _playerFileDataPlayerProperty == null
                     ? null
                     : _playerFileDataPlayerProperty.GetValue(existing, null);
-                details = "reused_existing_character inventory=[" + DescribeInventory(existingPlayer) + "]";
+                _preparedCharacterFileData = existing;
+                details = "reused_existing_character cloudSave=" + DescribeCloudSave(existing) +
+                          " file=" + DescribeCharacterPath(existing) +
+                          " inventory=[" + DescribeInventory(existingPlayer) + "]";
                 return true;
             }
 
@@ -650,52 +663,73 @@ namespace TerrariaBot.ClientAdapter
             object creationScreen = _uiCharacterCreationConstructor.Invoke(new[] { player });
             _uiFinishCreatingCharacter.Invoke(creationScreen, null);
 
-            // Character creation must run after Terraria's content/menu bootstrap. If the
-            // vanilla finish callback leaves the in-memory player without its starter kit,
-            // invoke the same vanilla setup routine explicitly and persist through the
-            // game's PlayerFileData API. This is not a custom item grant or simulated player.
+            // FinishCreatingCharacter is the genuine Terraria UI path. It initializes
+            // difficulty/starter items and calls PlayerFileData.CreateAndSave internally.
+            // Re-run that same native save API and capture the exact file it writes: the
+            // PlayerList can contain both local and cloud copies with the same character
+            // name, so selecting the first name match can inspect a stale, empty save.
             bool nativeInventoryRepairApplied = false;
             if (!HasStartingInventory(player) && _uiSetupPlayerStatsAndInventory != null)
             {
                 _uiSetupPlayerStatsAndInventory.Invoke(creationScreen, null);
-                _playerFileDataCreateAndSave.Invoke(null, new[] { player });
                 nativeInventoryRepairApplied = true;
             }
 
             string liveInventory = DescribeInventory(player);
             if (!HasStartingInventory(player))
             {
-                details = "vanilla_creation_saved_but_starting_inventory_is_empty liveInventory=[" +
+                details = "vanilla_creation_starting_inventory_missing liveInventory=[" +
                           liveInventory + "] nativeInventoryRepairApplied=" +
                           nativeInventoryRepairApplied + " backup=" + (backupDirectory ?? "none");
                 return false;
             }
 
-            _mainLoadPlayers.Invoke(null, null);
-            object createdFile = FindCharacter(characterName);
-            if (createdFile == null)
+            object createdFileData = _playerFileDataCreateAndSave.Invoke(null, new[] { player });
+            if (createdFileData == null)
             {
-                details = "vanilla_character_creation_returned_without_saved_player liveInventory=[" +
-                          liveInventory + "]";
+                details = "vanilla_create_and_save_returned_null liveInventory=[" +
+                          liveInventory + "] backup=" + (backupDirectory ?? "none");
                 return false;
             }
 
-            object savedPlayer = _playerFileDataPlayerProperty == null
-                ? player
-                : (_playerFileDataPlayerProperty.GetValue(createdFile, null) ?? player);
+            string createdPath = _playerFileDataPathProperty == null
+                ? null
+                : _playerFileDataPathProperty.GetValue(createdFileData, null) as string;
+            bool createdCloudSave = DescribeCloudSave(createdFileData);
+            if (string.IsNullOrWhiteSpace(createdPath))
+            {
+                details = "vanilla_create_and_save_returned_no_path cloudSave=" + createdCloudSave +
+                          " liveInventory=[" + liveInventory + "]";
+                return false;
+            }
+
+            object reloadedFileData = _playerLoadPlayer.Invoke(
+                null,
+                new object[] { createdPath, createdCloudSave });
+            object savedPlayer = reloadedFileData == null || _playerFileDataPlayerProperty == null
+                ? null
+                : _playerFileDataPlayerProperty.GetValue(reloadedFileData, null);
             string savedInventory = DescribeInventory(savedPlayer);
             if (!HasStartingInventory(savedPlayer))
             {
-                details = "vanilla_creation_persisted_inventory_missing liveInventory=[" +
+                details = "vanilla_creation_disk_reload_inventory_missing liveInventory=[" +
                           liveInventory + "] savedInventory=[" + savedInventory +
-                          "] nativeInventoryRepairApplied=" + nativeInventoryRepairApplied +
+                          "] file=" + createdPath + " cloudSave=" + createdCloudSave +
+                          " nativeInventoryRepairApplied=" + nativeInventoryRepairApplied +
+                          " candidates=[" + DescribeCharacterCandidates(characterName) + "]" +
                           " backup=" + (backupDirectory ?? "none");
                 return false;
             }
 
+            // Retain the exact reloaded file for AutoJoin. Do not rediscover it by name:
+            // another local/cloud save with the same name may be older or empty.
+            _preparedCharacterFileData = reloadedFileData;
+            _mainLoadPlayers.Invoke(null, null);
+
             details = "created_with_vanilla_UI liveInventory=[" + liveInventory +
                       "] savedInventory=[" + savedInventory +
-                      "] nativeInventoryRepairApplied=" + nativeInventoryRepairApplied +
+                      "] file=" + createdPath + " cloudSave=" + createdCloudSave +
+                      " nativeInventoryRepairApplied=" + nativeInventoryRepairApplied +
                       " backup=" + (backupDirectory ?? "none");
             return true;
         }
@@ -746,7 +780,10 @@ namespace TerrariaBot.ClientAdapter
         public string AutoJoin(string host, int port, string characterName)
         {
             _mainLoadPlayers.Invoke(null, null);
-            object data = FindCharacter(characterName);
+            object data = _preparedCharacterFileData;
+            string preparedName = data == null ? null : ReadCharacterName(data);
+            if (!string.Equals(preparedName, characterName, StringComparison.Ordinal))
+                data = FindCharacter(characterName);
             if (data == null)
             {
                 return "character_not_found:" + characterName;
@@ -807,31 +844,95 @@ namespace TerrariaBot.ClientAdapter
         {
             IList list = _mainPlayerList.GetValue(null) as IList;
             if (list == null)
-            {
                 return null;
-            }
+
+            object best = null;
+            bool bestHasStartingInventory = false;
+            DateTime bestWriteTime = DateTime.MinValue;
             for (int i = 0; i < list.Count; i++)
             {
                 object data = list[i];
-                if (data == null)
-                {
+                if (data == null ||
+                    !string.Equals(ReadCharacterName(data), characterName, StringComparison.Ordinal))
                     continue;
-                }
-                string name = null;
-                if (_playerFileDataNameProperty != null)
+
+                object player = _playerFileDataPlayerProperty == null
+                    ? null
+                    : _playerFileDataPlayerProperty.GetValue(data, null);
+                bool hasStartingInventory = HasStartingInventory(player);
+                DateTime writeTime = GetCharacterWriteTime(data);
+                if (best == null ||
+                    (hasStartingInventory && !bestHasStartingInventory) ||
+                    (hasStartingInventory == bestHasStartingInventory && writeTime > bestWriteTime))
                 {
-                    name = _playerFileDataNameProperty.GetValue(data, null) as string;
-                }
-                else if (_playerFileDataNameField != null)
-                {
-                    name = _playerFileDataNameField.GetValue(data) as string;
-                }
-                if (string.Equals(name, characterName, StringComparison.Ordinal))
-                {
-                    return data;
+                    best = data;
+                    bestHasStartingInventory = hasStartingInventory;
+                    bestWriteTime = writeTime;
                 }
             }
+            return best;
+        }
+
+        private string ReadCharacterName(object data)
+        {
+            if (data == null)
+                return null;
+            if (_playerFileDataNameProperty != null)
+                return _playerFileDataNameProperty.GetValue(data, null) as string;
+            if (_playerFileDataNameField != null)
+                return _playerFileDataNameField.GetValue(data) as string;
             return null;
+        }
+
+        private bool DescribeCloudSave(object data)
+        {
+            return data != null && _playerFileDataIsCloudSaveProperty != null &&
+                   Convert.ToBoolean(_playerFileDataIsCloudSaveProperty.GetValue(data, null));
+        }
+
+        private string DescribeCharacterPath(object data)
+        {
+            return data == null || _playerFileDataPathProperty == null
+                ? "unknown"
+                : (_playerFileDataPathProperty.GetValue(data, null) as string ?? "unknown");
+        }
+
+        private string DescribeCharacterCandidates(string characterName)
+        {
+            IList list = _mainPlayerList.GetValue(null) as IList;
+            if (list == null)
+                return "player_list_unavailable";
+
+            var candidates = new List<string>();
+            for (int i = 0; i < list.Count; i++)
+            {
+                object data = list[i];
+                if (data == null ||
+                    !string.Equals(ReadCharacterName(data), characterName, StringComparison.Ordinal))
+                    continue;
+                object player = _playerFileDataPlayerProperty == null
+                    ? null
+                    : _playerFileDataPlayerProperty.GetValue(data, null);
+                candidates.Add("cloud=" + DescribeCloudSave(data) +
+                               ",file=" + DescribeCharacterPath(data) +
+                               ",inventory=[" + DescribeInventory(player) + "]");
+            }
+            return candidates.Count == 0 ? "none" : string.Join(";", candidates.ToArray());
+        }
+
+        private DateTime GetCharacterWriteTime(object data)
+        {
+            string path = DescribeCharacterPath(data);
+            try
+            {
+                return !string.IsNullOrWhiteSpace(path) && File.Exists(path)
+                    ? File.GetLastWriteTimeUtc(path)
+                    : DateTime.MinValue;
+            }
+            catch
+            {
+                return DateTime.MinValue;
+            }
         }
 
         private static readonly string[] ManagedKeys =
