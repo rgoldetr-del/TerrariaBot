@@ -81,7 +81,22 @@ internal static class SurfaceNavigator
         float targetY,
         float rangeX,
         float rangeY)
+        => FindRoute(player, clientX, clientY, velocityX, velocityY,
+            targetX, targetY, rangeX, rangeY, out _);
+
+    internal static SurfaceRouteResult? FindRoute(
+        Player player,
+        float clientX,
+        float clientY,
+        float velocityX,
+        float velocityY,
+        float targetX,
+        float targetY,
+        float rangeX,
+        float rangeY,
+        out string diagnostic)
     {
+        diagnostic = "invalid input";
         if (player == null || player.width <= 0 || player.height <= 0 ||
             !float.IsFinite(clientX) || !float.IsFinite(clientY) ||
             !float.IsFinite(velocityX) || !float.IsFinite(velocityY) ||
@@ -91,14 +106,20 @@ internal static class SurfaceNavigator
         float startCenterX = clientX + player.width * 0.5f;
         float startFootY = clientY + player.height;
         if (!WorldGen.InWorld((int)(startCenterX / 16f), (int)(startFootY / 16f), 4))
+        {
+            diagnostic = "start outside navigation bounds";
             return null;
+        }
 
         int minX = Math.Max(1, (int)Math.Floor(Math.Min(startCenterX, targetX) / 16f) - 72);
         int maxX = Math.Min(Main.maxTilesX - 2, (int)Math.Ceiling(Math.Max(startCenterX, targetX) / 16f) + 72);
         int minY = Math.Max(2, (int)Math.Floor(Math.Min(startFootY, targetY) / 16f) - 40);
         int maxY = Math.Min(Main.maxTilesY - 2, (int)Math.Ceiling(Math.Max(startFootY, targetY) / 16f) + 40);
         if (maxX <= minX || maxY <= minY)
+        {
+            diagnostic = "empty navigation bounds";
             return null;
+        }
 
         NavigationMap map = NavigationMap.Capture(minX - 2, minY - 3, maxX + 2, maxY + 3);
         var nodes = new List<Node>(4096);
@@ -116,10 +137,15 @@ internal static class SurfaceNavigator
                 startPlatform, false, startSlope), force: true);
 
         BuildSurfaceNodes(player, map, nodes, columns, unique);
+        int surfaceNodes = nodes.Count - 1;
         BuildRopeNodes(player, map, nodes, columns, unique);
+        int ropeNodes = nodes.Count - surfaceNodes - 1;
 
         if (nodes.Count <= 1)
+        {
+            diagnostic = $"nodes=0 surfaceNodes={surfaceNodes} ropeNodes={ropeNodes}";
             return null;
+        }
 
         int count = nodes.Count;
         var costs = new float[count];
@@ -186,9 +212,13 @@ internal static class SurfaceNavigator
         }
 
         if (goalIndex < 0)
+        {
+            diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes} openRemaining={open.Count}";
             return null;
+        }
 
         List<SurfaceWaypoint> route = Reconstruct(nodes, parents, parentMoves, goalIndex);
+        diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes}";
         return new SurfaceRouteResult(route, expanded, count, IsAirborneStart(player, map,
             clientX, clientY, velocityY));
     }
@@ -628,6 +658,14 @@ internal static class SurfaceNavigator
     {
         var position = new Vector2(centerX - player.width * 0.5f, footY - player.height);
         if (Collision.LavaCollision(position, player.width, player.height))
+            return false;
+
+        bool supportIsWalkableSlope =
+            ignoredSupportX >= 0 && ignoredSupportY >= 0 &&
+            map.Get(ignoredSupportX, ignoredSupportY).Shape is
+                NavigationTileShape.SlopeDownRight or NavigationTileShape.SlopeDownLeft;
+        if (!supportIsWalkableSlope &&
+            map.IntersectsSolid(position, player.width, player.height - 2))
             return false;
 
         float right = position.X + player.width;
