@@ -603,7 +603,12 @@ internal static class SurfaceNavigator
 
         float drop = to.FootY - from.FootY;
         float dx = to.X - from.X;
-        float frames = (float)Math.Sqrt(2f * drop / GravityEnvelope);
+        float accelerationTime = MaxFallSpeed / GravityEnvelope;
+        float accelerationDistance = 0.5f * GravityEnvelope *
+                                    accelerationTime * accelerationTime;
+        float frames = drop <= accelerationDistance
+            ? (float)Math.Sqrt(2f * drop / GravityEnvelope)
+            : accelerationTime + (drop - accelerationDistance) / MaxFallSpeed;
         if (frames <= 0f || frames > 48f || Math.Abs(dx) > RunSpeedEnvelope * frames + 12f)
             return false;
 
@@ -612,8 +617,12 @@ internal static class SurfaceNavigator
         for (int i = 1; i <= samples; i++)
         {
             float u = i / (float)samples;
+            float time = frames * u;
             float x = Lerp(from.X, to.X, u);
-            float footY = from.FootY + drop * u * u;
+            float fallDistance = time <= accelerationTime
+                ? 0.5f * GravityEnvelope * time * time
+                : accelerationDistance + MaxFallSpeed * (time - accelerationTime);
+            float footY = from.FootY + fallDistance;
             if (CrossesOneWayPlatform(
                 map, x, player.width, previousFootY, footY,
                 from.FootY, to.FootY))
