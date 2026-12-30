@@ -88,8 +88,6 @@ namespace TerrariaBot.ClientAdapter
         private readonly FieldInfo _mainEditChest;
         private readonly FieldInfo _mainMapFullscreen;
         private readonly FieldInfo _mainPlayerInventory;
-        private readonly FieldInfo _mainMenuMultiplayer;
-        private readonly FieldInfo _mainAutoJoin;
         private readonly FieldInfo _mainMenuMode;
         private readonly FieldInfo _mainPlayerList;
         private readonly FieldInfo _mainMouseX;
@@ -98,12 +96,13 @@ namespace TerrariaBot.ClientAdapter
         private readonly FieldInfo _mainMouseRight;
         private readonly FieldInfo _mainScreenPosition;
         private readonly FieldInfo _mainScreenHeight;
-        private readonly MethodInfo _mainAutoJoinMethod;
         private readonly MethodInfo _mainLoadPlayers;
         private readonly MethodInfo _mainSelectPlayer;
 
-        // Netplay
+        // Netplay: invoke the same native entry points used by Terraria's QuickLoad flow.
         private readonly FieldInfo _netplayListenPort;
+        private readonly MethodInfo _netplaySetRemoteIpMethod;
+        private readonly MethodInfo _netplayStartTcpClientMethod;
 
         // Player
         private readonly FieldInfo _playerActive;
@@ -198,8 +197,6 @@ namespace TerrariaBot.ClientAdapter
             _mainEditChest = RequireField(_mainType, "editChest", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _mainMapFullscreen = RequireField(_mainType, "mapFullscreen", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _mainPlayerInventory = RequireField(_mainType, "playerInventory", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-            _mainMenuMultiplayer = RequireField(_mainType, "menuMultiplayer", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-            _mainAutoJoin = RequireField(_mainType, "autoJoin", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _mainMenuMode = RequireField(_mainType, "menuMode", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _mainPlayerList = RequireField(_mainType, "PlayerList", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _mainMouseX = RequireField(_mainType, "mouseX", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
@@ -208,11 +205,12 @@ namespace TerrariaBot.ClientAdapter
             _mainMouseRight = RequireField(_mainType, "mouseRight", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _mainScreenPosition = RequireField(_mainType, "screenPosition", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _mainScreenHeight = RequireField(_mainType, "screenHeight", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-            _mainAutoJoinMethod = RequireMethod(_mainType, "AutoJoin", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _mainLoadPlayers = RequireMethod(_mainType, "LoadPlayers", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _mainSelectPlayer = RequireMethod(_mainType, "SelectPlayer", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
 
             _netplayListenPort = RequireField(_netplayType, "ListenPort", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            _netplaySetRemoteIpMethod = RequireMethod(_netplayType, "SetRemoteIP", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            _netplayStartTcpClientMethod = RequireMethod(_netplayType, "StartTcpClient", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
 
             _playerActive = RequireField(_playerType, "active", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             _playerName = RequireField(_playerType, "name", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -759,12 +757,19 @@ namespace TerrariaBot.ClientAdapter
                 return "main_instance_null";
             }
 
+            // Match Terraria's native QuickLoad sequence: select the saved character,
+            // switch to the connecting menu, resolve the target address, and start the
+            // actual TCP client thread. Main.AutoJoin only stores the address/autoJoin
+            // flags; it does not itself establish the connection.
             _netplayListenPort.SetValue(null, port);
-            _mainAutoJoinMethod.Invoke(main, new object[] { host });
-            _mainMenuMultiplayer.SetValue(null, true);
-            _mainAutoJoin.SetValue(null, true);
-            _mainMenuMode.SetValue(null, 1);
             _mainSelectPlayer.Invoke(null, new[] { data });
+            _mainMenuMode.SetValue(null, 10);
+
+            object resolved = _netplaySetRemoteIpMethod.Invoke(null, new object[] { host });
+            if (!(resolved is bool accepted) || !accepted)
+                return "server_address_resolution_failed:" + host;
+
+            _netplayStartTcpClientMethod.Invoke(null, null);
             return null;
         }
 
