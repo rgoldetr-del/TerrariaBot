@@ -99,9 +99,9 @@ PowerShell-скрипт оставлен в ASCII-кодировке текст�
 - получение `PlayerInput.Triggers`;
 - `TriggersPack.Reset()`.
 
-Следовательно, выставленные адаптером значения `Triggers.Current.KeyStatus` могут быть сброшены, если адаптер пишет их до вызова этого reset. Пока отчёт не показывает порядок вызова `OnTickForInternalCodeOnly` относительно `DoUpdate_HandleInput` для клиентской Terraria.exe, поэтому делать вывод о существующей ошибке по одному reverse call-site нельзя.
+Сам по себе reset не стирает команды адаптера в том же кадре: `OnTickForInternalCodeOnly` вызывается после `DoUpdate_HandleInput` и полного `PlayerInput.UpdateInput()`. При этом окончательное применение триггеров к полям игрока происходит позже, внутри `Player.Update()`; этот мост подтверждён отдельной IL-трассировкой ниже.
 
-Для следующего прохода `EngineApiProbe` дополнительно сохраняет полные тела `DoUpdate_HandleInput` / `mfwh_DoUpdate_HandleInput`, вызовы tick-hook событий в методах `Main`, тело `TriggersPack.Reset`, а также IL статических и экземплярных конструкторов ключевых игровых типов. Эти данные нужны для определения безопасного окна подачи клавиш и предварительной оценки зависимостей headless-инициализации.
+Для следующего диагностического прохода probe дополнительно сохраняет записи в `Player.control*`, обращения к `TriggersSet.KeyStatus`, тела методов-мостов и вызывающие методы `TriggersSet.CopyInto`. Отдельно исследуются блокировки `CopyInto`: значение `InputMode` и `PlayerInput.CursorIsBusy`.
 
 После нового запуска анализ можно сохранить без вывода в терминал:
 
@@ -133,9 +133,11 @@ $root = '.\vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0'
 
 Значит, `OnTickForInternalCodeOnly` не попадает под последующий `TriggersPack.Reset()` в этом же tick: reset и штатный input sampling уже завершились. Предыдущая гипотеза о том, что адаптерные клавиши стираются этим reset после callback, опровергнута для обычного пути `Main.DoUpdate`.
 
-Однако это ещё не доказывает, что поздняя запись в `Triggers.Current.KeyStatus` преобразуется в `Player.controlLeft/right/jump/useItem` до `Player.Update`. `PlayerInput.UpdateInput()` уже завершил `TriggersPack.Update()` и `PostInput()`; нужно найти прямые читатели trigger state и все места записи control-полей. Поэтому пока нельзя объявлять текущий способ подачи клавиш окончательно подтверждённым — временное окно правильное, но путь потребления этих значений требует отдельной IL-трассировки.
+Трассировка подтвердила штатный мост: в локальном `Player.Update()` после `ResetControls()` вызывается `PlayerInput.Triggers.Current.CopyInto(player)` (клиентский IL около `0x0bde`). Внутри `TriggersSet.CopyInto` триггеры `Up`, `Down`, `Left`, `Right`, `Jump` напрямую записываются в соответствующие `Player.control*`; например, `get_Left()` читает `KeyStatus["Left"]`. Это тот же словарь, который меняет `GameRefs.SetTrigger`.
 
-Новый проход `EngineApiProbe` дополнен индексом чтения/записи полей `Player.control*`, ссылок на `TriggersPack/TriggersSet`, полными телами input-подметодов и методов-мостов. Это позволит решить, нужно ли менять окно подачи команд либо адаптер должен воздействовать на другой штатный input entry point.
+Условия применения ещё важны: локальный `Player.Update` пропускает весь вызов `CopyInto`, если открыт чат/редактирование таблички/сундука или активен `Main.blockInput`. Внутри `CopyInto` ранняя группа управляющих клавиш пропускается, если `PlayerInput.get_CurrentInputMode() == 4` или `PlayerInput.get_CursorIsBusy()` возвращает true. Смысл enum-значения 4 и точное условие `CursorIsBusy` дополнительно собираются новым probe; до этой проверки не следует считать эти блокировки исключёнными.
+
+Вывод по архитектуре: текущий `OnTickForInternalCodeOnly` — правильное временное окно. Переносить запись команд в более ранний hook или напрямую менять `Player.control*` не нужно. Следующий шаг — понять и наблюдать блокировки штатного `CopyInto`, не обходя их.
 
 ### Следствие для TerrariaBot
 
