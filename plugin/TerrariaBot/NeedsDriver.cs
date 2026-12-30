@@ -117,6 +117,10 @@ internal static class NeedsDriver
         string name = dp.TSPlayer.Name;
         var state = BotMemory.Get(name);
 
+        // A dead server player is waiting for Terraria's genuine respawn flow.
+        // Do not issue gather/rest/combat orders until the client is alive again.
+        if (plr.dead) return;
+
         // Explicit client orders take precedence over autonomous needs, enemy
         // selection and night roaming. They are never replaced every 30 ticks.
         var activeOrder = BrainHttp.CurrentOrder(name);
@@ -128,19 +132,28 @@ internal static class NeedsDriver
             return;
         }
 
-        // Ночной режим держит именно этого бота на месте до рассвета или ухода с поверхности.
+        // Night rest is conditional, not a blind AFK lock: hostile NPCs may
+        // spawn or approach after the rest order was created. Interrupt the hold
+        // as soon as an enemy enters the normal threat radius so the bot can fight
+        // or retreat instead of dying repeatedly at the same position.
+        NPC? nightThreat = null;
+        if (dp.NeedsAutoHold && !Main.dayTime && IsSurface(plr))
+            nightThreat = FindNearestEnemy(plr);
+
         if (dp.NeedsAutoHold)
         {
-            if (Main.dayTime || !IsSurface(plr))
+            if (Main.dayTime || !IsSurface(plr) || nightThreat != null)
             {
                 dp.HoldPosition = false;
                 dp.NeedsAutoHold = false;
                 dp.NeedsHoldUntil = 0;
+                if (nightThreat != null)
+                    LogHybrid(name, $"night rest interrupted by hostile npc={nightThreat.whoAmI} type={nightThreat.type}");
             }
             else
             {
-                // Продлеваем серверный приказ ночного отдыха, пока NeedsDriver
-                // намеренно не выбирает другие цели. Без этого TTL истечёт через 10 секунд.
+                // Продлеваем серверный приказ ночного отдыха, пока рядом нет угроз.
+                // Без этого TTL истечёт через 10 секунд.
                 if (BrainHttp.SetOrder(name, "rest", 0, 0, "night", 600))
                     LogHybrid(name, "rest night: TTL refreshed");
                 return;
@@ -166,7 +179,7 @@ internal static class NeedsDriver
                 return;
             }
 
-            var retreatEnemy = FindNearestEnemy(plr);
+            var retreatEnemy = nightThreat ?? FindNearestEnemy(plr);
             if (retreatEnemy != null)
             {
                 if (TryGetRetreatTarget(plr, retreatEnemy, out int retreatX, out int retreatY))
@@ -185,7 +198,7 @@ internal static class NeedsDriver
             }
         }
 
-        var enemy = FindNearestEnemy(plr);
+        var enemy = nightThreat ?? FindNearestEnemy(plr);
         if (enemy != null)
         {
             int ex = (int)(enemy.Center.X / 16f), ey = (int)(enemy.Center.Y / 16f);
