@@ -213,7 +213,12 @@ try {
         $manager -notmatch 'verticalVelocity < -0.15f || verticalVelocity > 0.65f') {
         throw 'Genuine client movement must execute surface waypoints using live telemetry, speed-gated run-ups, and real directional/jump/drop inputs.'
     }
-    if ($steering -notmatch 'MinimumRunUpLaunchSpeed = 2.5f' -or
+    if ($steering -notmatch 'ResourceInteractionRangePixels = 80f' -or
+        $needs -notmatch 'GenuineClientSteering\.ResourceInteractionRangePixels' -or
+        $manager -notmatch 'GenuineClientSteering\.ResourceInteractionRangePixels' -or
+        $needs -notmatch 'ShouldInterruptWorkOrder' -or
+        $needs -notmatch 'activeOrderThreat' -or
+        $steering -notmatch 'MinimumRunUpLaunchSpeed = 2.5f' -or
         $steering -notmatch 'MaxRoutePlanFailures = 3' -or
         $steering -notmatch 'MaxStuckRouteReplans = 4' -or
         $steering -notmatch 'horizontalVelocity \* launchDirection >= MinimumRunUpLaunchSpeed' -or

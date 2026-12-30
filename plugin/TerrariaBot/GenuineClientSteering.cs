@@ -25,6 +25,7 @@ internal static class GenuineClientSteering
     private const float RunUpLaunchTolerance = 18f;
     private const float RunUpOvershootTolerance = 6f;
     internal const float WaypointHorizontalArrivalTolerance = 14f;
+    internal const float ResourceInteractionRangePixels = 80f;
     private const float MinimumTowardSpeedForBraking = 0.65f;
     internal const int MaxRoutePlanFailures = 3;
     internal const int MaxStuckRouteReplans = 4;
@@ -163,6 +164,15 @@ internal static class GenuineClientSteering
         }
 
         return brakingDistance;
+    }
+
+    internal static bool ShouldInterruptWorkOrder(
+        string orderKind,
+        bool hostileNearby,
+        bool emergencyHealing)
+    {
+        bool isInterruptibleWork = orderKind is "explore" or "gather" or "mine";
+        return isInterruptibleWork && (hostileNearby || emergencyHealing);
     }
 
     internal static bool ShouldSelectHotbar(

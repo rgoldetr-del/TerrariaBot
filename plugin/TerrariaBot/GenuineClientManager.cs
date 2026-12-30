@@ -605,7 +605,9 @@ internal static class GenuineClientManager
                 {
                     float dx = order.X * 16f + 8f - clientCenterX;
                     float dy = order.Y * 16f + 8f - clientCenterY;
-                    bool inReach = Math.Abs(dx) <= 112f && Math.Abs(dy) <= 112f;
+                    bool inReach =
+                        Math.Abs(dx) <= GenuineClientSteering.ResourceInteractionRangePixels &&
+                        Math.Abs(dy) <= GenuineClientSteering.ResourceInteractionRangePixels;
                     AdapterInput routeInput = default;
                     bool routeOk = inReach || TryFollowRoute(
                         entry, body, clientX, clientY, clientVelocityX, clientVelocityY,
@@ -742,8 +744,12 @@ internal static class GenuineClientManager
         {
             float targetX = target.X * 16f + 8f;
             float targetY = target.Y * 16f + 8f;
-            float rangeX = approach ? 112f : kind == "fight" ? 420f : 28f;
-            float rangeY = approach ? 112f : kind == "fight" ? 280f : 40f;
+            float rangeX = approach
+                ? GenuineClientSteering.ResourceInteractionRangePixels
+                : kind == "fight" ? 420f : 28f;
+            float rangeY = approach
+                ? GenuineClientSteering.ResourceInteractionRangePixels
+                : kind == "fight" ? 280f : 40f;
             arrived = Math.Abs(targetX - clientCenterX) <= rangeX &&
                       Math.Abs(targetY - clientCenterY) <= rangeY;
 
@@ -865,8 +871,12 @@ internal static class GenuineClientManager
         float clientCenterY = clientY + player.height * 0.5f;
         int startX = (int)Math.Floor(clientCenterX / 16f);
         int startY = (int)Math.Floor(clientCenterY / 16f);
-        float rangeX = approach ? 112f : kind == "fight" ? 420f : 28f;
-        float rangeY = approach ? 112f : kind == "fight" ? 280f : 40f;
+        float rangeX = approach
+            ? GenuineClientSteering.ResourceInteractionRangePixels
+            : kind == "fight" ? 420f : 28f;
+        float rangeY = approach
+            ? GenuineClientSteering.ResourceInteractionRangePixels
+            : kind == "fight" ? 280f : 40f;
 
         SurfaceRouteResult? result = SurfaceNavigator.FindRoute(
             player, clientX, clientY, clientVelocityX, clientVelocityY,

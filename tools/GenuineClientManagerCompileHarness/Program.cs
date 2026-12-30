@@ -106,6 +106,16 @@ internal static class Program
         Require(GenuineClientSteering.GetBrakingStopDistance(20f, 80f, 4f) < 80f,
             "braking margin must not stop the player too early on a long segment");
 
+        Require(GenuineClientSteering.ResourceInteractionRangePixels == 80f,
+            "resource routes and gather input must use the conservative five-tile interaction envelope");
+        Require(GenuineClientSteering.ShouldInterruptWorkOrder("gather", hostileNearby: true, emergencyHealing: false) &&
+                GenuineClientSteering.ShouldInterruptWorkOrder("mine", hostileNearby: false, emergencyHealing: true),
+            "gathering/mining must yield to a nearby hostile or an emergency heal");
+        Require(!GenuineClientSteering.ShouldInterruptWorkOrder("explore", hostileNearby: false, emergencyHealing: false) &&
+                !GenuineClientSteering.ShouldInterruptWorkOrder("fight", hostileNearby: true, emergencyHealing: true) &&
+                !GenuineClientSteering.ShouldInterruptWorkOrder("goto", hostileNearby: true, emergencyHealing: true),
+            "safe work should remain stable, while an active fight or explicit goto must not be stolen by work interruption");
+
         float stalledWaypointStop = GenuineClientSteering.GetWaypointBrakingStopDistance(
             18f, 16.8f, 0f);
         Require(stalledWaypointStop < 16.8f &&

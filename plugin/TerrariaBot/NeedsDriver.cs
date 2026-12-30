@@ -173,24 +173,33 @@ internal static class NeedsDriver
         // Do not issue gather/rest/combat orders until the client is alive again.
         if (plr.dead) return;
 
-        // Explicit client orders take precedence over autonomous needs, enemy
-        // selection and night roaming. They are never replaced every 30 ticks.
+        // Active work orders are stable while safe, but they must not suppress
+        // emergency healing or the normal hostile-NPC response.
         var activeOrder = BrainHttp.CurrentOrder(name);
-        if (activeOrder.Seq > 0 && !BrainHttp.IsDone(name) &&
-            (activeOrder.Kind is "goto" or "explore" or "gather" or "mine" or "fight" or "jump"))
+        bool hasActiveOrder = activeOrder.Seq > 0 && !BrainHttp.IsDone(name) &&
+            (activeOrder.Kind is "goto" or "explore" or "gather" or "mine" or "fight" or "jump");
+        bool activeWorkOrder = hasActiveOrder &&
+            (activeOrder.Kind is "explore" or "gather" or "mine");
+        NPC? activeOrderThreat = activeWorkOrder ? FindNearestEnemy(plr, name) : null;
+        bool urgentHealing = activeWorkOrder &&
+            plr.statLifeMax2 > 0 &&
+            plr.statLife < plr.statLifeMax2 * LowHpFraction &&
+            HasHealPotion(plr);
+        bool interruptActiveWork = GenuineClientSteering.ShouldInterruptWorkOrder(
+            activeOrder.Kind, activeOrderThreat != null, urgentHealing);
+
+        if (hasActiveOrder && !interruptActiveWork)
         {
             if (activeOrder.Kind is "explore" or "gather" or "mine" or "fight")
                 BrainHttp.SetOrder(name, activeOrder.Kind, activeOrder.X, activeOrder.Y, activeOrder.Arg, 900);
             return;
         }
 
-        // Night rest is conditional, not a blind AFK lock: hostile NPCs may
-        // spawn or approach after the rest order was created. Interrupt the hold
-        // as soon as an enemy enters the normal threat radius so the bot can fight
-        // or retreat instead of dying repeatedly at the same position.
-        NPC? nightThreat = null;
-        if (dp.NeedsAutoHold && !Main.dayTime && IsSurface(plr))
-            nightThreat = FindNearestEnemy(plr, name);
+        // Reuse a threat discovered while evaluating an active work order.
+        // Night rest also checks continuously for a new hostile near the player.
+        NPC? priorityThreat = activeOrderThreat;
+        if (priorityThreat == null && dp.NeedsAutoHold && !Main.dayTime && IsSurface(plr))
+            priorityThreat = FindNearestEnemy(plr, name);
 
         if (dp.NeedsAutoHold)
         {
@@ -199,8 +208,8 @@ internal static class NeedsDriver
                 dp.HoldPosition = false;
                 dp.NeedsAutoHold = false;
                 dp.NeedsHoldUntil = 0;
-                if (nightThreat != null)
-                    LogHybrid(name, $"night rest interrupted by hostile npc={nightThreat.whoAmI} type={nightThreat.type}");
+                if (priorityThreat != null)
+                    LogHybrid(name, $"rest/work interrupted by hostile npc={priorityThreat.whoAmI} type={priorityThreat.type}");
             }
             else
             {
@@ -231,7 +240,7 @@ internal static class NeedsDriver
                 return;
             }
 
-            var retreatEnemy = nightThreat ?? FindNearestEnemy(plr, name);
+            var retreatEnemy = priorityThreat ?? FindNearestEnemy(plr, name);
             if (retreatEnemy != null)
             {
                 if (TryGetRetreatTarget(plr, retreatEnemy, name, out int retreatX, out int retreatY))
@@ -250,7 +259,7 @@ internal static class NeedsDriver
             }
         }
 
-        var enemy = nightThreat ?? FindNearestEnemy(plr, name);
+        var enemy = priorityThreat ?? FindNearestEnemy(plr, name);
         if (enemy != null)
         {
             int ex = (int)(enemy.Center.X / 16f), ey = (int)(enemy.Center.Y / 16f);
@@ -650,7 +659,7 @@ internal static class NeedsDriver
 
     private static bool IsResourceReachableFromCurrentPosition(Player player, int tileX, int tileY)
     {
-        const float interactionRange = 112f;
+        const float interactionRange = GenuineClientSteering.ResourceInteractionRangePixels;
         float targetX = tileX * 16f + 8f;
         float targetY = tileY * 16f + 8f;
         if (Math.Abs(targetX - player.Center.X) <= interactionRange &&
