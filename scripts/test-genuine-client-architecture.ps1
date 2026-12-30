@@ -157,7 +157,7 @@ try {
         throw 'Navigation map must preserve hammered tile geometry and liquid metadata.'
     }
     if ($pathFinder -notmatch 'NavigationMap\.Capture' -or
-        $pathFinder -notmatch 'Collision\.SolidCollision' -or
+        $pathFinder -notmatch 'map\.IntersectsSolid' -or
         $pathFinder -notmatch 'Collision\.LavaCollision') {
         throw 'Pathfinding must use the captured tile map and Terraria-native player collision checks.'
     }
