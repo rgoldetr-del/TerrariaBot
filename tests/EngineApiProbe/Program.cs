@@ -391,8 +391,8 @@ internal static class Program
                      method.Name.Contains("Update", StringComparison.OrdinalIgnoreCase) ||
                      method.Name.Contains("Clone", StringComparison.OrdinalIgnoreCase));
                 bool isControlBridge =
-                    method.Body != null &&
-                    method.Body.Instructions.Any(instruction =>
+                    method.HasBody &&
+                    method.Body!.Instructions.Any(instruction =>
                         (instruction.Operand is FieldReference field &&
                          ((field.DeclaringType.FullName == "Terraria.Player" &&
                            field.Name.StartsWith("control", StringComparison.OrdinalIgnoreCase)) ||
@@ -406,7 +406,7 @@ internal static class Program
                 bool isMainTickHookInvoker =
                     type.FullName == "Terraria.Main" &&
                     method.HasBody &&
-                    method.Body.Instructions.Any(instruction =>
+                    method.Body!.Instructions.Any(instruction =>
                         instruction.Operand is FieldReference field &&
                         (field.Name.Contains("OnTickForInternalCodeOnly", StringComparison.Ordinal) ||
                          field.Name.Contains("OnTickForThirdPartySoftwareOnly", StringComparison.Ordinal)));
@@ -426,14 +426,14 @@ internal static class Program
                     !method.HasBody)
                     continue;
 
-                string[] instructions = method.Body.Instructions
+                string[] instructions = method.Body!.Instructions
                     .Select(instruction => instruction.ToString())
                     .ToArray();
 
                 methodBodies.Add(new MethodBodyReport(
                     type.FullName,
                     method.FullName,
-                    method.Body.CodeSize,
+                    method.Body!.CodeSize,
                     instructions));
             }
         }
@@ -689,13 +689,16 @@ internal static class Program
             ],
             [],
             [],
+            [new FieldAccessReport("Terraria.Player", "Terraria.Player::Update", 12, "read", "System.Boolean Terraria.Player::controlLeft")],
             []);
 
         string json = JsonSerializer.Serialize(fixture, JsonOptions);
         AssemblyReport? restored = JsonSerializer.Deserialize<AssemblyReport>(json, JsonOptions);
         if (restored?.Types.Length != 1 ||
             restored.Types[0].FullName != "Terraria.Player" ||
-            restored.Types[0].CandidateMethods.Length != 1)
+            restored.Types[0].CandidateMethods.Length != 1 ||
+            restored.RelevantFieldAccesses.Length != 1 ||
+            restored.RelevantFieldAccesses[0].Field != "System.Boolean Terraria.Player::controlLeft")
             throw new InvalidOperationException("Engine API report JSON round-trip failed.");
 
         Console.WriteLine("Headless Terraria API probe self-test passed.");
