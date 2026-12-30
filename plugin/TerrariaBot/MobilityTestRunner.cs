@@ -25,9 +25,6 @@ internal static class MobilityTestRunner
     private const float TargetRangeX = 28f;
     private const float TargetRangeY = 40f;
 
-    private static readonly MethodInfo? MemberwiseCloneMethod =
-        typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic);
-
     private static Session? _session;
 
     private sealed record Scenario(
@@ -130,7 +127,15 @@ internal static class MobilityTestRunner
             SetSolid(x + 12, y - 1);
             SetSolid(x + 12, y - 2);
         }),
-        new("M013-one-block-step", 30, true, static (x, y) => SetSolid(x + 12, y - 1)),
+        new("M013-three-step-stair", 30, true, static (x, y) =>
+        {
+            SetSolid(x + 10, y - 1);
+            SetSolid(x + 11, y - 1);
+            SetSolid(x + 11, y - 2);
+            SetSolid(x + 12, y - 1);
+            SetSolid(x + 12, y - 2);
+            SetSolid(x + 12, y - 3);
+        }),
         new("M015-one-tile-gap", 30, true, static (x, y) => SetFloorGap(x, y, 12, 1)),
         new("M016-two-tile-gap", 30, true, static (x, y) => SetFloorGap(x, y, 12, 2)),
         new("M017-four-tile-gap", 34, true, static (x, y) => SetFloorGap(x, y, 12, 4)),
@@ -199,8 +204,8 @@ internal static class MobilityTestRunner
             dead = false,
             direction = 1,
             gravDir = 1f,
-            width = originalPlayer?.defaultWidth > 0 ? originalPlayer.defaultWidth : 20,
-            height = originalPlayer?.defaultHeight > 0 ? originalPlayer.defaultHeight : 42,
+            width = 20,
+            height = 42,
             statLifeMax = 100,
             statLife = 100,
             statManaMax = 20,
@@ -287,7 +292,8 @@ internal static class MobilityTestRunner
         try
         {
             if (Main.netMode != 2 ||
-                !string.Equals(Main.worldName, "TerrariaBotTest", StringComparison.OrdinalIgnoreCase))
+                string.IsNullOrWhiteSpace(Main.worldName) ||
+                !Main.worldName.Contains("TerrariaBotTest", StringComparison.OrdinalIgnoreCase))
             {
                 Abort(session, "server mode or world changed during the run");
                 return;
