@@ -97,6 +97,40 @@ try {
     }
 
     $mobilityRunner = Get-Content 'plugin/TerrariaBot/MobilityTestRunner.cs' -Raw
+    $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
+    if ($mobilityScenarioIds.Count -ne 40) {
+        throw "Expected 40 vanilla mobility scenarios, found $($mobilityScenarioIds.Count)."
+    }
+    foreach ($requiredScenario in @(
+        'M005-brake-to-stop',
+        'M006-reverse-under-momentum',
+        'M007-stop-before-edge',
+        'M012-low-ceiling-blocked-jump',
+        'M031-narrow-zigzag-turns',
+        'M032-multi-level-steps-and-platform',
+        'M038-world-changes-mid-route',
+        'M039-start-with-rightward-momentum',
+        'M041-rope-climb-up',
+        'M042-rope-climb-down'
+    )) {
+        if (-not $mobilityRunner.Contains($requiredScenario)) {
+            throw "Vanilla mobility scenario is missing: $requiredScenario"
+        }
+    }
+    if ($mobilityRunner -notmatch 'ArenaWidth = 160' -or
+        $mobilityRunner -notmatch 'FindUnsafeTileInArena' -or
+        $mobilityRunner -notmatch 'Main\.tileFrameImportant' -or
+        $mobilityRunner -notmatch 'Main\.tileContainer' -or
+        $mobilityRunner -notmatch 'Main\.tileSign' -or
+        $mobilityRunner -notmatch 'tile\.liquid > 0' -or
+        $mobilityRunner -notmatch 'OriginalAutoSave = Main\.autoSave' -or
+        $mobilityRunner -notmatch 'Main\.autoSave = false' -or
+        $mobilityRunner -notmatch 'Main\.autoSave = session\.OriginalAutoSave' -or
+        $mobilityRunner -notmatch 'for \(int step = 1; step <= 6; step\)' -or
+        $mobilityRunner -notmatch 'SetMazeGate\(x \+ 12, y, highOpening: false\)') {
+        throw 'Mobility scenario geometry and test-arena safety/restore invariants regressed.'
+    }
+
     if ($mobilityRunner -notmatch 'player\.Update\(session\.PlayerSlot\)' -or
         $mobilityRunner -notmatch 'SurfaceNavigator\.FindRoute' -or
         $mobilityRunner -notmatch 'GenuineClientSteering\.Compute' -or
