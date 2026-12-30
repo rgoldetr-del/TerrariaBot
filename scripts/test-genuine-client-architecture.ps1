@@ -187,6 +187,7 @@ try {
         'map\.IntersectsSolid',
         'map\.IntersectsLava',
         'CrossesOneWayPlatform',
+        'currentIndex == 0 && startedAirborne && move == SurfaceMoveKind\.Jump',
         'Collision\.LavaCollision'
     )) {
         if ($surfaceNavigator -notmatch $required) {
