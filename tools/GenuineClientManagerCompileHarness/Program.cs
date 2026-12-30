@@ -10,7 +10,8 @@ internal static class Program
             RunPathfinderSelfTest();
             RunNavigationGeometrySelfTest();
             RunGatherApproachSelfTest();
-            Console.WriteLine("Genuine client navigation selftest passed (steering, A* obstacle routing, hammered geometry and grounded gather approach).");
+            RunSurfaceNavigationSelfTest();
+            Console.WriteLine("Genuine client navigation selftest passed (surface graph, walk/jump/run-up/fall/platform/rope transitions, steering and tile geometry).");
             return 0;
         }
         catch (Exception ex)
@@ -291,6 +292,150 @@ internal static class Program
                 diagnostic.Contains("tilesGoal="),
             "failed-route diagnostics should expose tile geometry, first-hop rejection reasons and grounded state");
     }
+
+    private static void RunSurfaceNavigationSelfTest()
+    {
+        // Flat route and true-physics start at an edge with only a 2px support overlap.
+        ResetSurfaceWorld();
+        for (int x = 0; x < 96; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+
+        var edgePlayer = new Terraria.Player
+        {
+            position = new Microsoft.Xna.Framework.Vector2(20 * 16 + 14, 40 * 16 - 42)
+        };
+        var edgeRoute = SurfaceNavigator.FindRoute(
+            edgePlayer, edgePlayer.position.X, edgePlayer.position.Y, 0f, 0f,
+            25 * 16f + 8f, 43 * 16f - 21f, 16f, 16f);
+        // Remove the support under the character's center so it must step/fall
+        // from its marginal ledge position and land on a lower surface.
+        Terraria.Main.tile[21, 40] = new Terraria.Tile();
+        for (int x = 22; x <= 30; x++)
+            Terraria.Main.tile[x, 43] = new Terraria.Tile { type = 1, HasTile = true };
+        edgeRoute = SurfaceNavigator.FindRoute(
+            edgePlayer, edgePlayer.position.X, edgePlayer.position.Y, 0f, 0f,
+            25 * 16f + 8f, 43 * 16f + 8f - 21f, 12f, 12f);
+        Require(edgeRoute != null && edgeRoute.Waypoints.Count > 0,
+            "surface graph must recover from a genuine start pose with only a 2px edge support and find the lower landing surface");
+        Require(edgeRoute!.Waypoints[^1].MoveKind is SurfaceMoveKind.Fall or SurfaceMoveKind.Walk,
+            "edge recovery should terminate on a grounded landing stance");
+
+        // An isolated one-block obstacle requires a jump, not walking through solid.
+        ResetSurfaceWorld();
+        for (int x = 0; x < 96; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        Terraria.Main.tile[25, 39] = new Terraria.Tile { type = 1, HasTile = true };
+        var lowPlayer = PlayerOnFloor(10, 40);
+        var obstacleRoute = SurfaceNavigator.FindRoute(
+            lowPlayer, lowPlayer.position.X, lowPlayer.position.Y, 0f, 0f,
+            38 * 16f + 8f, 40 * 16f - 21f, 12f, 16f);
+        Require(obstacleRoute != null &&
+                obstacleRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
+            "surface graph must jump over a one-tile obstacle instead of routing through it");
+
+        // A long horizontal gap requires a run-up followed by a real jump.
+        ResetSurfaceWorld();
+        for (int x = 0; x <= 19; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        for (int x = 27; x < 96; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        var gapPlayer = PlayerOnFloor(10, 40);
+        var gapRoute = SurfaceNavigator.FindRoute(
+            gapPlayer, gapPlayer.position.X, gapPlayer.position.Y, 0f, 0f,
+            37 * 16f + 8f, 40 * 16f - 21f, 12f, 16f);
+        Require(gapRoute != null &&
+                gapRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.RunUp) &&
+                gapRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
+            "long jump across a gap must include an explicit collision-checked run-up waypoint");
+
+        // A seven-tile vertical rise is within the planned vanilla jump envelope.
+        ResetSurfaceWorld();
+        for (int x = 0; x < 96; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        for (int x = 40; x <= 45; x++)
+            Terraria.Main.tile[x, 33] = new Terraria.Tile { type = 1, HasTile = true };
+        var tallJumpPlayer = PlayerOnFloor(33, 40);
+        var tallJumpRoute = SurfaceNavigator.FindRoute(
+            tallJumpPlayer, tallJumpPlayer.position.X, tallJumpPlayer.position.Y, 0f, 0f,
+            43 * 16f + 8f, 33 * 16f - 21f, 12f, 16f);
+        Require(tallJumpRoute != null &&
+                tallJumpRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
+            "bare-character surface graph must plan a jump up to seven tiles when the landing geometry is clear");
+
+        // Platform drop-through is a dedicated movement edge and may not be
+        // mistaken for walking through a one-way platform.
+        ResetSurfaceWorld();
+        Terraria.Main.tileSolidTop[2] = true;
+        for (int x = 20; x <= 40; x++)
+            Terraria.Main.tile[x, 30] = new Terraria.Tile { type = 2, HasTile = true };
+        for (int x = 20; x <= 40; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        var platformPlayer = PlayerOnFloor(30, 30);
+        var platformRoute = SurfaceNavigator.FindRoute(
+            platformPlayer, platformPlayer.position.X, platformPlayer.position.Y, 0f, 0f,
+            30 * 16f + 8f, 40 * 16f - 21f, 12f, 16f);
+        Require(platformRoute != null &&
+                platformRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.DropThrough),
+            "route through a one-way platform must explicitly request Down+Jump drop-through");
+
+        // Rope links a lower floor to an elevated landing surface without assuming
+        // wings, hooks, potions or any other mobility effect.
+        ResetSurfaceWorld();
+        Terraria.Main.tileRope[3] = true;
+        for (int x = 25; x <= 35; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        for (int y = 21; y <= 39; y++)
+            Terraria.Main.tile[30, y] = new Terraria.Tile { type = 3, HasTile = true };
+        for (int x = 29; x <= 33; x++)
+            Terraria.Main.tile[x, 20] = new Terraria.Tile { type = 2, HasTile = true };
+        Terraria.Main.tileSolidTop[2] = true;
+        var ropePlayer = PlayerOnFloor(30, 40);
+        var ropeRoute = SurfaceNavigator.FindRoute(
+            ropePlayer, ropePlayer.position.X, ropePlayer.position.Y, 0f, 0f,
+            30 * 16f + 8f, 20 * 16f - 21f, 12f, 16f);
+        Require(ropeRoute != null &&
+                ropeRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Climb),
+            "surface graph must use a continuous rope to climb to an elevated platform");
+
+        // A full-height solid wall remains impassable for a bare character.
+        ResetSurfaceWorld();
+        for (int x = 0; x < 96; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        for (int y = 1; y < 63; y++)
+            Terraria.Main.tile[25, y] = new Terraria.Tile { type = 1, HasTile = true };
+        var blockedPlayer = PlayerOnFloor(10, 40);
+        var blockedRoute = SurfaceNavigator.FindRoute(
+            blockedPlayer, blockedPlayer.position.X, blockedPlayer.position.Y, 0f, 0f,
+            40 * 16f + 8f, 40 * 16f - 21f, 12f, 16f);
+        Require(blockedRoute == null,
+            "surface graph must reject a full-height solid barrier when no jump/landing path exists");
+    }
+
+    private static void ResetSurfaceWorld()
+    {
+        Terraria.Main.maxTilesX = 96;
+        Terraria.Main.maxTilesY = 64;
+        Terraria.Main.tile = new Terraria.Tile?[96, 64];
+        Array.Clear(Terraria.Main.tileSolid, 0, Terraria.Main.tileSolid.Length);
+        Array.Clear(Terraria.Main.tileSolidTop, 0, Terraria.Main.tileSolidTop.Length);
+        Array.Clear(Terraria.Main.tileRope, 0, Terraria.Main.tileRope.Length);
+        Array.Clear(Terraria.ID.TileID.Sets.ForAdvancedCollision.ClosedDoors, 0,
+            Terraria.ID.TileID.Sets.ForAdvancedCollision.ClosedDoors.Length);
+        Terraria.Main.tileSolid[1] = true;
+        Terraria.Main.tileSolidTop[2] = false;
+        Terraria.Main.tileRope[3] = true;
+        for (int x = 0; x < 96; x++)
+            for (int y = 0; y < 64; y++)
+                Terraria.Main.tile[x, y] = new Terraria.Tile();
+    }
+
+    private static Terraria.Player PlayerOnFloor(int centerTileX, int supportTileY)
+        => new()
+        {
+            position = new Microsoft.Xna.Framework.Vector2(
+                centerTileX * 16 + 8 - 10,
+                supportTileY * 16 - 42)
+        };
 
     private static void RunNavigationGeometrySelfTest()
     {
