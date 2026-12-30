@@ -18,6 +18,7 @@ internal static class Program
             ("run-up overshoot correction", TestRunUpOvershootCorrection),
             ("velocity-aware braking", TestVelocityAwareBraking),
             ("stalled waypoint recovery", TestStalledWaypointRecovery),
+            ("rope contact approach envelope", TestRopeContactApproach),
             ("adapter input-block semantics", TestInputBlockSemantics),
             ("bounded route recovery budgets", TestRecoveryBudgets),
             ("work-order interruption policy", TestWorkInterruptionPolicy),
@@ -183,6 +184,24 @@ internal static class Program
         Require(moving == GenuineClientSteering.GetBrakingStopDistance(18f, 30f, 4f) &&
                 moving > 30f,
             "momentum-based braking must remain active while moving toward the waypoint");
+    }
+
+    private static void TestRopeContactApproach()
+    {
+        Require(GenuineClientSteering.ClimbHorizontalArrivalTolerance == 4f &&
+                GenuineClientSteering.ClimbHorizontalArrivalTolerance <
+                GenuineClientSteering.WaypointHorizontalArrivalTolerance,
+            "a climb waypoint must require the player to get close enough to overlap the rope tile");
+
+        Require(GenuineClientSteering.ClimbHorizontalStopDistance == 2f,
+            "climb steering must continue approaching inside the generic 10-18px braking band");
+
+        float stopDistance = GenuineClientSteering.GetWaypointBrakingStopDistance(
+            GenuineClientSteering.ClimbHorizontalStopDistance, 13.1f, 0f);
+        GenuineSteeringPlan contact = GenuineClientSteering.Compute(
+            100f, 113.1f, 0f, stopDistance, grounded: true, Epoch, EmptyMemory);
+        Require(contact.Input.Right,
+            "the controller must move the final few pixels needed to make rope contact");
     }
 
     private static void TestInputBlockSemantics()
