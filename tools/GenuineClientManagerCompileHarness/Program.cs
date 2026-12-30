@@ -485,10 +485,16 @@ internal static class Program
         var safeDropPlayer = PlayerOnFloor(30, 10);
         var safeDropRoute = SurfaceNavigator.FindRoute(
             safeDropPlayer, safeDropPlayer.position.X, safeDropPlayer.position.Y, 0f, 0f,
-            30 * 16f + 8f, 28 * 16f - 21f, 12f, 16f);
+            30 * 16f + 8f, 28 * 16f - 21f, 12f, 16f,
+            out string safeDropDiagnostic);
+        string safeDropMoves = safeDropRoute == null
+            ? "route=null"
+            : "moves=" + string.Join(",", safeDropRoute.Waypoints.Select(
+                x => $"{x.MoveKind}@{x.CenterX:0},{x.FootY:0}"));
         Require(safeDropRoute != null &&
                 safeDropRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Fall),
-            "surface graph must plan a safe 18-tile fall using the capped vanilla fall-speed profile");
+            "surface graph must plan a safe 18-tile fall using the capped vanilla fall-speed profile; " +
+            safeDropDiagnostic + " " + safeDropMoves);
 
         // A 25-tile vertical fall is above the conservative 20-tile navigation
         // budget (320px). Do not trade an accessible lower floor for fall damage.
