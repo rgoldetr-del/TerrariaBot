@@ -384,7 +384,7 @@ internal static class SurfaceNavigator
         float totalDx = to.X - from.X;
         float runUp = CalculateRunUpDistance(from, to);
         float launchX = from.X + Math.Sign(totalDx) * runUp;
-        Node launch = from with { X = launchX };
+        Node launch = new Node(launchX, from.FootY, from.SupportX, from.SupportY, from.Platform, from.Rope, from.Slope);
         if (runUp > 0f)
         {
             // The run-up is part of this edge: require continuous ground support
