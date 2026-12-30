@@ -293,6 +293,8 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     private void OnGameUpdate(EventArgs args)
     {
         Tick++;
+        if (Tick % 300 == 0)
+            NavigationLearning.SaveAll();
         if (Tick % 3 == 0)
             BrainHttp.RefreshNpcMetadata();
         BotBridge.Update();

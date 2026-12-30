@@ -307,7 +307,7 @@ internal sealed class NavigationLearningStore
             }
             catch (Exception ex)
             {
-                Plugin.LogError($"[navigation-memory] failed to read '{name}'", ex);
+                System.Diagnostics.Trace.TraceError($"[navigation-memory] failed to read '{name}': {ex}");
             }
         }
 
@@ -340,7 +340,7 @@ internal sealed class NavigationLearningStore
         }
         catch (Exception ex)
         {
-            Plugin.LogError($"[navigation-memory] failed to save '{botName}'", ex);
+            System.Diagnostics.Trace.TraceError($"[navigation-memory] failed to save '{botName}': {ex}");
         }
     }
 
@@ -377,7 +377,7 @@ internal sealed class NavigationLearningStore
         if (string.IsNullOrWhiteSpace(name))
             return "unknown";
         char[] chars = name.Select(c => char.IsLetterOrDigit(c) || c is '_' or '-' ? c : '_').ToArray();
-        string safe = new(chars).Trim('_');
+        string safe = new string(chars).Trim('_');
         return safe.Length == 0 ? "unknown" : safe;
     }
 }
