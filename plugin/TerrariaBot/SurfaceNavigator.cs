@@ -436,6 +436,7 @@ internal static class SurfaceNavigator
         // surface. Same-height jumps are essential for crossing gaps and blocks.
         if (dy <= 8f && dy >= -MaxJumpHeight &&
             Math.Abs(dx) <= MaxJumpHorizontal &&
+            !from.Rope && HasStableSupport(player, map, from) &&
             CanJump(player, map, from, to, liveVelocityX))
         {
             move = SurfaceMoveKind.Jump;
