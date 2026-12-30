@@ -20,7 +20,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\test-client-adapter.ps1
 ~~~
 
-Скрипт собирает четыре проекта:
+Скрипт собирает пять проектов:
 
 - client/ClientAdapter — .NET Framework 4.8, x86;
 - client/ClientLauncher — .NET Framework 4.8, x86;
