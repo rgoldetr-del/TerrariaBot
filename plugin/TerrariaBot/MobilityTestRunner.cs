@@ -1192,6 +1192,24 @@ internal static class MobilityTestRunner
         return null;
     }
 
+    private static IEnumerable<FieldInfo> GetInstanceFields(Type type)
+    {
+        const BindingFlags flags =
+            BindingFlags.Instance |
+            BindingFlags.Public |
+            BindingFlags.NonPublic |
+            BindingFlags.DeclaredOnly;
+
+        // Type.GetFields() does not return private fields declared by base
+        // classes. Walk the hierarchy so OTAPI tile wrappers and vanilla Tile
+        // expose every writable instance field to the fixture adapter.
+        for (Type? current = type; current != null; current = current.BaseType)
+        {
+            foreach (FieldInfo field in current.GetFields(flags))
+                yield return field;
+        }
+    }
+
     private static IEnumerable<Type> GetLoadableTypes(Assembly assembly)
     {
         try
