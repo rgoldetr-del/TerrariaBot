@@ -54,6 +54,15 @@ jobs:
           )) {
             if (-not $panel.Contains($required)) { throw "Control panel is missing explicit UTF-8 process decoding: $required" }
           }
+          foreach ($required in @(
+            '$script:RetiredExternalServerInstances = @{}',
+            'function Get-ExternalTShockInstanceKey {',
+            'if ($script:RetiredExternalServerInstances.ContainsKey($instanceKey)) { continue }',
+            'if (-not (Test-ProcessRunning $candidateProcess)) {',
+            '$script:RetiredExternalServerInstances[$script:ExternalServerInstanceKey] = $true'
+          )) {
+            if (-not $panel.Contains($required)) { throw "Control panel is missing exited-process discovery guard: $required" }
+          }
           foreach ($removed in @('ClientCheck', 'Start-GameClient', 'Stop-GameClient', 'ClientLauncher', 'WidthInput', 'HeightInput')) {
             if ($panel.Contains($removed)) { throw "Normal Terraria client UI remains in control panel: $removed" }
           }
