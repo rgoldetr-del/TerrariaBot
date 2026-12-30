@@ -170,12 +170,16 @@ try {
     Write-Stage "1/6: обновление main"
 
     if (-not $SkipGitPull) {
-        $topLevel = (& $git.Source -C $repoRoot rev-parse --show-toplevel)
+        # Do not compare --show-toplevel with a PowerShell string: Windows PowerShell 5.1
+        # can decode Git's UTF-8 path output using the active legacy code page.
+        # --show-prefix is empty exactly when -C points at the repository root,
+        # so this check is independent of the path's characters and encoding.
+        $gitPrefix = @(& $git.Source -C $repoRoot rev-parse --show-prefix)
         if ($LASTEXITCODE -ne 0) {
-            throw "Каталог не является Git-репозиторием: $repoRoot"
+            throw "Каталог проекта не является частью Git-репозитория: $repoRoot"
         }
-        if ([IO.Path]::GetFullPath($topLevel.Trim()) -ne [IO.Path]::GetFullPath($repoRoot)) {
-            throw "Git root не совпадает с каталогом проекта: $topLevel"
+        if (-not [string]::IsNullOrWhiteSpace(($gitPrefix -join ""))) {
+            throw "Каталог проекта не является корнем Git-репозитория: $repoRoot"
         }
 
         $dirty = @(& $git.Source -C $repoRoot status --porcelain --untracked-files=no)
