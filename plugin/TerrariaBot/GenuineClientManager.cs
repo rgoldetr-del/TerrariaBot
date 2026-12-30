@@ -66,6 +66,7 @@ internal static class GenuineClientManager
         internal string RouteKind = "";
         internal Microsoft.Xna.Framework.Point RouteGoal = new(-1, -1);
         internal bool RouteApproach;
+        internal bool RouteIntermediateSegment;
         internal long RouteLastPlanUtcTicks;
         internal long RouteLastProgressUtcTicks;
         internal float RouteLastProgressX;
@@ -707,8 +708,11 @@ internal static class GenuineClientManager
                       Math.Abs(targetY - clientCenterY) <= rangeY;
 
             if (!arrived &&
-                now.Ticks - entry.RouteLastPlanUtcTicks > TimeSpan.FromMilliseconds(700).Ticks)
+                (entry.RouteIntermediateSegment ||
+                 now.Ticks - entry.RouteLastPlanUtcTicks > TimeSpan.FromMilliseconds(700).Ticks))
             {
+                // A segmented long-distance route is replanned immediately from
+                // the newly observed client pose; do not pause at every segment end.
                 PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
                     kind, target, approach, now);
             }
@@ -821,6 +825,7 @@ internal static class GenuineClientManager
         entry.RouteKind = kind;
         entry.RouteGoal = target;
         entry.RouteApproach = approach;
+        entry.RouteIntermediateSegment = result?.IsIntermediateSegment ?? false;
         entry.RouteLastPlanUtcTicks = now.Ticks;
         entry.RouteLastProgressUtcTicks = now.Ticks;
         entry.RouteLastProgressX = clientCenterX;
