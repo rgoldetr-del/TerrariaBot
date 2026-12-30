@@ -1,7 +1,8 @@
 param(
     [string]$ClientAssemblyPath = '',
     [string]$ServerAssemblyPath = '',
-    [string]$OutputDirectory = ''
+    [string]$OutputDirectory = '',
+    [string[]]$AdditionalSearchDirectories = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -64,6 +65,13 @@ if (-not [string]::IsNullOrWhiteSpace($ServerAssemblyPath)) {
         throw "Server assembly not found: $ServerAssemblyPath"
     }
     $arguments += @('--server', (Resolve-Path -LiteralPath $ServerAssemblyPath).Path)
+}
+
+foreach ($directory in $AdditionalSearchDirectories) {
+    if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
+        throw "Additional assembly search directory not found: $directory"
+    }
+    $arguments += @('--search-dir', (Resolve-Path -LiteralPath $directory).Path)
 }
 
 Write-Host 'The game and server will NOT be started. Only assembly metadata is inspected.'
