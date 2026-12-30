@@ -14,13 +14,13 @@ The live movement path uses a **surface graph**, not the former tile-center move
 
 `SurfaceNavigator` snapshots the route area from the server's loaded world and builds player-sized stance nodes over actual supporting surfaces. It records full blocks, half blocks, hammered slopes, one-way platforms, ropes, actuated tiles, closed doors, liquids, and lava. A stance is accepted only when the real player hitbox is clear and a stable support surface exists (rope nodes are the intentional exception).
 
-The exact live player pose is inserted as the graph's start node. It is not rounded to a tile center or rejected merely because the body is marginally supported at an edge. Every candidate transition is swept through the captured tile geometry and checked against vanilla lava collision.
+The exact live player pose is inserted as the graph's start node. It is not rounded to a tile center or rejected merely because the body is marginally supported at an edge. Positive vertical client velocity takes precedence over a tiny residual tile-probe overlap when deciding whether the player is already airborne. Every candidate transition is swept through the captured tile geometry and checked against vanilla lava collision; the liquid probe also covers the feet below the body rectangle and respects partial liquid fill height.
 
 ## Movement primitives
 
 | Primitive | Planning rule | Client input |
 |---|---|---|
-| Walk | Continuous supported, collision-free surface corridor; slopes and half blocks contribute their real support height. | Left / Right with braking distance. |
+| Walk | Continuous supported, collision-free surface corridor; slopes and half blocks contribute their real support height. One-block step-up is accepted only if the swept hitbox remains clear and supported. | Left / Right with braking distance; Terraria's own `Collision.StepUp` handles native step-up. |
 | Run-up | A supported and clear approach segment is validated before a longer jump. | Run in the launch direction, then request Jump. |
 | Jump | A bounded vanilla-character jump envelope is swept against the player hitbox and landing surface. | Real Jump key; the controller holds it during ascent when appropriate and releases on observed apex/target height. |
 | Fall | A collision-free falling envelope must end on a stable landing surface and remain within the base safe-drop budget. | Horizontal steering; gravity and landing belong to Terraria. |
@@ -31,12 +31,12 @@ The current conservative planning envelope is 112 pixels upward (seven tile heig
 
 ## Runtime route following
 
-The manager follows world-space surface waypoints (center X and foot Y), not tile coordinates. It advances waypoints only after the genuine client reaches the corresponding landing/stance tolerance. Long walking runs are collapsed; run-up, jump, fall, drop-through, and climb transitions remain explicit. Progress tracking uses observed displacement and route index; a stalled route is replanned from the actual current position.
+The manager follows world-space surface waypoints (center X and foot Y), not tile coordinates. It advances waypoints only after the genuine client reaches the corresponding landing/stance tolerance. Long walking runs are collapsed; run-up, jump, fall, drop-through, and climb transitions remain explicit. Walk edges rely on the client's native slope/step-up collision response and do not inject an extra reactive jump; Jump is sent only for a graph-planned jump edge. Long goals are split into bounded 96-tile planning segments and replanned from the client's new measured pose after each segment. Progress tracking uses observed displacement and route index; a stalled route is replanned from the actual current position.
 
 Gather range uses the same seven-tile axis-aligned range as the action controller. A gather route ends at any reachable, grounded stance inside that range rather than requiring the character to stand beside the resource's tile.
 
 ## Verification boundary
 
-The isolated .NET harness tests surface graph construction and route choice on synthetic maps: marginal edge support, ordinary walking, one-block jumps, run-up across a gap, a seven-tile rise, platform drop-through, rope climbing, and rejection of a full-height wall. The Windows CI job also builds ClientAdapter/ClientLauncher and runs their protocol tests.
+The isolated .NET harness tests surface graph construction and route choice on synthetic maps: marginal edge support and airborne edge departure, ordinary walking, native step-up/jump over a one-block obstacle, run-up across a gap, a seven-tile rise, slopes in both orientations, platform drop-through including stacked platforms, continuous/broken rope, closed doors, actuated blocks, broad lava hazards, long-distance segment replanning, and rejection of a full-height wall. The Windows CI job also builds ClientAdapter/ClientLauncher and runs their protocol tests.
 
 Those checks do not launch Terraria or prove exact jump reachability, collision behavior, tick timing, or fall damage in a live 1.4.6.2 world. Those values still require the user's full in-game pass after the implementation and CI suite are complete. The route graph is deliberately conservative and never bypasses vanilla client physics to force a landing.
