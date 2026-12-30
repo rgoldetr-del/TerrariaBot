@@ -11,7 +11,9 @@ internal static class Program
         "mount", "grappl", "rocket", "wet", "lava", "dead", "active",
         "tile", "maxtiles", "netmode", "dedserv", "localplayer",
         "gamepad", "mouse", "keyboard", "wing", "acc", "buff",
-        "life", "damage", "defense", "stat"
+        "life", "damage", "defense", "stat",
+        "slope", "halfbrick", "liquid", "wall", "actuator",
+        "platform", "rope", "solid", "frame", "hasTile"
     ];
 
     private static readonly string[] InterestingMethodFragments =
@@ -23,7 +25,9 @@ internal static class Program
         "projectile", "strike", "checkdead", "ai", "spawn",
         "inworld", "placetile", "killtile", "initialize",
         "dedserv", "playerinput", "triggers", "cursorisbusy", "currentinputmode", "mount", "grapple",
-        "wing", "accessor", "buff", "equipment"
+        "wing", "accessor", "buff", "equipment",
+        "tile", "solid", "slope", "stepup", "platform",
+        "rope", "place", "kill", "clear", "inworld"
     ];
 
     private static readonly string[] LifecycleMethodFragments =
@@ -32,15 +36,20 @@ internal static class Program
         "movement", "physics", "jump", "fall", "collision", "controls",
         "getdata", "senddata", "playercontrols", "syncplayer",
         "itemcheck", "updateplayervisuals", "updatenpc", "ai",
-        "tilecollision", "solidcollision", "newprojectile"
+        "tilecollision", "solidcollision", "newprojectile",
+        "tile", "slope", "stepup", "fall", "platform", "rope",
+        "initialize", "place", "kill", "inworld"
     ];
 
     private static readonly TypeSpec[] TargetTypes =
     [
         new("Terraria.Main", "world and global game-loop state"),
         new("Terraria.Player", "player state, movement, equipment and item use"),
+        new("Terraria.Tile", "vanilla tile implementation"),
+        new("Terraria.ITile", "OTAPI/TShock tile-provider interface"),
         new("Terraria.Collision", "vanilla tile/entity collision helpers"),
         new("Terraria.WorldGen", "world/tile construction and world bounds"),
+        new("Terraria.ID.TileID", "vanilla tile identifiers and tile sets"),
         new("Terraria.NPC", "NPC state and AI"),
         new("Terraria.Projectile", "projectile state and AI"),
         new("Terraria.Item", "item defaults and item behaviour"),
@@ -338,6 +347,14 @@ internal static class Program
         var targets = new HashSet<string>(StringComparer.Ordinal)
         {
             "Terraria.Main::DoUpdate",
+            "Terraria.Main::Initialize",
+            "Terraria.Main::Initialize_AlmostEverything",
+            "Terraria.Main::Initialize_Entities",
+            "Terraria.Main::Initialize_Items",
+            "Terraria.Main::Initialize_TileAndNPCData1",
+            "Terraria.Main::Initialize_TileAndNPCData2",
+            "Terraria.Main::PostContentLoadInitialize",
+            "Terraria.Main::SetTileValue",
             "Terraria.Main::DoUpdate_HandleInput",
             "Terraria.Main::mfwh_DoUpdate_HandleInput",
             "Terraria.Main::.cctor",
@@ -370,6 +387,25 @@ internal static class Program
             "Terraria.Player::Update",
             "Terraria.Player::HorizontalMovement",
             "Terraria.Player::JumpMovement",
+            "Terraria.Player::SlopeDownMovement",
+            "Terraria.Player::StepUp",
+            "Terraria.Player::ResetFloorFlags",
+            "Terraria.Player::Spawn",
+            "Terraria.Tile::.ctor",
+            "Terraria.Tile::ClearEverything",
+            "Terraria.Tile::ClearTile",
+            "Terraria.Tile::active",
+            "Terraria.Tile::inActive",
+            "Terraria.Tile::halfBrick",
+            "Terraria.Tile::slope",
+            "Terraria.Tile::liquid",
+            "Terraria.Tile::liquidType",
+            "Terraria.WorldGen::PlaceTile",
+            "Terraria.WorldGen::KillTile",
+            "Terraria.WorldGen::InWorld",
+            "Terraria.Collision::TileCollision",
+            "Terraria.Collision::SolidCollision",
+            "Terraria.Collision::IsWorldPointSolid",
             "Terraria.Player::DryCollision",
             "Terraria.Player::TileCollision",
             "Terraria.Player::SlopingCollision",
@@ -416,6 +452,23 @@ internal static class Program
                         instruction.Operand is FieldReference field &&
                         (field.Name.Contains("OnTickForInternalCodeOnly", StringComparison.Ordinal) ||
                          field.Name.Contains("OnTickForThirdPartySoftwareOnly", StringComparison.Ordinal)));
+                bool isMobilityBootstrapMethod =
+                    (type.FullName == "Terraria.Main" &&
+                     method.Name is "Initialize" or "Initialize_AlmostEverything" or
+                         "Initialize_Entities" or "Initialize_Items" or
+                         "Initialize_TileAndNPCData1" or "Initialize_TileAndNPCData2" or
+                         "PostContentLoadInitialize" or "SetTileValue") ||
+                    (type.FullName == "Terraria.Player" &&
+                     method.Name is "HorizontalMovement" or "JumpMovement" or
+                         "SlopeDownMovement" or "StepUp" or "ResetFloorFlags" or "Spawn") ||
+                    (type.FullName == "Terraria.Tile" &&
+                     method.Name is ".ctor" or "ClearEverything" or "ClearTile" or
+                         "active" or "inActive" or "halfBrick" or "slope" or
+                         "liquid" or "liquidType") ||
+                    (type.FullName == "Terraria.WorldGen" &&
+                     method.Name is "PlaceTile" or "KillTile" or "InWorld") ||
+                    (type.FullName == "Terraria.Collision" &&
+                     method.Name is "TileCollision" or "SolidCollision" or "IsWorldPointSolid");
                 bool isGameTypeInitializer =
                     method.Name == ".cctor" &&
                     (type.FullName == "Terraria.Main" ||
@@ -428,7 +481,8 @@ internal static class Program
 
                 if ((!targets.Contains(key) && !isPlayerInputUpdate &&
                      !isPlayerInputPipeline && !isTriggerLifecycle && !isControlBridge &&
-                     !isMainUpdatePipeline && !isMainTickHookInvoker && !isGameTypeInitializer) ||
+                     !isMainUpdatePipeline && !isMainTickHookInvoker &&
+                     !isMobilityBootstrapMethod && !isGameTypeInitializer) ||
                     !method.HasBody)
                     continue;
 
@@ -464,7 +518,19 @@ internal static class Program
     private static bool IsRelevantCallTarget(MethodReference target)
     {
         if (target.DeclaringType.FullName == "Terraria.Player" &&
-            target.Name == "Update")
+            target.Name is "Update" or "HorizontalMovement" or "JumpMovement" or
+                "SlopeDownMovement" or "StepUp" or "TileCollision")
+            return true;
+
+        if (target.DeclaringType.FullName == "Terraria.Collision" &&
+            target.Name is "TileCollision" or "SolidCollision" or "IsWorldPointSolid")
+            return true;
+
+        if (target.DeclaringType.FullName == "Terraria.WorldGen" &&
+            target.Name is "PlaceTile" or "KillTile" or "InWorld")
+            return true;
+
+        if (target.DeclaringType.FullName == "Terraria.Tile")
             return true;
 
         if (target.DeclaringType.FullName == "Terraria.MessageBuffer" &&
@@ -490,7 +556,10 @@ internal static class Program
             "DoUpdateInWorld_Inner" or "mfwh_DoUpdateInWorld_Inner" or
             "UpdateWorld_Players" or "mfwh_UpdateWorld_Players" or
             "ShouldUpdateEntities" or "UpdatePlayers" or "UpdateNPCs" or
-            "UpdateProjectiles";
+            "UpdateProjectiles" or "Initialize" or "Initialize_AlmostEverything" or
+            "Initialize_Entities" or "Initialize_Items" or
+            "Initialize_TileAndNPCData1" or "Initialize_TileAndNPCData2" or
+            "PostContentLoadInitialize" or "SetTileValue";
     }
 
     private static string[] BuildSearchDirectories(
@@ -671,6 +740,10 @@ internal static class Program
         if (!IsLifecycleMethod("UpdatePlayer"))
             throw new InvalidOperationException("Lifecycle method filter rejected UpdatePlayer.");
         if (TargetTypes.All(type => type.FullName != "Terraria.Player") ||
+            TargetTypes.All(type => type.FullName != "Terraria.Tile") ||
+            TargetTypes.All(type => type.FullName != "Terraria.ITile") ||
+            TargetTypes.All(type => type.FullName != "Terraria.Collision") ||
+            TargetTypes.All(type => type.FullName != "Terraria.WorldGen") ||
             TargetTypes.All(type => type.FullName != "Terraria.NPC") ||
             TargetTypes.All(type => type.FullName != "Terraria.GameInput.TriggersSet"))
             throw new InvalidOperationException("Player/NPC type catalog is incomplete.");
