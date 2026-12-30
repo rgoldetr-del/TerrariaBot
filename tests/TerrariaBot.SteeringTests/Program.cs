@@ -314,6 +314,24 @@ internal static class Program
                 targetCenterY: 3771f,
                 horizontalDelta: 6f),
             "a grounded player on an unexpectedly higher surface must move off support toward the lower jump waypoint");
+        Require(GenuineClientSteering.ShouldWalkOffEdgeForFall(
+                grounded: true,
+                currentCenterY: 3723f,
+                targetCenterY: 3771f,
+                horizontalDelta: 3.2f),
+            "a player only a few pixels from a lower jump waypoint must still clear the elevated support");
+
+        bool mustWalkOff = GenuineClientSteering.ShouldWalkOffEdgeForFall(
+            grounded: true,
+            currentCenterY: 3723f,
+            targetCenterY: 3771f,
+            horizontalDelta: 3.2f);
+        GenuineSteeringPlan shortWalkOff = GenuineClientSteering.Compute(
+            100f, 103.2f, 0f, mustWalkOff ? 0f : 16f,
+            grounded: true, Epoch, EmptyMemory, jumpRequested: false);
+        Require(shortWalkOff.Input.Right,
+            "the final few pixels of support clearance must not be lost to the normal waypoint braking band");
+
         Require(!GenuineClientSteering.ShouldWalkOffEdgeForFall(
                 grounded: false,
                 currentCenterY: 3723f,
