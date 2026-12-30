@@ -1160,7 +1160,9 @@ internal static class MobilityTestRunner
                     (int)projectile.position.Y,
                     projectile.width,
                     projectile.height).Intersects(bounds))
-                return $"projectile slot {i}";
+                return $"projectile slot {i} type={projectile.type} owner={projectile.owner} friendly={projectile.friendly} hostile={projectile.hostile} " +
+                       $"pos=({projectile.position.X:0.0},{projectile.position.Y:0.0}) " +
+                       $"velocity=({projectile.velocity.X:0.00},{projectile.velocity.Y:0.00}) timeLeft={projectile.timeLeft}";
         }
 
         return null;
