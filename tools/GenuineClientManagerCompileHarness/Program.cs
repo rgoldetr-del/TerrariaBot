@@ -514,7 +514,8 @@ internal static class Program
             out string downLeftDiagnostic);
         string downLeftMoves = downLeftRoute == null
             ? "route=null"
-            : "moves=" + string.Join(",", downLeftRoute.Waypoints.Select(x => x.MoveKind));
+            : "moves=" + string.Join(",", downLeftRoute.Waypoints.Select(
+                x => $"{x.MoveKind}@{x.CenterX:0},{x.FootY:0}"));
         Require(downLeftRoute != null &&
                 downLeftRoute.Waypoints.All(x => x.MoveKind == SurfaceMoveKind.Walk),
             "surface graph must walk up a hammered down-left slope without clipping the triangular solid; " +
