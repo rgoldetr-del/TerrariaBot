@@ -61,6 +61,9 @@ internal static class PathFinder
         int h = maxY - minY + 1;
         if (w <= 0 || h <= 0) return null;
 
+        // Include a one-tile margin for the player's head/feet and collision bounds.
+        NavigationMap map = NavigationMap.Capture(minX - 1, minY - 1, maxX + 1, maxY + 1);
+
         int[,] g = new int[w, h];
         bool[,] closed = new bool[w, h];
         int[,] cameX = new int[w, h];
@@ -76,7 +79,7 @@ internal static class PathFinder
         int sx = start.X - minX, sy = start.Y - minY;
         int tx = target.X - minX, ty = target.Y - minY;
 
-        int startCost = CellCost(start.X, start.Y, allowDigging);
+        int startCost = CellCost(plr, map, start.X, start.Y, allowDigging);
         if (startCost >= CostImpassable) startCost = 0;
 
         var open = new PriorityQueue<(int x, int y), int>();
@@ -101,15 +104,15 @@ internal static class PathFinder
                 if (nwx < minX || nwx > maxX) continue;
 
                 // 1) горизонтальный шаг (dy = 0)
-                TryRelax(plr, cx, cy, dx, 0, 0, dx != 0, false, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
+                TryRelax(plr, map, cx, cy, dx, 0, 0, dx != 0, false, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
 
                 // 2) вверх: прыжок на 1–2 тайла (в т.ч. вертикально — верёвка/прыжок)
                 for (int up = 1; up <= MaxJumpUp; up++)
                 {
                     int targetY = wy - up;
-                    int columnCost = VerticalColumnCost(nwx, targetY, wy - 1, allowDigging);
+                    int columnCost = VerticalColumnCost(map, nwx, targetY, wy - 1, allowDigging);
                     if (columnCost < CostImpassable)
-                        TryRelax(plr, cx, cy, dx, -up, columnCost + up, dx != 0, false, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
+                        TryRelax(plr, map, cx, cy, dx, -up, columnCost + up, dx != 0, false, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty);
                 }
 
                 // 3) вниз: падение/спуск до MaxFallDown тайлов через свободные клетки
@@ -117,10 +120,10 @@ internal static class PathFinder
                 {
                     int targetY = wy + down;
                     if (targetY > maxY) break;
-                    int columnCost = VerticalColumnCost(nwx, wy + 1, targetY, allowDigging);
+                    int columnCost = VerticalColumnCost(map, nwx, wy + 1, targetY, allowDigging);
                     if (columnCost >= CostImpassable) break;
-                    if (!Standable(nwx, targetY)) continue;
-                    if (!TryRelax(plr, cx, cy, dx, down, columnCost + down, dx != 0, true, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty))
+                    if (!Standable(map, nwx, targetY)) continue;
+                    if (!TryRelax(plr, map, cx, cy, dx, down, columnCost + down, dx != 0, true, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty))
                         break;
                 }
             }
@@ -138,6 +141,12 @@ internal static class PathFinder
         if (player == null || !WorldGen.InWorld(start.X, start.Y, 2))
             return false;
 
+        NavigationMap map = NavigationMap.Capture(
+            Math.Min(start.X, preferred.X) - 5,
+            Math.Min(start.Y, preferred.Y) - 5,
+            Math.Max(start.X, preferred.X) + 5,
+            Math.Max(start.Y, preferred.Y) + 7);
+
         var candidates = new List<Point>();
         for (int dx = -3; dx <= 3; dx++)
         {
@@ -148,7 +157,7 @@ internal static class PathFinder
                     continue;
                 if (Math.Abs(candidate.X - start.X) < 3)
                     continue;
-                if (CellCost(candidate.X, candidate.Y, allowDigging: false) >= CostImpassable)
+                if (CellCost(player, map, candidate.X, candidate.Y, allowDigging: false) >= CostImpassable)
                     continue;
                 if (!HasSupport(player, candidate.X, candidate.Y))
                     continue;
@@ -182,7 +191,7 @@ internal static class PathFinder
         return false;
     }
 
-    private static bool TryRelax(Player player, int cx, int cy, int dx, int dy, int extraCost, bool diagonal, bool falling,
+    private static bool TryRelax(Player player, NavigationMap map, int cx, int cy, int dx, int dy, int extraCost, bool diagonal, bool falling,
         bool allowDigging, int minX, int minY, int maxX, int maxY, int w, int h,
         int[,] g, bool[,] closed, int[,] cameX, int[,] cameY,
         PriorityQueue<(int x, int y), int> open, int tx, int ty)
@@ -192,7 +201,7 @@ internal static class PathFinder
         if (closed[nx, ny]) return falling; // при падении продолжаем смотреть ниже
 
         int wx = nx + minX, wy = ny + minY;
-        int cellCost = CellCost(wx, wy, allowDigging);
+        int cellCost = CellCost(player, map, wx, wy, allowDigging);
         if (cellCost >= CostImpassable) return false;
 
         // Genuine-client routes contain landing/walking cells only. A clear tile
@@ -238,30 +247,34 @@ internal static class PathFinder
         return (dx + dy) * CostEmpty;
     }
 
-    /// <summary>Лава в тайле (любой объём) — смертельно/непроходимо.</summary>
-    private static bool IsLava(ITile t) => t != null && t.liquid > 0 && t.liquidType() == 1;
-
-    /// <summary>Тайл, который физически блокирует тело (стена/земля): требует копки.</summary>
-    private static bool IsBlockingSolid(ITile t)
+    /// <summary>Cost of occupying a player-sized position in the captured tile map.</summary>
+    private static int CellCost(Player player, NavigationMap map, int x, int y, bool allowDigging)
     {
-        if (t == null || !t.active()) return false;
-        if (t.inActive()) return false;
-        if (IsPlatformLike(t)) return false;
-        if (Main.tileRope[t.type]) return false;
-        if (TileID.Sets.ForAdvancedCollision.ClosedDoors[t.type]) return true; // дверь проходима, но с весом CostDoor
-        if (!Main.tileSolid[t.type]) return false;
-        if (Main.tileSolidTop[t.type]) return false;      // платформы/верстаки и т.п.
-        return true;
-    }
+        if (!WorldGen.InWorld(x, y, 1) || !WorldGen.InWorld(x, y - 1, 1))
+            return CostImpassable;
 
-    /// <summary>Стоимость занятия клетки центром тела (x,y): учитывает саму клетку и голову (x,y-1).</summary>
-    private static int CellCost(int x, int y, bool allowDigging)
-    {
-        if (!WorldGen.InWorld(x, y, 1) || !WorldGen.InWorld(x, y - 1, 1)) return CostImpassable;
-        var body = Main.tile[x, y];
-        var head = Main.tile[x, y - 1];
-        if (body == null || head == null) return CostImpassable;
-        if (IsLava(body) || IsLava(head)) return CostImpassable;
+        NavigationTile body = map.Get(x, y);
+        NavigationTile head = map.Get(x, y - 1);
+        if (body.IsLava || head.IsLava)
+            return CostImpassable;
+
+        Vector2 playerPosition = PlayerTopLeft(player, x, y);
+        if (Collision.LavaCollision(playerPosition, player.width, player.height))
+            return CostImpassable;
+
+        if (!allowDigging)
+        {
+            // Let Terraria evaluate the actual player hitbox against full blocks,
+            // half blocks and hammered slopes. Platforms remain one-way surfaces.
+            if (HasClosedDoorInPlayerBounds(map, playerPosition, player.width, player.height))
+                return CostImpassable;
+
+            int clearanceHeight = Math.Max(1, player.height - 3);
+            if (Collision.SolidCollision(playerPosition, player.width, clearanceHeight))
+                return CostImpassable;
+
+            return CostEmpty;
+        }
 
         int cost = BodyPenalty(body, out bool imp, allowDigging);
         if (imp) return CostImpassable;
@@ -269,43 +282,57 @@ internal static class PathFinder
         if (imp) return CostImpassable;
         cost += headCost;
 
-        // A 42px Terraria player also occupies the tile immediately below
-        // its center cell. Include that row for the genuine client; otherwise
-        // A* can route the body through the floor or the bottom of a one-tile wall.
-        if (!allowDigging)
-        {
-            if (!WorldGen.InWorld(x, y + 1, 1)) return CostImpassable;
-            var lowerBody = Main.tile[x, y + 1];
-            if (lowerBody == null || IsLava(lowerBody)) return CostImpassable;
-            int lowerCost = BodyPenalty(lowerBody, out imp, allowDigging: false);
-            if (imp) return CostImpassable;
-            cost += lowerCost;
-        }
-
-        if (body.liquid > 0 && !body.active()) cost += CostWater; // плавание медленнее
+        if (body.Liquid > 0 && !body.Active) cost += CostWater;
         return Math.Max(1, cost);
     }
 
-    private static int BodyPenalty(ITile t, out bool impassable, bool allowDigging)
+    private static Vector2 PlayerTopLeft(Player player, int centerTileX, int centerTileY)
+    {
+        float centerX = centerTileX * 16f + 8f;
+        float centerY = centerTileY * 16f + 8f;
+        return new Vector2(centerX - player.width * 0.5f, centerY - player.height * 0.5f);
+    }
+
+    private static bool HasClosedDoorInPlayerBounds(
+        NavigationMap map, Vector2 position, int width, int height)
+    {
+        int minX = (int)Math.Floor(position.X / 16f);
+        int maxX = (int)Math.Floor((position.X + width - 1f) / 16f);
+        int minY = (int)Math.Floor(position.Y / 16f);
+        int maxY = (int)Math.Floor((position.Y + height - 1f) / 16f);
+
+        for (int x = minX; x <= maxX; x++)
+        {
+            for (int y = minY; y <= maxY; y++)
+            {
+                if (map.Get(x, y).IsClosedDoorBlocking)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static int BodyPenalty(NavigationTile tile, out bool impassable, bool allowDigging)
     {
         impassable = false;
-        if (IsLava(t)) { impassable = true; return CostImpassable; }
-        if (!t.active()) return 0;
-        if (IsPlatformLike(t) || Main.tileRope[t.type]) return 0;
-        if (TileID.Sets.ForAdvancedCollision.ClosedDoors[t.type])
+        if (tile.IsLava) { impassable = true; return CostImpassable; }
+        if (!tile.Active || tile.Actuated) return 0;
+        if (tile.IsPlatform || tile.Rope) return 0;
+        if (tile.IsClosedDoorBlocking)
         {
             if (!allowDigging) { impassable = true; return CostImpassable; }
             return CostDoor;
         }
-        if (IsBlockingSolid(t))
+        if (tile.IsBlockingSolid)
         {
             if (!allowDigging) { impassable = true; return CostImpassable; }
             return CostDigSoft;
         }
-        return 0; // растения, факелы, открытые двери, не-твёрдые тайлы
+        return 0;
     }
 
-    private static int VerticalColumnCost(int x, int yStart, int yEnd, bool allowDigging)
+    private static int VerticalColumnCost(NavigationMap map, int x, int yStart, int yEnd, bool allowDigging)
     {
         int cost = 0;
         int low = Math.Min(yStart, yEnd);
@@ -313,11 +340,11 @@ internal static class PathFinder
         for (int y = low; y <= high; y++)
         {
             if (!WorldGen.InWorld(x, y, 1)) return CostImpassable;
-            var tile = Main.tile[x, y];
-            if (tile == null || IsLava(tile)) return CostImpassable;
-            if (TileID.Sets.ForAdvancedCollision.ClosedDoors[tile.type]) return CostImpassable;
-            if (IsPlatformLike(tile) || Main.tileRope[tile.type]) continue;
-            if (IsBlockingSolid(tile))
+            NavigationTile tile = map.Get(x, y);
+            if (tile.IsLava) return CostImpassable;
+            if (tile.IsClosedDoorBlocking) return CostImpassable;
+            if (tile.IsPlatform || tile.Rope) continue;
+            if (tile.IsBlockingSolid)
             {
                 if (!allowDigging) return CostImpassable;
                 cost += CostDigSoft;
@@ -357,17 +384,15 @@ internal static class PathFinder
                (type < Main.tileSolidTop.Length && Main.tileSolidTop[type]);
     }
 
-    private static bool Standable(int x, int y)
+    private static bool Standable(NavigationMap map, int x, int y)
     {
         if (!WorldGen.InWorld(x, y, 1) || !WorldGen.InWorld(x, y - 1, 1)) return false;
-        var feet = Main.tile[x, y];
-        var head = Main.tile[x, y - 1];
-        if (feet == null || head == null) return false;
-        if (IsLava(feet) || IsLava(head)) return false;
-        if (TileID.Sets.ForAdvancedCollision.ClosedDoors[feet.type] ||
-            TileID.Sets.ForAdvancedCollision.ClosedDoors[head.type]) return false;
-        if (IsPlatformLike(feet) || Main.tileRope[feet.type]) return true;
-        if (!IsBlockingSolid(head) && !IsBlockingSolid(feet)) return true;
-        return Main.tileSolidTop[feet.type] && !IsBlockingSolid(head);
+        NavigationTile feet = map.Get(x, y);
+        NavigationTile head = map.Get(x, y - 1);
+        if (feet.IsLava || head.IsLava) return false;
+        if (feet.IsClosedDoorBlocking || head.IsClosedDoorBlocking) return false;
+        if (feet.IsPlatform || feet.Rope) return true;
+        if (!head.IsBlockingSolid && !feet.IsBlockingSolid) return true;
+        return feet.SolidTop && !head.IsBlockingSolid;
     }
 }
