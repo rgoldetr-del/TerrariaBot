@@ -61,6 +61,20 @@ internal static class GenuineClientSteering
            // the player still has to clear that edge before falling.
            Math.Abs(horizontalDelta) > 2f;
 
+    internal static bool ShouldWalkOffSupportForLowerWalkWaypoint(
+        bool walkWaypoint,
+        bool grounded,
+        float currentCenterY,
+        float targetCenterY,
+        float horizontalDelta)
+        => walkWaypoint &&
+           grounded &&
+           float.IsFinite(currentCenterY) &&
+           float.IsFinite(targetCenterY) &&
+           float.IsFinite(horizontalDelta) &&
+           targetCenterY - currentCenterY > 12f &&
+           Math.Abs(horizontalDelta) > 2f;
+
     internal static bool IsMeaningfulWaypointProgress(
         float bestDistance,
         float currentDistance,
