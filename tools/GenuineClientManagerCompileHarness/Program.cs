@@ -415,8 +415,12 @@ internal static class Program
 
         // Seven full tiles are above the unassisted jump reach and must be
         // rejected unless the character later receives a mobility upgrade.
+        // Remove the six-tile platform so it cannot act as an intermediate step.
         for (int x = 30; x <= 36; x++)
+        {
+            Terraria.Main.tile[x, 34] = new Terraria.Tile();
             Terraria.Main.tile[x, 33] = new Terraria.Tile { type = 2, HasTile = true };
+        }
         var sevenTileJumpRoute = SurfaceNavigator.FindRoute(
             tallJumpPlayer, tallJumpPlayer.position.X, tallJumpPlayer.position.Y, 0f, 0f,
             33 * 16f + 8f, 33 * 16f - 21f, 12f, 16f);
