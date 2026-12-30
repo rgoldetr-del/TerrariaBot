@@ -203,9 +203,11 @@ internal static class Program
         float targetCenterY = 34 * 16f - player.height * 0.5f;
         var fromRestRoute = SurfaceNavigator.FindRoute(
             player, player.position.X, player.position.Y, 0f, 0f,
-            targetCenterX, targetCenterY, 12f, 16f);
+            targetCenterX, targetCenterY, 12f, 16f, out string restDiagnostic);
         Require(fromRestRoute == null,
-            "surface graph must reject a 64px near-maximum-rise jump from rest when vanilla air acceleration can cover only about 40px");
+            "surface graph must reject a 64px near-maximum-rise jump from rest when vanilla air acceleration can cover only about 40px; " +
+            restDiagnostic + (fromRestRoute == null ? string.Empty : " route=[" +
+                string.Join(";", fromRestRoute.Waypoints) + "]"));
 
         var launchedRoute = SurfaceNavigator.FindRoute(
             player, player.position.X, player.position.Y, 2.5f, 0f,
