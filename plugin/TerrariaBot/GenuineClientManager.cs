@@ -516,6 +516,20 @@ internal static class GenuineClientManager
         float clientCenterX = clientX + body.width * 0.5f;
         float clientCenterY = clientY + body.height * 0.5f;
 
+        // A full vanilla input gate means the client deliberately ignored every
+        // managed key. Pause route progress rather than treating UI time as a stall.
+        // Partial use-item blocking is intentionally excluded: movement is still valid.
+        if (GenuineClientSteering.IsAdapterInputBlocked(adapterStatus))
+        {
+            entry.RouteLastProgressUtcTicks = now.Ticks;
+            entry.RouteLastProgressX = clientCenterX;
+            entry.RouteLastProgressY = clientCenterY;
+            entry.DropPulseUntilUtc = DateTime.MinValue;
+            entry.NextDropUtc = DateTime.MinValue;
+            QueueInput(entry, pipe, default, 0, null, null, now);
+            return;
+        }
+
         BrainOrderEnvelope order = BrainHttp.CurrentOrder(entry.Name);
         if (order.ContractVersion != BrainContract.CurrentVersion ||
             order.Seq <= 0 ||
