@@ -160,6 +160,11 @@ internal static class SurfaceNavigator
 
         int expanded = 0;
         int goalIndex = -1;
+        int walkEdges = 0;
+        int jumpEdges = 0;
+        int fallEdges = 0;
+        int climbEdges = 0;
+        var expandedTrail = new List<string>(8);
         while (open.Count > 0 && expanded < MaxExpandedNodes)
         {
             int currentIndex = open.Dequeue();
@@ -169,6 +174,9 @@ internal static class SurfaceNavigator
             expanded++;
 
             Node current = nodes[currentIndex];
+            if (expandedTrail.Count == 8)
+                expandedTrail.RemoveAt(0);
+            expandedTrail.Add($"{currentIndex}@{current.X:0},{current.FootY:0}");
             if (currentIndex != 0 && IsGoal(current, targetX, targetY, rangeX, rangeY))
             {
                 goalIndex = currentIndex;
@@ -198,6 +206,15 @@ internal static class SurfaceNavigator
                         out SurfaceMoveKind move, out float moveCost))
                         continue;
 
+                    switch (move)
+                    {
+                        case SurfaceMoveKind.Walk: walkEdges++; break;
+                        case SurfaceMoveKind.Jump: jumpEdges++; break;
+                        case SurfaceMoveKind.Fall:
+                        case SurfaceMoveKind.DropThrough: fallEdges++; break;
+                        case SurfaceMoveKind.Climb: climbEdges++; break;
+                    }
+
                     float tentative = costs[currentIndex] + moveCost;
                     if (tentative >= costs[nextIndex])
                         continue;
@@ -213,7 +230,9 @@ internal static class SurfaceNavigator
 
         if (goalIndex < 0)
         {
-            diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes} openRemaining={open.Count}";
+            diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes} " +
+                $"edges(walk/jump/fall/climb)={walkEdges}/{jumpEdges}/{fallEdges}/{climbEdges} " +
+                $"openRemaining={open.Count} trail=[{string.Join(";", expandedTrail)}]";
             return null;
         }
 
