@@ -32,6 +32,9 @@ internal static class GenuineClientSteering
     internal const float ClimbExitVerticalClearancePixels = 4f;
     internal const float ResourceInteractionRangePixels = 80f;
     private const float MinimumTowardSpeedForBraking = 0.65f;
+    // Telemetry from Terraria 1.4.6.2 shows about 0.1 px/tick of horizontal drag with no direction held.
+    private const float HorizontalNoInputDeceleration = 0.1f;
+    private const float MaximumBrakingMarginPixels = 48f;
     internal const int MaxRoutePlanFailures = 3;
     internal const int MaxStuckRouteReplans = 4;
 
@@ -192,8 +195,14 @@ internal static class GenuineClientSteering
         float deltaX,
         float horizontalVelocity)
     {
-        float velocityTowardTarget = horizontalVelocity * Math.Sign(deltaX);
-        float brakingMargin = Math.Min(28f, Math.Max(0f, velocityTowardTarget) * 4f);
+        float velocityTowardTarget = Math.Max(0f, horizontalVelocity * Math.Sign(deltaX));
+        // Terraria keeps substantial horizontal momentum when no direction is
+        // held. Estimate the passive coast distance from the observed vanilla
+        // drag (v^2 / 2a), rather than the old linear v*4 approximation which
+        // stopped steering too late and caused jump landings to overshoot.
+        float coastDistance = velocityTowardTarget * velocityTowardTarget /
+                              (2f * HorizontalNoInputDeceleration);
+        float brakingMargin = Math.Min(MaximumBrakingMarginPixels, coastDistance);
         return baseStopDistance + brakingMargin;
     }
 
@@ -204,12 +213,11 @@ internal static class GenuineClientSteering
         float arrivalTolerance,
         bool landingPending)
     {
-        // Keep horizontal approach active while ascending. Once the apex has
-        // passed, resume momentum-aware braking so the player can settle over
-        // the landing surface instead of carrying full speed through it.
-        if (landingPending)
-            return 0f;
-
+        // Jump ascent does not suspend horizontal braking. The old landingPending
+        // override held a direction until the apex even when the player already
+        // had enough momentum to pass the landing point. Use the same vanilla
+        // coast-distance model throughout ascent and descent; low-speed recovery
+        // still narrows the stop band so the player can walk into final alignment.
         return GetWaypointBrakingStopDistance(
             baseStopDistance, deltaX, horizontalVelocity, arrivalTolerance);
     }
