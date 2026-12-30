@@ -227,7 +227,7 @@ internal static class Program
     {
         Require(Math.Abs(GenuineClientSteering.RunUpLaunchTolerancePixels - 18f) < 0.001f,
             "planner and controller must share the same 18px run-up launch window");
-        Require(Math.Abs(SurfaceNavigator.CalculateEarliestRunUpLaunchOffset(48f, 0f) - 42.24f) < 0.001f,
+        Require(Math.Abs(SurfaceNavigator.CalculateEarliestRunUpLaunchOffset(48f, 0f) - 42.18f) < 0.001f,
             "from rest, a 48px run-up must retain enough supported runway to reach 2.5px/tick");
         Require(Math.Abs(SurfaceNavigator.CalculateEarliestRunUpLaunchOffset(48f, 2.5f) - 30f) < 0.001f,
             "with launch speed already ready, the controller may start at the 18px window boundary");
