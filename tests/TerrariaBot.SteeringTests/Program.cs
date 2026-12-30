@@ -20,6 +20,7 @@ internal static class Program
             ("stalled waypoint recovery", TestStalledWaypointRecovery),
             ("rope contact approach envelope", TestRopeContactApproach),
             ("route terminal waypoint arrival envelope", TestRouteTerminalRange),
+            ("waypoint distance progress detection", TestWaypointDistanceProgress),
             ("adapter input-block semantics", TestInputBlockSemantics),
             ("bounded route recovery budgets", TestRecoveryBudgets),
             ("work-order interruption policy", TestWorkInterruptionPolicy),
@@ -224,6 +225,18 @@ internal static class Program
             "a terminal graph node must reserve the largest vertical waypoint arrival tolerance");
         Require(GenuineClientSteering.GetRouteTerminalRange(8f, 14f) == 0f,
             "the terminal range must not become negative when the requested range is narrow");
+    }
+
+    private static void TestWaypointDistanceProgress()
+    {
+        Require(GenuineClientSteering.IsMeaningfulWaypointProgress(100f, 91f),
+            "approaching the active waypoint by at least 8px must count as progress");
+        Require(!GenuineClientSteering.IsMeaningfulWaypointProgress(100f, 95f),
+            "small position oscillations must not continually reset the route watchdog");
+        Require(!GenuineClientSteering.IsMeaningfulWaypointProgress(100f, 100f),
+            "repeating the same jump arc must not count as new waypoint progress");
+        Require(GenuineClientSteering.IsMeaningfulWaypointProgress(float.PositiveInfinity, 100f),
+            "the first finite waypoint distance must initialize progress tracking");
     }
 
     private static void TestInputBlockSemantics()
