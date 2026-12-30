@@ -242,7 +242,7 @@ internal static class MobilityTestRunner
             SetRopeColumn(x + 18, y - 14, y - 1);
             // Terraria's pulley moves horizontally only along adjacent rope.
             // Give the player a real one-tile connector to ride off the column.
-            SetRopeColumn(x + 19, y - 11, y - 11);
+            SetRopeColumn(x + 19, y - 12, y - 12);
             SetPlatform(x + 20, y - 10);
             SetPlatform(x + 21, y - 10);
             SetPlatform(x + 22, y - 10);
