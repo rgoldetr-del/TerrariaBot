@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$TShockRoot = $env:TSHOCK_ROOT,
     [string]$PluginConfigPath,
