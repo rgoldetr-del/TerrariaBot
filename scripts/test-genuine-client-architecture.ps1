@@ -378,6 +378,9 @@ try {
     if ($steering -notmatch 'JumpMotionSample' -or
         $steering -notmatch 'GroundedBefore && !sample.GroundedAfter && sample.JumpPressed' -or
         $steering -notmatch 'jumpPressedAgainAfterRelease' -or
+        $steering -notmatch 'landingIndex + 2' -or
+        $steering -notmatch 'firstRelease={firstReleaseTick}' -or
+        $mobilityRunner -notmatch 'jumpMotion.FirstReleaseTick' -or
         $mobilityRunner -notmatch 'scenario.MinimumJumpRisePixels' -or
         $mobilityRunner -notmatch 'scenario.StableLandingTicks' -or
         $mobilityRunner -notmatch 'jumpMotion.FirstApexTick' -or

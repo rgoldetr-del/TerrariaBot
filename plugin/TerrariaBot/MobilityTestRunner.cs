@@ -126,6 +126,7 @@ internal static class MobilityTestRunner
         int FirstJumpTakeoffTick,
         int FirstJumpApexTick,
         int FirstJumpLandingTick,
+        int FirstJumpReleaseTick,
         int TotalJumpHoldTicks,
         string JumpMotionDiagnostic,
         string RouteDiagnostic,
@@ -1993,7 +1994,7 @@ internal static class MobilityTestRunner
             ? GenuineClientSteering.ValidateJumpMotionSequence(jumpSamples,
                 scenario.MinimumJumpCount, scenario.MinimumJumpRisePixels, scenario.MaximumJumpRisePixels,
                 scenario.RequireJumpLanding, scenario.RequireJumpReleaseAtApex)
-            : new JumpMotionResult(true, 0, 0f, 0f, 0, 0, 0, 0, "not-required");
+            : new JumpMotionResult(true, 0, 0f, 0f, 0, 0, 0, 0, 0, "not-required");
 
         if (passed && motionSequenceDiagnostic.StartsWith("FAIL", StringComparison.Ordinal))
         { passed = false; reason = $"{reason}; {motionSequenceDiagnostic}"; }
@@ -2038,6 +2039,7 @@ internal static class MobilityTestRunner
             jumpMotion.FirstTakeoffTick,
             jumpMotion.FirstApexTick,
             jumpMotion.FirstLandingTick,
+            jumpMotion.FirstReleaseTick,
             jumpMotion.TotalJumpHoldTicks,
             jumpMotion.Diagnostic,
             session.RouteDiagnostic,

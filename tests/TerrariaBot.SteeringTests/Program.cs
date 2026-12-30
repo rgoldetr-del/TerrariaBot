@@ -234,7 +234,8 @@ internal static class Program
         ];
         JumpMotionResult valid = GenuineClientSteering.ValidateJumpMotionSequence(fullHeight, 1, 95f, 110f, true, true);
         Require(valid.Passed && valid.JumpCount == 1 && valid.MinimumPeakRisePixels >= 98f &&
-                valid.FirstTakeoffTick == 1 && valid.FirstApexTick == 7 && valid.FirstLandingTick == 10,
+                valid.FirstTakeoffTick == 1 && valid.FirstApexTick == 7 &&
+                valid.FirstLandingTick == 10 && valid.FirstReleaseTick == 8,
             "a full-height jump must report measured height, takeoff, apex and landing: " + valid.Diagnostic);
 
         JumpMotionSample[] earlyRelease = fullHeight.ToArray();
@@ -260,6 +261,25 @@ internal static class Program
         JumpMotionResult tooHigh = GenuineClientSteering.ValidateJumpMotionSequence(excessiveJump, 1, 95f, 110f, true, true);
         Require(!tooHigh.Passed && tooHigh.Diagnostic.Contains("exceeds allowed", StringComparison.Ordinal),
             "a 125px jump must fail a 110px maximum-height contract");
+
+        JumpMotionSample[] landedBeforeRelease = fullHeight.ToArray();
+        landedBeforeRelease[^1] = landedBeforeRelease[^1] with { JumpPressed = true };
+        JumpMotionSample[] delayedRelease = landedBeforeRelease.Append(
+            new JumpMotionSample(11, 800f, 800f, 0f, false, true, true)).ToArray();
+        JumpMotionResult releaseAfterLanding = GenuineClientSteering.ValidateJumpMotionSequence(
+            delayedRelease, 1, 95f, 110f, true, true);
+        Require(releaseAfterLanding.Passed && releaseAfterLanding.FirstLandingTick == 10 &&
+                releaseAfterLanding.FirstReleaseTick == 11,
+            "Jump release one frame after a collision landing immediately following the apex must pass");
+
+        JumpMotionSample[] heldAfterLanding = landedBeforeRelease.Append(
+            new JumpMotionSample(11, 800f, 800f, 0f, true, true, true)).Append(
+            new JumpMotionSample(12, 800f, 800f, 0f, true, true, true)).ToArray();
+        JumpMotionResult missingRelease = GenuineClientSteering.ValidateJumpMotionSequence(
+            heldAfterLanding, 1, 95f, 110f, true, true);
+        Require(!missingRelease.Passed &&
+                missingRelease.Diagnostic.Contains("did not release Jump", StringComparison.Ordinal),
+            "continuing to hold Jump after landing must still fail the bounded release check");
 
         JumpMotionResult noLanding = GenuineClientSteering.ValidateJumpMotionSequence(fullHeight[..^1], 1, 95f, 110f, true, true);
         Require(!noLanding.Passed && noLanding.Diagnostic.Contains("did not produce a grounded landing", StringComparison.Ordinal),

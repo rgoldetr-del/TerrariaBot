@@ -25,7 +25,7 @@ internal readonly record struct JumpMotionSample(
 internal readonly record struct JumpMotionResult(
     bool Passed, int JumpCount, float MinimumPeakRisePixels, float MaximumPeakRisePixels,
     int FirstTakeoffTick, int FirstApexTick, int FirstLandingTick,
-    int TotalJumpHoldTicks, string Diagnostic);
+    int FirstReleaseTick, int TotalJumpHoldTicks, string Diagnostic);
 
 /// <summary>
 /// Converts an already validated surface waypoint into real input keys.
@@ -270,12 +270,12 @@ internal static class GenuineClientSteering
         bool requireLanding, bool requireApexRelease)
     {
         if (samples == null || samples.Count == 0)
-            return new(false, 0, 0f, 0f, 0, 0, 0, 0, "FAIL no engine frames were captured for jump analysis");
+            return new(false, 0, 0f, 0f, 0, 0, 0, 0, 0, "FAIL no engine frames were captured for jump analysis");
         if (minimumJumpCount < 0 ||
             !float.IsFinite(minimumPeakRisePixels) || minimumPeakRisePixels < 0f ||
             !float.IsFinite(maximumPeakRisePixels) || maximumPeakRisePixels < 0f ||
             (maximumPeakRisePixels > 0f && minimumPeakRisePixels > maximumPeakRisePixels))
-            return new(false, 0, 0f, 0f, 0, 0, 0, 0, "FAIL invalid jump-height validation thresholds");
+            return new(false, 0, 0f, 0f, 0, 0, 0, 0, 0, "FAIL invalid jump-height validation thresholds");
 
         for (int i = 0; i < samples.Count; i++)
         {
@@ -291,7 +291,7 @@ internal static class GenuineClientSteering
         int jumpCount = 0;
         float smallestRise = float.PositiveInfinity;
         float largestRise = 0f;
-        int firstTakeoffTick = 0, firstApexTick = 0, firstLandingTick = 0;
+        int firstTakeoffTick = 0, firstApexTick = 0, firstLandingTick = 0, firstReleaseTick = 0;
         int totalJumpHoldTicks = 0;
         string? failure = null;
         int cursor = 0;
@@ -327,14 +327,46 @@ internal static class GenuineClientSteering
             {
                 JumpMotionSample sample = samples[i];
                 if (sample.JumpPressed)
-                {
                     heldTicks++;
-                    if (releaseIndex >= 0) jumpPressedAgainAfterRelease = true;
-                }
-                else
+                else if (i < apexIndex && sample.VelocityY < -0.15f)
+                    prematureRelease = true;
+            }
+
+            // The controller observes the previous Player.Update result before
+            // preparing the next input. If the player lands immediately after
+            // the apex, the first observable Jump release may therefore be one
+            // frame after the landing collision. Allow only this tiny boundary
+            // window; do not let a later jump count as releasing the prior one.
+            int releaseSearchEnd = landingIndex >= 0
+                ? Math.Min(samples.Count - 1, landingIndex + 2)
+                : samples.Count - 1;
+            int nextTakeoffIndex = -1;
+            if (landingIndex >= 0)
+            {
+                for (int i = landingIndex + 1; i <= releaseSearchEnd; i++)
                 {
-                    if (releaseIndex < 0 && i >= apexIndex) releaseIndex = i;
-                    if (i < apexIndex && sample.VelocityY < -0.15f) prematureRelease = true;
+                    JumpMotionSample sample = samples[i];
+                    if (sample.GroundedBefore && !sample.GroundedAfter && sample.JumpPressed)
+                    { nextTakeoffIndex = i; break; }
+                }
+                if (nextTakeoffIndex >= 0)
+                    releaseSearchEnd = nextTakeoffIndex - 1;
+            }
+
+            for (int i = apexIndex; i <= releaseSearchEnd; i++)
+            {
+                if (!samples[i].JumpPressed)
+                { releaseIndex = i; break; }
+            }
+
+            // A fresh press after a release is only an error while the original
+            // jump is still airborne. A later, separate planned jump is valid.
+            if (releaseIndex >= 0 && landingIndex >= 0 && releaseIndex <= landingIndex)
+            {
+                for (int i = releaseIndex + 1; i <= landingIndex; i++)
+                {
+                    if (samples[i].JumpPressed)
+                    { jumpPressedAgainAfterRelease = true; break; }
                 }
             }
 
@@ -347,6 +379,7 @@ internal static class GenuineClientSteering
                 firstTakeoffTick = takeoff.Tick;
                 firstApexTick = samples[apexIndex].Tick;
                 firstLandingTick = landingIndex >= 0 ? samples[landingIndex].Tick : 0;
+                firstReleaseTick = releaseIndex >= 0 ? samples[releaseIndex].Tick : 0;
             }
             if (failure == null && minimumPeakRisePixels > 0f && rise + 0.01f < minimumPeakRisePixels)
                 failure = $"jump {jumpCount} peak rise {rise:0.0}px is below required {minimumPeakRisePixels:0.0}px";
@@ -366,18 +399,18 @@ internal static class GenuineClientSteering
         if (jumpCount == 0)
         {
             string message = hasJumpContract ? "FAIL no grounded-to-airborne Jump transition was observed" : "not-observed";
-            return new(false, 0, 0f, 0f, 0, 0, 0, 0, message);
+            return new(false, 0, 0f, 0f, 0, 0, 0, 0, 0, message);
         }
         if (failure == null && jumpCount < minimumJumpCount)
             failure = $"observed {jumpCount} jump(s), fewer than required {minimumJumpCount}";
         string metrics =
             $"jumps={jumpCount} rise=[{smallestRise:0.0}..{largestRise:0.0}]px " +
             $"firstTakeoff={firstTakeoffTick} firstApex={firstApexTick} firstLanding={firstLandingTick} " +
-            $"heldTicks={totalJumpHoldTicks}";
+            $"firstRelease={firstReleaseTick} heldTicks={totalJumpHoldTicks}";
         string diagnostic = failure == null ? "PASS " + metrics : "FAIL " + failure + "; " + metrics;
         return new(failure == null, jumpCount,
             float.IsFinite(smallestRise) ? smallestRise : 0f, largestRise,
-            firstTakeoffTick, firstApexTick, firstLandingTick, totalJumpHoldTicks, diagnostic);
+            firstTakeoffTick, firstApexTick, firstLandingTick, firstReleaseTick, totalJumpHoldTicks, diagnostic);
     }
     /// <summary>Validates observed action order; it never simulates Terraria physics.</summary>
     internal static string ValidateHorizontalMotionSequence(
