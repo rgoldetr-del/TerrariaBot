@@ -355,12 +355,12 @@ internal static class SurfaceNavigator
         float dy = to.FootY - from.FootY;
         if (from.Rope || to.Rope)
         {
-            if (CanClimb(map, from, to))
-            {
-                move = SurfaceMoveKind.Climb;
-                cost = 12f + Math.Abs(dy) / 16f + Math.Abs(dx) / 8f;
-                return true;
-            }
+            if (!CanClimb(map, from, to))
+                return false;
+
+            move = SurfaceMoveKind.Climb;
+            cost = 12f + Math.Abs(dy) / 16f + Math.Abs(dx) / 8f;
+            return true;
         }
 
         if (Math.Abs(dx) <= 24f && Math.Abs(dy) <= WalkHeightDelta &&
@@ -422,7 +422,7 @@ internal static class SurfaceNavigator
     {
         // Ropes are traversal surfaces, not collision-supported landing surfaces.
         // A jump must never "land" in mid-air on a rope node.
-        if (to.Rope)
+        if (from.Rope || to.Rope)
             return false;
 
         float up = Math.Max(0f, from.FootY - to.FootY);
