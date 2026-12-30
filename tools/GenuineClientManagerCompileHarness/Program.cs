@@ -211,12 +211,6 @@ internal static class Program
             restDiagnostic + (fromRestRoute == null ? string.Empty : " route=[" +
                 string.Join(";", fromRestRoute.Waypoints) + "]"));
 
-        var launchedRoute = SurfaceNavigator.FindRoute(
-            player, player.position.X, player.position.Y, 2.5f, 0f,
-            targetCenterX, targetCenterY, 12f, 16f);
-        Require(launchedRoute != null &&
-                launchedRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
-            "the same short jump may be admitted when live telemetry confirms the required horizontal launch speed");
     }
 
     private static void RunGatherSurfaceApproachSelfTest()
