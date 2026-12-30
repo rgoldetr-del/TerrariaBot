@@ -118,6 +118,26 @@ jobs:
           $process.Dispose()
           Remove-Item -LiteralPath $probeScript, $probeLog -Force -ErrorAction SilentlyContinue
 
+      - name: Verify Git root detection with Unicode paths in Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $suffix = -join @([char]0x0422, [char]0x0435, [char]0x0441, [char]0x0442)
+          $probeRoot = Join-Path $env:RUNNER_TEMP ("TerrariaBot-" + $suffix)
+          New-Item -ItemType Directory -Path $probeRoot -Force | Out-Null
+          try {
+            & git -C $probeRoot init --quiet
+            if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the Unicode-path Git probe.' }
+            $gitPrefix = @(& git -C $probeRoot rev-parse --show-prefix)
+            if ($LASTEXITCODE -ne 0) { throw 'Git root validation failed for a Unicode path.' }
+            if (-not [string]::IsNullOrWhiteSpace(($gitPrefix -join ''))) {
+              throw 'Git root prefix must be empty when invoked at the repository root.'
+            }
+            Write-Host 'Git root validation works with a Unicode path in Windows PowerShell 5.1.'
+          }
+          finally {
+            Remove-Item -LiteralPath $probeRoot -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
       - name: Setup .NET 9 SDK
         uses: actions/setup-dotnet@v4
         with:
