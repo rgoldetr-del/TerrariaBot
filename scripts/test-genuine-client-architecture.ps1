@@ -335,6 +335,11 @@ try {
         $mobilityRunner -notmatch 'ShouldReplanAfterUnexpectedJumpLanding') {
         throw 'Unexpected intermediate jump landings must trigger an immediate production and engine-runner replan.'
     }
+    if ($steering -notmatch 'ShouldWalkOffSupportForLowerWalkWaypoint' -or
+        $manager -notmatch 'walkingDownStep' -or
+        $mobilityRunner -notmatch 'walkingDownStep') {
+        throw 'A grounded Walk waypoint below the current support must clear the ledge before normal horizontal braking.'
+    }
     if ($manager -match 'PathFinder\.' -or $needs -match 'PathFinder\.') {
         throw 'The legacy tile-center A* planner must not remain in any live navigation or goal-selection path.'
     }
