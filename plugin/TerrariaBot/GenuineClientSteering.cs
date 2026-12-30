@@ -59,7 +59,7 @@ internal static class GenuineClientSteering
            // Even a few pixels of horizontal overlap can be the only remaining
            // support contact. Do not brake inside the tighter climb tolerance:
            // the player still has to clear that edge before falling.
-           Math.Abs(horizontalDelta) > 0.5f;
+           Math.Abs(horizontalDelta) > 2f;
 
     internal static bool IsMeaningfulWaypointProgress(
         float bestDistance,
