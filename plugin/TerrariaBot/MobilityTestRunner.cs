@@ -37,7 +37,10 @@ internal static class MobilityTestRunner
         float StartCenterOffset = 2.5f,
         int StartFloorDelta = 0,
         int TargetFloorDelta = 0,
-        float StartVelocityX = 0f);
+        float StartVelocityX = 0f,
+        bool RequireStopped = false,
+        int Seed = 0,
+        Action<int, int, int>? BeforeTick = null);
 
     private sealed record TileBackup(
         Tile Target,
@@ -59,11 +62,13 @@ internal static class MobilityTestRunner
 
     private sealed record ScenarioResult(
         string Id,
+        int Seed,
         bool Passed,
         bool ExpectedRoute,
         bool RouteFound,
         string Reason,
         int Ticks,
+        int RecoveryReplans,
         float StartX,
         float StartY,
         float EndX,
@@ -130,6 +135,11 @@ internal static class MobilityTestRunner
     private static readonly Scenario[] Scenarios =
     [
         new("M002-flat-walk-right", 30, true, static (_, _) => { }),
+        new("M005-brake-to-stop", 30, true, static (_, _) => { }, RequireStopped: true),
+        new("M006-reverse-under-momentum", 1, true, static (_, _) => { },
+            StartCenterOffset: 18.5f, StartVelocityX: 3.5f, RequireStopped: true),
+        new("M007-stop-before-edge", 13, true, static (x, y) => SetFloorGap(x, y, 15, 49),
+            RequireStopped: true),
         new("M003-flat-walk-left", 1, true, static (_, _) => { }, StartCenterOffset: 4.5f),
         new("M009-one-block", 30, true, static (x, y) => SetSolid(x + 12, y - 1)),
         new("M010-two-block-wall", 30, true, static (x, y) =>
@@ -236,6 +246,12 @@ internal static class MobilityTestRunner
             for (int tileX = x + 8; tileX <= x + 18; tileX++)
                 SetSolid(tileX, y - 4);
         }),
+        new("M012-low-ceiling-blocked-jump", 30, false, static (x, y) =>
+        {
+            for (int tileX = x + 1; tileX <= x + 45; tileX++)
+                SetSolid(tileX, y - 4);
+            SetSolid(x + 12, y - 1);
+        }),
         new("M018-unreachable-wide-gap", 46, false, static (x, y) => SetFloorGap(x, y, 10, 15)),
         new("M033-unreachable-seven-block-wall", 30, false, static (x, y) =>
         {
@@ -288,6 +304,15 @@ internal static class MobilityTestRunner
                 SetPlatform(tileX, y - 6);
         }),
         new("M037-long-segmented-route", 140, true, static (_, _) => { }),
+        new("M038-world-changes-mid-route", 42, true, static (_, _) => { },
+            BeforeTick: static (x, y, tick) =>
+            {
+                if (tick == 45)
+                {
+                    SetSolid(x + 18, y - 1);
+                    SetSolid(x + 18, y - 2);
+                }
+            }),
         new("M039-start-with-rightward-momentum", 38, true, static (_, _) => { },
             StartVelocityX: 3.5f),
         new("M040-seeded-random-parkour", 122, true, static (x, y) =>
@@ -300,7 +325,7 @@ internal static class MobilityTestRunner
                 for (int row = 1; row <= height; row++)
                     SetSolid(tileX, y - row);
             }
-        })
+        }, Seed: 4040)
     ];
 
     internal static string Start()
@@ -566,6 +591,7 @@ internal static class MobilityTestRunner
         Scenario scenario = Scenarios[session.ScenarioIndex];
         Player player = session.Player;
         session.ScenarioTicks++;
+        scenario.BeforeTick?.Invoke(session.OriginX, session.FloorY, session.ScenarioTicks);
 
         AdapterInput input = GetNextInput(session);
         player.controlLeft = input.Left;
@@ -615,9 +641,11 @@ internal static class MobilityTestRunner
                        Math.Abs(session.GoalY - (player.position.Y + player.height * 0.5f)) <= TargetRangeY &&
                        GenuineClientManager.IsGrounded(player, player.position.X, player.position.Y, player.velocity.Y);
 
-        if (arrived)
+        bool stopped = Math.Abs(player.velocity.X) <= 0.8f &&
+                       Math.Abs(player.velocity.Y) <= 0.65f;
+        if (arrived && (!scenario.RequireStopped || stopped))
         {
-            CompleteScenario(session, true, "real Player.Update reached the target and landed");
+            CompleteScenario(session, true, "real Player.Update reached the target, landed, and satisfied the stop condition");
             return;
         }
 
@@ -1198,11 +1226,13 @@ internal static class MobilityTestRunner
         Player player = session.Player;
         ScenarioResult result = new(
             scenario.Id,
+            scenario.Seed,
             passed,
             scenario.ExpectRoute,
             session.RouteFound,
             reason,
             session.ScenarioTicks,
+            session.RecoveryReplans,
             session.StartX,
             session.StartY,
             player.position.X,
