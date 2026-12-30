@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using Terraria;
 using TShockAPI;
+using TerrariaBot.Contracts;
 
 namespace FakePlayer;
 
