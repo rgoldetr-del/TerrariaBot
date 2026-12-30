@@ -68,6 +68,8 @@ internal static class GenuineClientManager
         internal long RouteLastProgressUtcTicks;
         internal float RouteLastProgressX;
         internal float RouteLastProgressY;
+        internal int RouteProgressWaypointIndex = -1;
+        internal float RouteBestWaypointDistance = float.PositiveInfinity;
         internal int RouteReplans;
         internal int RoutePlanFailures;
         internal bool RouteTerminalFailure;
@@ -803,6 +805,11 @@ internal static class GenuineClientManager
             entry.RouteLastProgressUtcTicks = now.Ticks;
             entry.RouteLastProgressX = clientCenterX;
             entry.RouteLastProgressY = clientCenterY;
+            entry.RouteProgressWaypointIndex = entry.RouteIndex;
+            entry.RouteBestWaypointDistance = entry.RouteIndex < entry.Route.Count
+                ? GetRouteWaypointDistance(entry.Route[entry.RouteIndex],
+                    clientCenterX, clientCenterY, player.height)
+                : float.PositiveInfinity;
             entry.DropPulseUntilUtc = DateTime.MinValue;
             if (waypoint.MoveKind == SurfaceMoveKind.DropThrough)
                 entry.NextDropUtc = DateTime.MinValue;
@@ -838,16 +845,31 @@ internal static class GenuineClientManager
             return entry.Route != null;
         }
 
-        float movedX = clientCenterX - entry.RouteLastProgressX;
-        float movedY = clientCenterY - entry.RouteLastProgressY;
-        if (movedX * movedX + movedY * movedY >= 8f * 8f)
+        if (entry.RouteIndex != entry.RouteProgressWaypointIndex)
         {
+            entry.RouteProgressWaypointIndex = entry.RouteIndex;
+            entry.RouteBestWaypointDistance = entry.RouteIndex < entry.Route.Count
+                ? GetRouteWaypointDistance(entry.Route[entry.RouteIndex],
+                    clientCenterX, clientCenterY, player.height)
+                : float.PositiveInfinity;
             entry.RouteLastProgressUtcTicks = now.Ticks;
-            entry.RouteLastProgressX = clientCenterX;
-            entry.RouteLastProgressY = clientCenterY;
-            entry.RouteReplans = 0;
         }
-        else if (now.Ticks - entry.RouteLastProgressUtcTicks > TimeSpan.FromMilliseconds(2600).Ticks)
+        else if (entry.RouteIndex < entry.Route.Count)
+        {
+            float currentWaypointDistance = GetRouteWaypointDistance(
+                entry.Route[entry.RouteIndex], clientCenterX, clientCenterY, player.height);
+            if (GenuineClientSteering.IsMeaningfulWaypointProgress(
+                entry.RouteBestWaypointDistance, currentWaypointDistance))
+            {
+                entry.RouteBestWaypointDistance = currentWaypointDistance;
+                entry.RouteLastProgressUtcTicks = now.Ticks;
+                entry.RouteLastProgressX = clientCenterX;
+                entry.RouteLastProgressY = clientCenterY;
+                entry.RouteReplans = 0;
+            }
+        }
+
+        if (now.Ticks - entry.RouteLastProgressUtcTicks > TimeSpan.FromMilliseconds(2600).Ticks)
         {
             if (GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(entry.RouteReplans))
             {
@@ -870,6 +892,17 @@ internal static class GenuineClientManager
                 horizontalStopDistance, now);
 
         return entry.Route != null;
+    }
+
+    private static float GetRouteWaypointDistance(
+        SurfaceWaypoint waypoint,
+        float clientCenterX,
+        float clientCenterY,
+        int playerHeight)
+    {
+        float dx = waypoint.CenterX - clientCenterX;
+        float dy = waypoint.FootY - playerHeight * 0.5f - clientCenterY;
+        return MathF.Sqrt(dx * dx + dy * dy);
     }
 
     private static AdapterInput SteerForWaypoint(
@@ -971,6 +1004,11 @@ internal static class GenuineClientManager
             entry.RouteTerminalFailure = false;
         }
         entry.RouteIndex = 0;
+        entry.RouteProgressWaypointIndex = 0;
+        entry.RouteBestWaypointDistance = waypoints != null && waypoints.Count > 0
+            ? GetRouteWaypointDistance(waypoints[0],
+                clientCenterX, clientCenterY, player.height)
+            : float.PositiveInfinity;
         entry.RoutePlanned = true;
         entry.RouteKind = kind;
         entry.RouteGoal = target;
