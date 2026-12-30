@@ -51,6 +51,7 @@ internal static class Program
         new("Terraria.GameInput.PlayerInput", "client input sampling"),
         new("Terraria.GameInput.Triggers", "client control trigger state"),
         new("Terraria.GameInput.TriggersPack", "trigger collection reset and key state"),
+        new("Terraria.GameInput.TriggersSet", "trigger values and key status backing store"),
         new("Terraria.ID.ItemID", "item identifiers"),
         new("Terraria.ID.NPCID", "NPC identifiers")
     ];
@@ -227,6 +228,7 @@ internal static class Program
             .ToArray();
 
         CallSiteReport[] relevantCallSites = FindRelevantCallSites(module);
+        FieldAccessReport[] relevantFieldAccesses = FindRelevantFieldAccesses(module);
         MethodBodyReport[] importantMethodBodies = CaptureImportantMethodBodies(module);
 
         return new AssemblyReport(
@@ -241,6 +243,7 @@ internal static class Program
             typeReports.ToArray(),
             references,
             relevantCallSites,
+            relevantFieldAccesses,
             importantMethodBodies);
     }
 
@@ -276,6 +279,57 @@ internal static class Program
             .ToArray();
     }
 
+    private static FieldAccessReport[] FindRelevantFieldAccesses(ModuleDefinition module)
+    {
+        var accesses = new List<FieldAccessReport>();
+
+        foreach (TypeDefinition callerType in EnumerateTypes(module.Types))
+        {
+            foreach (MethodDefinition callerMethod in callerType.Methods)
+            {
+                if (!callerMethod.HasBody)
+                    continue;
+
+                foreach (Instruction instruction in callerMethod.Body.Instructions)
+                {
+                    if (instruction.Operand is not FieldReference field)
+                        continue;
+
+                    bool playerControl =
+                        field.DeclaringType.FullName == "Terraria.Player" &&
+                        field.Name.StartsWith("control", StringComparison.OrdinalIgnoreCase);
+                    bool triggerState =
+                        field.DeclaringType.FullName.StartsWith("Terraria.GameInput.Triggers", StringComparison.Ordinal) ||
+                        (field.DeclaringType.FullName == "Terraria.GameInput.PlayerInput" &&
+                         field.Name.Contains("Triggers", StringComparison.OrdinalIgnoreCase));
+                    if (!playerControl && !triggerState)
+                        continue;
+
+                    string access = instruction.OpCode.Code switch
+                    {
+                        Code.Stfld or Code.Stsfld => "write",
+                        Code.Ldfld or Code.Ldsfld or Code.Ldflda or Code.Ldsflda => "read",
+                        _ => "reference"
+                    };
+
+                    accesses.Add(new FieldAccessReport(
+                        callerType.FullName,
+                        callerMethod.FullName,
+                        instruction.Offset,
+                        access,
+                        field.FullName));
+                }
+            }
+        }
+
+        return accesses
+            .OrderBy(access => access.Field, StringComparer.Ordinal)
+            .ThenBy(access => access.CallerType, StringComparer.Ordinal)
+            .ThenBy(access => access.CallerMethod, StringComparer.Ordinal)
+            .ThenBy(access => access.Offset)
+            .ToArray();
+    }
+
     private static MethodBodyReport[] CaptureImportantMethodBodies(ModuleDefinition module)
     {
         var methodBodies = new List<MethodBodyReport>();
@@ -294,6 +348,13 @@ internal static class Program
             "Terraria.GameInput.PlayerInput::.cctor",
             "Terraria.GameInput.TriggersPack::Reset",
             "Terraria.GameInput.TriggersPack::.cctor",
+            "Terraria.GameInput.TriggersPack::Update",
+            "Terraria.GameInput.TriggersSet::Reset",
+            "Terraria.GameInput.TriggersSet::CloneFrom",
+            "Terraria.GameInput.PlayerInput::MouseInput",
+            "Terraria.GameInput.PlayerInput::KeyboardInput",
+            "Terraria.GameInput.PlayerInput::GamePadInput",
+            "Terraria.GameInput.PlayerInput::PostInput",
             "Terraria.Main::DoUpdateInWorld",
             "Terraria.Main::DoUpdateInWorld_Inner",
             "Terraria.Main::UpdateWorld_Players",
@@ -319,6 +380,24 @@ internal static class Program
                 bool isPlayerInputUpdate =
                     type.FullName == "Terraria.GameInput.PlayerInput" &&
                     method.Name.Contains("Update", StringComparison.OrdinalIgnoreCase);
+                bool isPlayerInputPipeline =
+                    type.FullName == "Terraria.GameInput.PlayerInput" &&
+                    (method.Name.Contains("Input", StringComparison.OrdinalIgnoreCase) ||
+                     method.Name.Contains("Trigger", StringComparison.OrdinalIgnoreCase) ||
+                     method.Name.Contains("Post", StringComparison.OrdinalIgnoreCase));
+                bool isTriggerLifecycle =
+                    type.FullName.StartsWith("Terraria.GameInput.Triggers", StringComparison.Ordinal) &&
+                    (method.Name.Contains("Reset", StringComparison.OrdinalIgnoreCase) ||
+                     method.Name.Contains("Update", StringComparison.OrdinalIgnoreCase) ||
+                     method.Name.Contains("Clone", StringComparison.OrdinalIgnoreCase));
+                bool isControlBridge =
+                    method.Body != null &&
+                    method.Body.Instructions.Any(instruction =>
+                        (instruction.Operand is FieldReference field &&
+                         field.DeclaringType.FullName == "Terraria.Player" &&
+                         field.Name.StartsWith("control", StringComparison.OrdinalIgnoreCase)) ||
+                        (instruction.Operand is MethodReference call &&
+                         call.DeclaringType.FullName.StartsWith("Terraria.GameInput.Triggers", StringComparison.Ordinal)));
                 bool isMainUpdatePipeline =
                     type.FullName == "Terraria.Main" &&
                     (method.Name.StartsWith("DoUpdate", StringComparison.OrdinalIgnoreCase) ||
@@ -341,6 +420,7 @@ internal static class Program
                      type.FullName == "Terraria.GameInput.TriggersPack");
 
                 if ((!targets.Contains(key) && !isPlayerInputUpdate &&
+                     !isPlayerInputPipeline && !isTriggerLifecycle && !isControlBridge &&
                      !isMainUpdatePipeline && !isMainTickHookInvoker && !isGameTypeInitializer) ||
                     !method.HasBody)
                     continue;
@@ -382,6 +462,10 @@ internal static class Program
 
         if (target.DeclaringType.FullName == "Terraria.MessageBuffer" &&
             target.Name == "GetData")
+            return true;
+
+        if (target.DeclaringType.FullName.StartsWith("Terraria.GameInput.Triggers", StringComparison.Ordinal) ||
+            target.DeclaringType.FullName == "Terraria.GameInput.PlayerInput")
             return true;
 
         if (target.DeclaringType.FullName == "Terraria.GameInput.PlayerInput" &&
@@ -650,6 +734,7 @@ internal static class Program
         TypeReport[] Types,
         AssemblyReferenceReport[] References,
         CallSiteReport[] RelevantCallSites,
+        FieldAccessReport[] RelevantFieldAccesses,
         MethodBodyReport[] ImportantMethodBodies);
 
     private sealed record TypeReport(
@@ -685,6 +770,13 @@ internal static class Program
         string CallerType,
         string CallerMethod,
         string TargetMethod);
+
+    private sealed record FieldAccessReport(
+        string CallerType,
+        string CallerMethod,
+        int Offset,
+        string Access,
+        string Field);
 
     private sealed record MethodBodyReport(
         string DeclaringType,
