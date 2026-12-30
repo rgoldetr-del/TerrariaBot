@@ -415,6 +415,24 @@ internal static class Program
         Require(firstFallIndex >= 0 && firstJumpIndex > firstFallIndex,
             "an airborne start must execute a fall/landing transition before any subsequent jump edge");
 
+        // Even if the geometric support probe clips a full-width floor, positive
+        // post-physics vertical velocity must prevent a direct launch from node 0.
+        ResetSurfaceWorld();
+        Terraria.Main.tileSolidTop[2] = true;
+        for (int x = 0; x < 96; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        for (int x = 30; x <= 36; x++)
+            Terraria.Main.tile[x, 34] = new Terraria.Tile { type = 2, HasTile = true };
+        var velocityAirbornePlayer = PlayerOnFloor(30, 40);
+        var velocityAirborneRoute = SurfaceNavigator.FindRoute(
+            velocityAirbornePlayer, velocityAirbornePlayer.position.X,
+            velocityAirbornePlayer.position.Y, 0f, 1f,
+            33 * 16f + 8f, 32 * 16f + 8f, 12f, 16f);
+        Require(velocityAirborneRoute != null && velocityAirborneRoute.StartedAirborne &&
+                velocityAirborneRoute.Waypoints.Count > 0 &&
+                velocityAirborneRoute.Waypoints[0].MoveKind != SurfaceMoveKind.Jump,
+            "positive vertical velocity must block the first jump edge even when the map probe still reports full floor support");
+
         // An isolated one-block obstacle requires a jump, not walking through solid.
         ResetSurfaceWorld();
         for (int x = 0; x < 96; x++)
