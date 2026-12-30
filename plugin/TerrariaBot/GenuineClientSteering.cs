@@ -118,7 +118,8 @@ internal static class GenuineClientSteering
         bool grounded,
         DateTime now,
         GenuineSteeringMemory memory,
-        bool jumpRequested = false)
+        bool jumpRequested = false,
+        bool jumpEligible = false)
     {
         float dx = targetX - currentX;
         int direction = Math.Abs(dx) <= horizontalStopDistance
@@ -154,7 +155,7 @@ internal static class GenuineClientSteering
 
         // A new jump is permitted only by an explicit graph edge and a real
         // grounded observation. There is no reactive obstacle-jump fallback.
-        if (!jumpHeld && !releasedJumpThisTick && grounded &&
+        if (!jumpHeld && !releasedJumpThisTick && (grounded || jumpEligible) &&
             now >= nextJump && jumpRequested)
         {
             jumpHeld = true;
