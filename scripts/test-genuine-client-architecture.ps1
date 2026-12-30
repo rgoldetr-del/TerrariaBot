@@ -330,6 +330,11 @@ try {
         $steering -match 'CompactRoute|obstacleAhead|ShortJumpPulse|reachedTargetHeight') {
         throw 'Jump execution must follow an explicit surface-graph edge, require grounded support or verified rope contact, and hold the validated vanilla arc until the observed apex.'
     }
+    if ($steering -notmatch 'ShouldReplanAfterUnexpectedJumpLanding' -or
+        $manager -notmatch 'ShouldReplanAfterUnexpectedJumpLanding' -or
+        $mobilityRunner -notmatch 'ShouldReplanAfterUnexpectedJumpLanding') {
+        throw 'Unexpected intermediate jump landings must trigger an immediate production and engine-runner replan.'
+    }
     if ($manager -match 'PathFinder\.' -or $needs -match 'PathFinder\.') {
         throw 'The legacy tile-center A* planner must not remain in any live navigation or goal-selection path.'
     }
