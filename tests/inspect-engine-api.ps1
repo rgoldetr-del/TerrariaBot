@@ -9,7 +9,7 @@ $reports = @(
     (Join-Path $ReportDirectory 'OTAPI-1.4.6.2.json')
 )
 
-$callPattern = 'Player::.*(Update|Movement|Physics|Collision|Jump|Fall|Controls)|Collision::.*Collision|Main::.*(Update|DoUpdate|NPC|Projectile)|NPC::(Update|AI)|Projectile::(Update|AI)|MessageBuffer::.*(GetData|Read)|NetMessage::.*SendData|RemoteClient::.*'
+$callPattern = 'Player::.*(Update|Movement|Physics|Collision|Jump|Fall|Controls)|Collision::.*Collision|Main::.*(Update|DoUpdate|NPC|Projectile|World_Players|mfwh_)|NPC::(Update|AI)|Projectile::(Update|AI)|MessageBuffer::.*(GetData|Read)|NetMessage::.*SendData|RemoteClient::.*'
 
 foreach ($reportPath in $reports) {
     if (-not (Test-Path -LiteralPath $reportPath -PathType Leaf)) {
@@ -73,7 +73,7 @@ foreach ($reportPath in $reports) {
     foreach ($body in $worldTickBodies) {
         Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
         foreach ($instruction in $body.Instructions) {
-            if ($instruction -match 'UpdateWorld_Players|Update_NPC|UpdateNPC|UpdateProject|brtrue|brfalse|beq|bne|switch') {
+            if ($instruction -match 'UpdateWorld_Players|Update_NPC|UpdateNPC|UpdateProject|mfwh_|InvokeDoUpdate|ldftn|brtrue|brfalse|beq|bne|switch') {
                 Write-Output ("  {0}" -f $instruction)
             }
         }
