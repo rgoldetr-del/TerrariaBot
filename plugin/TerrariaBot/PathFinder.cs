@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
@@ -221,6 +222,114 @@ internal static class PathFinder
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Captures a compact view of real server tile geometry and player-sized
+    /// standability around a failed gather route. This is diagnostic only and
+    /// never changes route selection.
+    /// </summary>
+    internal static string DescribeApproachFailure(Player player, Point start, Point target)
+    {
+        int minX = Math.Max(1, Math.Min(start.X - 5, target.X - 4));
+        int maxX = Math.Min(Main.maxTilesX - 2, Math.Max(start.X + 5, target.X + 4));
+        int minY = Math.Max(2, Math.Min(start.Y - 4, target.Y - 4));
+        int maxY = Math.Min(Main.maxTilesY - 2, Math.Max(start.Y + 4, target.Y + 4));
+        NavigationMap map = NavigationMap.Capture(minX, minY, maxX, maxY);
+
+        Vector2 startPosition = PlayerTopLeft(player, start.X, start.Y);
+        bool startLava = map.Get(start.X, start.Y).IsLava ||
+                         map.Get(start.X, start.Y - 1).IsLava ||
+                         Collision.LavaCollision(startPosition, player.width, player.height);
+        bool startDoor = HasClosedDoorInPlayerBounds(
+            map, startPosition, player.width, player.height);
+        bool startCollision = map.IntersectsSolid(
+            startPosition, player.width, Math.Max(1, player.height - 3));
+        bool startSupport = HasSupport(player, map, start.X, start.Y);
+
+        var output = new StringBuilder(1200);
+        output.Append("clientStart=(").Append(start.X).Append(',').Append(start.Y)
+            .Append(") player=").Append(player.width).Append('x').Append(player.height)
+            .Append(" startClear=").Append(!startLava && !startDoor && !startCollision)
+            .Append(" startSupport=").Append(startSupport)
+            .Append(" startLava=").Append(startLava)
+            .Append(" startDoor=").Append(startDoor)
+            .Append(" startSolidOverlap=").Append(startCollision)
+            .Append(" tilesStart=");
+
+        AppendTileRows(output, map, start.X - 5, start.X + 5, start.Y - 4, start.Y + 3);
+        output.Append(" stanceStart=");
+
+        for (int y = start.Y - 2; y <= start.Y + 2; y++)
+        {
+            if (y != start.Y - 2) output.Append('/');
+            for (int x = start.X - 3; x <= start.X + 3; x++)
+            {
+                if (x == start.X && y == start.Y)
+                {
+                    output.Append('@');
+                    continue;
+                }
+
+                Vector2 position = PlayerTopLeft(player, x, y);
+                bool lava = map.Get(x, y).IsLava || map.Get(x, y - 1).IsLava ||
+                            Collision.LavaCollision(position, player.width, player.height);
+                bool door = HasClosedDoorInPlayerBounds(
+                    map, position, player.width, player.height);
+                bool collision = map.IntersectsSolid(
+                    position, player.width, Math.Max(1, player.height - 3));
+
+                output.Append(lava ? 'L' :
+                    door || collision ? '#' :
+                    HasSupport(player, map, x, y) ? 'S' : 'o');
+            }
+        }
+
+        output.Append(" tilesGoal=");
+        AppendTileRows(output, map, target.X - 4, target.X + 4, target.Y - 4, target.Y + 4);
+        return output.ToString();
+    }
+
+    private static void AppendTileRows(
+        StringBuilder output, NavigationMap map,
+        int minX, int maxX, int minY, int maxY)
+    {
+        minX = Math.Max(minX, map.MinX);
+        maxX = Math.Min(maxX, map.MaxX);
+        minY = Math.Max(minY, map.MinY);
+        maxY = Math.Min(maxY, map.MaxY);
+
+        for (int y = minY; y <= maxY; y++)
+        {
+            if (y != minY) output.Append('/');
+            output.Append(y).Append(':');
+            for (int x = minX; x <= maxX; x++)
+                output.Append(TileGlyph(map.Get(x, y)));
+        }
+    }
+
+    private static char TileGlyph(NavigationTile tile)
+    {
+        if (tile.IsLava) return '!';
+        if (tile.IsClosedDoorBlocking) return 'D';
+        if (tile.Rope && tile.Active && !tile.Actuated) return 'r';
+        if (tile.IsPlatform) return '=';
+        if (tile.IsBlockingSolid)
+        {
+            return tile.Shape switch
+            {
+                NavigationTileShape.HalfBlock => 'h',
+                NavigationTileShape.SlopeDownRight => '/',
+                NavigationTileShape.SlopeDownLeft => '\\\\',
+                NavigationTileShape.SlopeUpRight => 'u',
+                NavigationTileShape.SlopeUpLeft => 'v',
+                _ => '#'
+            };
+        }
+
+        if (tile.Liquid > 0) return '~';
+        if (tile.Active && !tile.Actuated) return 't';
+        return '.';
     }
 
     private static bool TryRelax(Player player, NavigationMap map, int cx, int cy, int dx, int dy, int extraCost, bool diagonal, bool falling,
