@@ -9,6 +9,7 @@ param(
     [switch]$SkipGitPull,
     [switch]$SkipBackup,
     [switch]$SkipMobilityTests,
+    [switch]$MobilityOnly,
     [ValidateRange(1, 60)]
     [int]$MobilityTimeoutMinutes = 15
 )
@@ -210,7 +211,7 @@ function Get-PanelManagedTShockProcess {
 
         $worldMatch = [regex]::Match(
             $commandLine,
-            '(?i)(?:^|\s)-world\s+(?:"(?<quoted>[^"]+)"|(?<plain>[^\s]+))'
+            '(?i)(?:^|\s)"?-world"?\s+(?:"(?<quoted>[^"]+)"|(?<plain>[^\s]+))'
         )
         if (-not $worldMatch.Success) {
             continue
@@ -229,8 +230,8 @@ function Get-PanelManagedTShockProcess {
             continue
         }
 
-        if ($commandLine -notmatch '(?i)-port\s+"?7777"?' -or
-            $commandLine -notmatch '(?i)-ip\s+"?127\.0\.0\.1"?') {
+        if ($commandLine -notmatch '(?i)"?-port"?\s+"?7777"?' -or
+            $commandLine -notmatch '(?i)"?-ip"?\s+"?127\.0\.0\.1"?') {
             continue
         }
 
@@ -578,6 +579,37 @@ function Invoke-VanillaMobilityTestsThroughPanel {
     }
 
     Write-Host 'TShock оставлен запущенным под управлением панели управления.' -ForegroundColor Green
+}
+
+if ($MobilityOnly) {
+    Push-Location $repoRoot
+    try {
+        Write-Stage "Mobility-only: запуск тестов на уже работающем TShock"
+
+        if ([string]::IsNullOrWhiteSpace($TShockRoot)) {
+            $TShockRoot = Join-Path $repoRoot "vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0"
+        }
+        if (-not [IO.Path]::IsPathRooted($TShockRoot)) {
+            $TShockRoot = Join-Path $repoRoot $TShockRoot
+        }
+        if (-not (Test-Path -LiteralPath $TShockRoot -PathType Container)) {
+            throw "Каталог TShock не найден: $TShockRoot"
+        }
+        $TShockRoot = (Resolve-Path -LiteralPath $TShockRoot).Path
+
+        $clientConfig = Find-PluginConfig -ExplicitPath $PluginConfigPath -Root $TShockRoot
+        Write-Host "TShock root:   $TShockRoot"
+        Write-Host "Plugin config: $($clientConfig.ConfigPath)"
+        Write-Host "Режим MobilityOnly не пересобирает и не заменяет DLL; работающий сервер не останавливается."
+
+        Invoke-VanillaMobilityTestsThroughPanel -ServerRoot $TShockRoot -PluginConfigPath $clientConfig.ConfigPath -TimeoutMinutes $MobilityTimeoutMinutes
+        Write-Host ""
+        Write-Host "Mobility-тесты завершены." -ForegroundColor Green
+    }
+    finally {
+        Pop-Location
+    }
+    return
 }
 
 Push-Location $repoRoot
