@@ -203,6 +203,16 @@ internal static class Program
             100f, 113.1f, 0f, stopDistance, grounded: true, Epoch, EmptyMemory);
         Require(contact.Input.Right,
             "the controller must move the final few pixels needed to make rope contact");
+
+        float narrowStopDistance = GenuineClientSteering.GetWaypointBrakingStopDistance(
+            GenuineClientSteering.ClimbHorizontalStopDistance,
+            5.2f,
+            0f,
+            GenuineClientSteering.ClimbHorizontalArrivalTolerance);
+        GenuineSteeringPlan narrowRecovery = GenuineClientSteering.Compute(
+            100f, 105.2f, 0f, narrowStopDistance, grounded: true, Epoch, EmptyMemory);
+        Require(narrowStopDistance == 3f && narrowRecovery.Input.Right,
+            "a stopped player just outside the 4px climb envelope must keep approaching the rope");
     }
 
     private static void TestRouteTerminalRange()
