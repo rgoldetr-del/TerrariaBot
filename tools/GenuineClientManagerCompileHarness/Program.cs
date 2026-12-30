@@ -501,6 +501,21 @@ internal static class Program
         Require(brokenRopeRoute == null,
             "surface graph must reject a rope climb across a missing rope tile");
 
+        // A 25-tile vertical fall is above the conservative 20-tile navigation
+        // budget (320px). Do not trade an accessible lower floor for fall damage.
+        ResetSurfaceWorld();
+        for (int x = 20; x <= 40; x++)
+        {
+            Terraria.Main.tile[x, 10] = new Terraria.Tile { type = 1, HasTile = true };
+            Terraria.Main.tile[x, 35] = new Terraria.Tile { type = 1, HasTile = true };
+        }
+        var highDropPlayer = PlayerOnFloor(30, 10);
+        var highDropRoute = SurfaceNavigator.FindRoute(
+            highDropPlayer, highDropPlayer.position.X, highDropPlayer.position.Y, 0f, 0f,
+            30 * 16f + 8f, 35 * 16f - 21f, 12f, 16f);
+        Require(highDropRoute == null,
+            "surface graph must reject a 25-tile fall that exceeds the 320px bare-character safe-drop budget");
+
         // A full-height solid wall remains impassable for a bare character.
         ResetSurfaceWorld();
         for (int x = 0; x < 96; x++)
