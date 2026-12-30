@@ -19,6 +19,7 @@ internal static class Program
             ("velocity-aware braking", TestVelocityAwareBraking),
             ("stalled waypoint recovery", TestStalledWaypointRecovery),
             ("rope contact approach envelope", TestRopeContactApproach),
+            ("route terminal waypoint arrival envelope", TestRouteTerminalRange),
             ("adapter input-block semantics", TestInputBlockSemantics),
             ("bounded route recovery budgets", TestRecoveryBudgets),
             ("work-order interruption policy", TestWorkInterruptionPolicy),
@@ -202,6 +203,16 @@ internal static class Program
             100f, 113.1f, 0f, stopDistance, grounded: true, Epoch, EmptyMemory);
         Require(contact.Input.Right,
             "the controller must move the final few pixels needed to make rope contact");
+    }
+
+    private static void TestRouteTerminalRange()
+    {
+        Require(GenuineClientSteering.GetRouteTerminalRange(28f, 14f) == 14f,
+            "a terminal graph node must reserve the full horizontal waypoint arrival tolerance");
+        Require(GenuineClientSteering.GetRouteTerminalRange(40f, 12f) == 28f,
+            "a terminal graph node must reserve the largest vertical waypoint arrival tolerance");
+        Require(GenuineClientSteering.GetRouteTerminalRange(8f, 14f) == 0f,
+            "the terminal range must not become negative when the requested range is narrow");
     }
 
     private static void TestInputBlockSemantics()
