@@ -1,6 +1,6 @@
 # Bare-character navigation
 
-The live movement path uses a **surface graph**, not the former tile-center movement A*. The old tile search remains only as a cheap candidate-reachability prefilter when `NeedsDriver` selects exploration, resource-gathering, or retreat destinations. It is never used to execute movement, generate live waypoints, or control the genuine client; `SurfaceNavigator` revalidates and plans every actual route for `goto`, `explore`, `gather`, `mine`, and combat approach.
+The live movement path uses a **surface graph**, not tile-center A*. The same `SurfaceNavigator` checks reachability when `NeedsDriver` selects exploration, resource-gathering, ore and retreat destinations, then plans the actual route for `goto`, `explore`, `gather`, `mine`, and combat approach. There is one collision and movement model for both goal selection and live execution; no parallel tile A* prefilter remains.
 
 ## Ownership and invariants
 

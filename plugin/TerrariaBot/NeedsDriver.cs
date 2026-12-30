@@ -261,11 +261,12 @@ internal static class NeedsDriver
         int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
         int direction = Main.rand.Next(2) == 0 ? -1 : 1;
         int preferredX = cx + direction * Main.rand.Next(8, 19);
-        var start = new Point(cx, cy);
-        if (PathFinder.TryFindReachableGoal(plr, start, new Point(preferredX, cy), out Point reachable))
+        SurfaceRouteResult? exploreRoute =
+            FindSurfaceRouteToTile(plr, preferredX, cy, horizontalRange: 28f, verticalRange: 40f);
+        if (exploreRoute != null)
         {
-            if (BrainHttp.SetOrder(name, "explore", reachable.X, reachable.Y, state.CurrentStage, 900))
-                LogHybrid(name, $"explore reachable ground ({reachable.X},{reachable.Y})");
+            if (BrainHttp.SetOrder(name, "explore", preferredX, cy, state.CurrentStage, 900))
+                LogHybrid(name, $"explore surface-reachable ground ({preferredX},{cy})");
         }
         else
         {
@@ -395,7 +396,8 @@ internal static class NeedsDriver
         {
             int x = cx + direction * distance;
             if (!WorldGen.InWorld(x, cy, 3)) continue;
-            if (PathFinder.FindPath(plr, x, cy, allowDigging: false) == null) continue;
+            if (FindSurfaceRouteToTile(plr, x, cy, horizontalRange: 28f, verticalRange: 40f) == null)
+                continue;
             targetX = x;
             targetY = cy;
             return true;
@@ -466,20 +468,13 @@ internal static class NeedsDriver
             }
         }
 
-        var gatherStart = new Point(
-            (int)(plr.Center.X / 16f),
-            (int)(plr.Center.Y / 16f));
         foreach (var candidate in candidates
                      .OrderBy(c => c.DistanceSquared)
-                     .Take(16))
+                     .Take(8))
         {
-            // The candidate itself is a resource tile and is not a standing
-            // position. Prefilter a supported no-dig stance within the same
-            // seven-tile reach used by the real gather controller.
-            if (PathFinder.FindPathToRange(
-                    plr, gatherStart, new Point(candidate.X, candidate.Y),
-                    horizontalReachTiles: 7, verticalReachTiles: 7,
-                    out _) == null)
+            // The candidate itself is a resource tile, not a standing position.
+            // Check the same interaction range using the runtime surface graph.
+            if (!IsResourceReachableFromCurrentPosition(plr, candidate.X, candidate.Y))
                 continue;
 
             tx = candidate.X;
@@ -531,18 +526,70 @@ internal static class NeedsDriver
     {
         int cx = (int)(plr.Center.X / 16f), cy = (int)(plr.Center.Y / 16f);
         tx = cx; ty = cy;
-        for (int radius = 2; radius <= 60; radius += 2)
+
+        var candidates = new List<(int X, int Y, int DistanceSquared)>();
+        for (int dy = -60; dy <= 60; dy += 4)
         {
-            for (int dy = -radius; dy <= radius; dy += 4)
-                for (int dx = -radius; dx <= radius; dx += 4)
-                {
-                    int x = cx + dx, y = cy + dy;
-                    if (!WorldGen.InWorld(x, y, 2)) continue;
-                    if (Main.tile[x, y]?.type == tileType) { tx = x; ty = y; return true; }
-                }
+            for (int dx = -60; dx <= 60; dx += 4)
+            {
+                int x = cx + dx;
+                int y = cy + dy;
+                if (!WorldGen.InWorld(x, y, 2))
+                    continue;
+
+                ITile? tile = Main.tile[x, y];
+                if (tile == null || !tile.active() || tile.type != tileType)
+                    continue;
+
+                candidates.Add((x, y, dx * dx + dy * dy));
+            }
         }
+
+        // One expensive surface-graph check per candidate, capped so a dense ore
+        // field cannot stall the server update. A blocked nearest resource no
+        // longer traps the gather order when another nearby target is reachable.
+        foreach (var candidate in candidates
+                     .OrderBy(candidate => candidate.DistanceSquared)
+                     .Take(8))
+        {
+            if (!IsResourceReachableFromCurrentPosition(plr, candidate.X, candidate.Y))
+                continue;
+
+            tx = candidate.X;
+            ty = candidate.Y;
+            return true;
+        }
+
         return false;
     }
+
+    private static bool IsResourceReachableFromCurrentPosition(Player player, int tileX, int tileY)
+    {
+        const float interactionRange = 112f;
+        float targetX = tileX * 16f + 8f;
+        float targetY = tileY * 16f + 8f;
+        if (Math.Abs(targetX - player.Center.X) <= interactionRange &&
+            Math.Abs(targetY - player.Center.Y) <= interactionRange)
+            return true;
+
+        return FindSurfaceRouteToTile(
+            player, tileX, tileY,
+            horizontalRange: interactionRange,
+            verticalRange: interactionRange) != null;
+    }
+
+    private static SurfaceRouteResult? FindSurfaceRouteToTile(
+        Player player, int tileX, int tileY, float horizontalRange, float verticalRange)
+        => SurfaceNavigator.FindRoute(
+            player,
+            player.position.X,
+            player.position.Y,
+            player.velocity.X,
+            player.velocity.Y,
+            tileX * 16f + 8f,
+            tileY * 16f + 8f,
+            horizontalRange,
+            verticalRange);
 
     private sealed class StationDef
     {

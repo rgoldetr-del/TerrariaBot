@@ -12,7 +12,6 @@
     <Compile Include="../../shared/ClientAdapterPipeClient.cs" Link="Shared/ClientAdapterPipeClient.cs" />
     <Compile Include="../../shared/BrainContracts.cs" Link="Shared/BrainContracts.cs" />
     <Compile Include="../../plugin/TerrariaBot/GenuineClientSteering.cs" Link="Plugin/GenuineClientSteering.cs" />
-    <Compile Include="../../plugin/TerrariaBot/PathFinder.cs" Link="Plugin/PathFinder.cs" />
     <Compile Include="../../plugin/TerrariaBot/NavigationMap.cs" Link="Plugin/NavigationMap.cs" />
     <Compile Include="../../plugin/TerrariaBot/SurfaceNavigator.cs" Link="Plugin/SurfaceNavigator.cs" />
     <Compile Include="../../plugin/TerrariaBot/TileUtil.cs" Link="Plugin/TileUtil.cs" />

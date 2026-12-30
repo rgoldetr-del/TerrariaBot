@@ -7,7 +7,6 @@ internal static class Program
         try
         {
             RunSelfTest();
-            RunPathfinderSelfTest();
             RunNavigationGeometrySelfTest();
             RunGatherSurfaceApproachSelfTest();
             RunSurfaceNavigationSelfTest();
@@ -206,108 +205,6 @@ internal static class Program
             "a new order must select its hotbar slot even when the slot is unchanged");
     }
 
-    private static void RunPathfinderSelfTest()
-    {
-        Terraria.Main.maxTilesX = 64;
-        Terraria.Main.maxTilesY = 32;
-        Terraria.Main.tile = new Terraria.Tile?[64, 32];
-        Array.Clear(Terraria.Main.tileSolid, 0, Terraria.Main.tileSolid.Length);
-        Array.Clear(Terraria.Main.tileSolidTop, 0, Terraria.Main.tileSolidTop.Length);
-        Array.Clear(Terraria.Main.tileRope, 0, Terraria.Main.tileRope.Length);
-        Array.Clear(Terraria.ID.TileID.Sets.ForAdvancedCollision.ClosedDoors, 0,
-            Terraria.ID.TileID.Sets.ForAdvancedCollision.ClosedDoors.Length);
-        Terraria.Main.tileSolid[1] = true;
-
-        for (int x = 0; x < 64; x++)
-        {
-            for (int y = 0; y < 32; y++)
-                Terraria.Main.tile[x, y] = new Terraria.Tile();
-            Terraria.Main.tile[x, 25] = new Terraria.Tile { type = 1, HasTile = true };
-        }
-
-        // The player is standing on the floor at row 25: with a 42px hitbox,
-        // its center is in tile row 23 and the supporting floor is two rows below.
-        var player = new Terraria.Player
-        {
-            position = new Microsoft.Xna.Framework.Vector2(5 * 16 + 8 - 10, 25 * 16 - 42)
-        };
-        var start = new Microsoft.Xna.Framework.Point(5, 23);
-        var target = new Microsoft.Xna.Framework.Point(40, 23);
-
-        // A one-tile block is an actual landing surface. A real-client route may
-        // step onto its top and down again, but must include the body-clearance row.
-        Terraria.Main.tile[20, 24] = new Terraria.Tile { type = 1, HasTile = true };
-        var route = PathFinder.FindPath(player, start, target, allowDigging: false);
-        Require(route != null && route.Count > 0, "no-dig A* should route around a one-tile obstacle");
-        Require(route!.Contains(new Microsoft.Xna.Framework.Point(20, 22)),
-            "one-block obstacle route should include the supported landing cell on top");
-        var routeMap = NavigationMap.Capture(1, 1, 62, 30);
-        foreach (var point in route)
-        {
-            var playerTopLeft = new Microsoft.Xna.Framework.Vector2(
-                point.X * 16f + 8f - player.width * 0.5f,
-                point.Y * 16f + 8f - player.height * 0.5f);
-            Require(!routeMap.IntersectsSolid(playerTopLeft, player.width, player.height - 3),
-                $"no-dig route entered the player's shape-aware collision footprint at {point}");
-
-            var feetProbe = new Microsoft.Xna.Framework.Vector2(
-                playerTopLeft.X,
-                playerTopLeft.Y + player.height - 1f);
-            Require(routeMap.HasSupportBelow(feetProbe, player.width, 5),
-                $"no-dig route included an unsupported airborne waypoint at {point}");
-        }
-
-        // A gap with no landing tiles is not walkable air: A* must reject it rather
-        // than instructing the client to run horizontally through empty space.
-        for (int x = 12; x <= 18; x++)
-            Terraria.Main.tile[x, 25] = new Terraria.Tile();
-        var gapRoute = PathFinder.FindPath(player, start, target, allowDigging: false);
-        Require(gapRoute == null, "no-dig A* must reject a long unsupported gap");
-        for (int x = 12; x <= 18; x++)
-            Terraria.Main.tile[x, 25] = new Terraria.Tile { type = 1, HasTile = true };
-
-        // A full-height wall has no clear route. Dig-capable legacy A* may pass
-        // through it, while the genuine-client policy must reject that route.
-        for (int y = 2; y <= 30; y++)
-            Terraria.Main.tile[30, y] = new Terraria.Tile { type = 1, HasTile = true };
-        var farTarget = new Microsoft.Xna.Framework.Point(50, 23);
-        var safeRoute = PathFinder.FindPath(player, start, farTarget, allowDigging: false);
-        Require(safeRoute == null, "no-dig A* must reject a full-height solid barrier");
-        var legacyRoute = PathFinder.FindPath(player, start, farTarget, allowDigging: true);
-        Require(legacyRoute != null, "legacy dig-capable A* should keep its prior ability to plan through breakable solids");
-
-        // This A* is only a candidate prefilter now. Its reach bounds must not
-        // undercut what the genuine surface graph can execute for a naked body.
-        ResetSurfaceWorld();
-        Terraria.Main.tileSolidTop[2] = true;
-        for (int x = 0; x < 96; x++)
-            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
-        for (int x = 30; x <= 36; x++)
-            Terraria.Main.tile[x, 34] = new Terraria.Tile { type = 2, HasTile = true };
-        var tallPrefilterPlayer = PlayerOnFloor(10, 40);
-        var sixTilePrefilter = PathFinder.FindPath(
-            tallPrefilterPlayer, new Microsoft.Xna.Framework.Point(10, 38),
-            new Microsoft.Xna.Framework.Point(33, 32), allowDigging: false);
-        Require(sixTilePrefilter != null,
-            "legacy candidate prefilter must not reject a six-tile rise the naked surface graph can execute");
-
-        // Candidate prefilter must also allow the surface graph's safe 20-tile
-        // drop budget, while the live graph performs the exact ballistic check.
-        ResetSurfaceWorld();
-        Terraria.Main.tileSolidTop[2] = true;
-        for (int x = 20; x <= 40; x++)
-        {
-            Terraria.Main.tile[x, 10] = new Terraria.Tile { type = 2, HasTile = true };
-            Terraria.Main.tile[x, 28] = new Terraria.Tile { type = 1, HasTile = true };
-        }
-        var longDropPrefilterPlayer = PlayerOnFloor(30, 10);
-        var longDropPrefilter = PathFinder.FindPath(
-            longDropPrefilterPlayer, new Microsoft.Xna.Framework.Point(30, 8),
-            new Microsoft.Xna.Framework.Point(30, 26), allowDigging: false);
-        Require(longDropPrefilter != null,
-            "legacy candidate prefilter must not reject an 18-tile safe platform drop handled by the surface graph");
-    }
-
     private static void RunGatherSurfaceApproachSelfTest()
     {
         ResetSurfaceWorld();
@@ -322,22 +219,6 @@ internal static class Program
         var route = SurfaceNavigator.FindRoute(
             player, player.position.X, player.position.Y, 0f, 0f,
             targetX, targetY, 112f, 112f);
-
-        var candidatePrefilter = PathFinder.FindPathToRange(
-            player, new Microsoft.Xna.Framework.Point(5, 23),
-            new Microsoft.Xna.Framework.Point(40, 21),
-            horizontalReachTiles: 7, verticalReachTiles: 7,
-            out int candidateExpanded);
-        Require(candidatePrefilter != null && candidateExpanded > 0,
-            "legacy no-dig goal prefilter must choose a supported stance in range of a solid tree resource");
-
-        var alreadyInReach = PathFinder.FindPathToRange(
-            player, new Microsoft.Xna.Framework.Point(5, 23),
-            new Microsoft.Xna.Framework.Point(11, 23),
-            horizontalReachTiles: 7, verticalReachTiles: 7,
-            out int alreadyInReachExpanded);
-        Require(alreadyInReach != null && alreadyInReach.Count == 0 && alreadyInReachExpanded == 0,
-            "resource prefilter must accept the current stance when already inside interaction range");
 
         Require(route != null && route.Waypoints.Count > 0,
             "surface graph must find a grounded gather stance for a tree above the floor");

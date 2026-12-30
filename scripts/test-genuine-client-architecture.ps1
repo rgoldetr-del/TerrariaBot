@@ -142,11 +142,11 @@ try {
         throw 'GenuineClientManager does not request a one-time bot character reset.'
     }
 
-    $pathFinder = Get-Content 'plugin/TerrariaBot/PathFinder.cs' -Raw
     $needs = Get-Content 'plugin/TerrariaBot/NeedsDriver.cs' -Raw
-    if ($pathFinder -notmatch 'TryFindReachableGoal' -or
-        $needs -notmatch 'PathFinder\.TryFindReachableGoal') {
-        throw 'Autonomous exploration must choose a destination with a confirmed walkable route.'
+    if ($needs -notmatch 'FindSurfaceRouteToTile' -or
+        $needs -notmatch 'SurfaceNavigator\.FindRoute' -or
+        $needs -match 'PathFinder\.') {
+        throw 'Autonomous exploration, retreat and resource selection must use the same surface graph as live movement.'
     }
 
     $navigationMap = Get-Content 'plugin/TerrariaBot/NavigationMap.cs' -Raw
@@ -166,12 +166,6 @@ try {
     $surfaceNavigator = Get-Content 'plugin/TerrariaBot/SurfaceNavigator.cs' -Raw
     $manager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
-    $candidatePrefilter = Get-Content 'plugin/TerrariaBot/PathFinder.cs' -Raw
-    if ($candidatePrefilter -notmatch 'MaxJumpUp = 6' -or
-        $candidatePrefilter -notmatch 'MaxFallDown = 20') {
-        throw 'Legacy candidate filtering must not undercut the bare-character surface graph reach envelope.'
-    }
-
     foreach ($required in @(
         'SurfaceMoveKind\.RunUp',
         'SurfaceMoveKind\.Jump',
@@ -217,8 +211,8 @@ try {
         $manager -match 'HasObstacleAhead') {
         throw 'A graph-planned jump must hold the real Jump key through its validated vanilla arc; reactive jumps must not override walk/step-up edges.'
     }
-    if ($manager -match 'PathFinder\.FindPath\(') {
-        throw 'Live movement must not use the legacy tile-center A* path; it may only prefilter candidate goals before SurfaceNavigator replans the real route.'
+    if ($manager -match 'PathFinder\.' -or $needs -match 'PathFinder\.') {
+        throw 'The legacy tile-center A* planner must not remain in any live navigation or goal-selection path.'
     }
     if ($needs -match 'Main\.rand\.Next\(12\)\s*-\s*6') {
         throw 'Autonomous exploration must not choose an arbitrary airborne Y coordinate.'
