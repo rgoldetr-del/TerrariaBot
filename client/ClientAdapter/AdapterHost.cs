@@ -36,6 +36,9 @@ namespace TerrariaBot.ClientAdapter
         private static bool _loginCommandHandled;
         private static bool _loginApiFailureLogged;
         private const int AutoLoginDelayTicks = 90;
+        // Give Terraria's menu/content initialization time to finish before using
+        // UICharacterCreation and Item.SetDefaults through its native UI path.
+        private const int CharacterCreationWarmupCallbacks = 300;
         private static int _menuCallbacks;
         private static int _bootstrapErrorCount;
         private static volatile bool _engineLoaded;
@@ -320,12 +323,18 @@ namespace TerrariaBot.ClientAdapter
             }
             if (_game.MainInstance == null || !_game.GameMenu)
             {
+                _menuCallbacks = 0;
                 return;
             }
 
             _menuCallbacks++;
-            if (_menuCallbacks < 4)
+            if (_menuCallbacks < CharacterCreationWarmupCallbacks)
             {
+                if (_menuCallbacks == 1 || _menuCallbacks % 60 == 0)
+                {
+                    Log.Write("autojoin_wait menu_stabilizing callbacks=" + _menuCallbacks +
+                              " required=" + CharacterCreationWarmupCallbacks);
+                }
                 return;
             }
 
