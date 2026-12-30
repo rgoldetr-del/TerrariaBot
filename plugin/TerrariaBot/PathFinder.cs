@@ -23,8 +23,10 @@ internal static class PathFinder
     private const int CostWater = 2;
     private const int CostImpassable = int.MaxValue / 4;
 
-    private const int MaxJumpUp = 2;       // запрыгнуть на 2 тайла вверх (с разбега — сложно, не в MVP)
-    private const int MaxFallDown = 10;    // спуск до 10 тайлов (урон от падения начинается с ~25)
+    // Candidate prefilter only. The real SurfaceNavigator validates the
+    // vanilla ballistic jump profile (98.07px) and safe 320px drop before input.
+    private const int MaxJumpUp = 6;
+    private const int MaxFallDown = 20;
 
     internal static List<Point>? FindPath(Player plr, int targetX, int targetY)
     {
