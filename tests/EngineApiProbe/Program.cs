@@ -281,6 +281,7 @@ internal static class Program
             "Terraria.Main::DoUpdateInWorld_Inner",
             "Terraria.Main::UpdateWorld_Players",
             "Terraria.Main::mfwh_DoUpdateInWorld",
+            "Terraria.Main::mfwh_DoUpdateInWorld_Inner",
             "Terraria.Main::mfwh_UpdateWorld_Players",
             "Terraria.Player::Update",
             "Terraria.Player::HorizontalMovement",
@@ -342,6 +343,8 @@ internal static class Program
             return false;
 
         return target.Name is "Update" or "DoUpdate" or "DoUpdateInWorld" or
+            "DoUpdateInWorld_Inner" or "mfwh_DoUpdateInWorld_Inner" or
+            "UpdateWorld_Players" or "mfwh_UpdateWorld_Players" or
             "ShouldUpdateEntities" or "UpdatePlayers" or "UpdateNPCs" or
             "UpdateProjectiles";
     }
