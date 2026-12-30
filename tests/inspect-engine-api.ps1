@@ -151,7 +151,7 @@ foreach ($reportPath in $reports) {
 
     $bridgeBodies = @(
         $bodies | Where-Object {
-            $_.Method -match 'Terraria\\.(Main|Player|GameInput\\.PlayerInput|GameInput\\.TriggersPack|GameInput\\.TriggersSet)::' -and
+            $_.Method -match 'Terraria\.(Main|Player|GameInput\.PlayerInput|GameInput\.TriggersPack|GameInput\.TriggersSet)::' -and
             (($_.Instructions -join "`n") -match 'Terraria.Player::control|Terraria.GameInput.Triggers')
         }
     )
