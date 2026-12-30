@@ -43,7 +43,7 @@ foreach ($reportPath in $reports) {
 
     $playerLoopBodies = @(
         $bodies |
-            Where-Object { $_.Method -match 'Terraria.Main::(UpdateWorld_Players|mfwh_UpdateWorld_Players)\\(' }
+            Where-Object { $_.Method -match 'Terraria.Main::(UpdateWorld_Players|mfwh_UpdateWorld_Players)\(' }
     )
 
     foreach ($body in $playerLoopBodies) {
@@ -58,7 +58,7 @@ foreach ($reportPath in $reports) {
 
     $worldTickBodies = @(
         $bodies |
-            Where-Object { $_.Method -match 'Terraria.Main::(DoUpdateInWorld_Inner|mfwh_DoUpdateInWorld)\\(' }
+            Where-Object { $_.Method -match 'Terraria.Main::(DoUpdateInWorld_Inner|mfwh_DoUpdateInWorld)\(' }
     )
 
     foreach ($body in $worldTickBodies) {
@@ -75,7 +75,7 @@ foreach ($reportPath in $reports) {
 
     $playerUpdateBodies = @(
         $bodies |
-            Where-Object { $_.Method -match 'Terraria.Player::Update\\(' }
+            Where-Object { $_.Method -match 'Terraria.Player::Update\(' }
     )
 
     foreach ($body in $playerUpdateBodies) {
