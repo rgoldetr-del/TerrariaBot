@@ -571,7 +571,7 @@ internal static class Program
         }
 
         var player = PlayerOnFloor(10, 40);
-        float actualTargetX = 220 * 16f + 8f;
+        float actualTargetX = 180 * 16f + 8f;
         float actualTargetY = 40 * 16f - 21f;
         var firstSegment = SurfaceNavigator.FindRoute(
             player, player.position.X, player.position.Y, 0f, 0f,
