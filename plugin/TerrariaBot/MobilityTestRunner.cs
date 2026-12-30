@@ -32,7 +32,9 @@ internal static class MobilityTestRunner
         int TargetOffset,
         bool ExpectRoute,
         Action<int, int> Build,
-        float StartCenterOffset = 2.5f);
+        float StartCenterOffset = 2.5f,
+        int StartFloorDelta = 0,
+        int TargetFloorDelta = 0);
 
     private sealed record TileBackup(
         Tile Target,
@@ -157,6 +159,43 @@ internal static class MobilityTestRunner
             SetFloorGap(x, y, 10, 2);
             SetFloorGap(x, y, 21, 2);
         }),
+        new("M021-short-ledge-fall", 30, true, static (x, y) =>
+        {
+            for (int tileX = x + 2; tileX <= x + 8; tileX++)
+                SetSolid(tileX, y - 3);
+        }, StartCenterOffset: 5.5f, StartFloorDelta: -3),
+        new("M022-long-safe-fall", 38, true, static (x, y) =>
+        {
+            for (int tileX = x + 2; tileX <= x + 10; tileX++)
+                SetPlatform(tileX, y - 16);
+        }, StartCenterOffset: 6.5f, StartFloorDelta: -16),
+        new("M023-platform-mid-gap-landing", 30, true, static (x, y) =>
+        {
+            SetFloorGap(x, y, 9, 13);
+            for (int tileX = x + 14; tileX <= x + 18; tileX++)
+                SetPlatform(tileX, y - 5);
+        }),
+        new("M024-jump-through-platform-from-below", 28, true, static (x, y) =>
+        {
+            for (int tileX = x + 14; tileX <= x + 30; tileX++)
+                SetPlatform(tileX, y - 5);
+        }, TargetFloorDelta: -5),
+        new("M025-platform-drop-through", 13, true, static (x, y) =>
+        {
+            for (int tileX = x + 8; tileX <= x + 18; tileX++)
+                SetPlatform(tileX, y - 5);
+        }, StartCenterOffset: 11.5f, StartFloorDelta: -5),
+        new("M026-slope-up-right", 30, true, static (x, y) =>
+        {
+            SetSlopeTile(x + 12, y - 1, 3);
+            SetSlopeTile(x + 13, y - 1, 3);
+        }),
+        new("M026-slope-up-left", 30, true, static (x, y) =>
+        {
+            SetSlopeTile(x + 12, y - 1, 4);
+            SetSlopeTile(x + 13, y - 1, 4);
+        }),
+        new("M027-half-block-step", 30, true, static (x, y) => SetHalfBlock(x + 12, y - 1)),
         new("M011-low-ceiling-over-gap", 30, true, static (x, y) =>
         {
             SetFloorGap(x, y, 12, 2);
@@ -355,11 +394,11 @@ internal static class MobilityTestRunner
 
         Player player = session.Player;
         float startCenterX = (session.OriginX + scenario.StartCenterOffset) * 16f;
-        float startFootY = session.FloorY * 16f;
+        float startFootY = (session.FloorY + scenario.StartFloorDelta) * 16f;
         session.StartX = startCenterX - player.width * 0.5f;
         session.StartY = startFootY - player.height;
         session.GoalX = (session.OriginX + scenario.TargetOffset + 0.5f) * 16f;
-        session.GoalY = (session.FloorY - 1 + 0.5f) * 16f;
+        session.GoalY = (session.FloorY + scenario.TargetFloorDelta - 1 + 0.5f) * 16f;
 
         ResetPlayer(player, session.StartX, session.StartY);
         session.ScenarioTicks = 0;
@@ -757,6 +796,27 @@ internal static class MobilityTestRunner
     {
         for (int x = originX + offset; x < originX + offset + length; x++)
             SetTile(Main.tile[x, floorY] ?? throw new InvalidOperationException($"null tile at ({x},{floorY})"), false);
+    }
+
+    private static void SetPlatform(int x, int y)
+    {
+        ITile tile = Main.tile[x, y]
+            ?? throw new InvalidOperationException($"null tile at ({x},{y})");
+        tile.ClearEverything();
+        SetTileValue(tile, "type", (ushort)TileID.Platforms);
+        SetTileValue(tile, "active", true);
+    }
+
+    private static void SetSlopeTile(int x, int y, byte slope)
+    {
+        SetTile(Main.tile[x, y] ?? throw new InvalidOperationException($"null tile at ({x},{y})"), true);
+        SetTileValue(Main.tile[x, y]!, "slope", slope);
+    }
+
+    private static void SetHalfBlock(int x, int y)
+    {
+        SetTile(Main.tile[x, y] ?? throw new InvalidOperationException($"null tile at ({x},{y})"), true);
+        SetTileValue(Main.tile[x, y]!, "halfBrick", true);
     }
 
     private static void SetTile(object tile, bool solid)
