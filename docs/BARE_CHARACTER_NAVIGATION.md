@@ -31,7 +31,9 @@ The bare-character jump profile uses Terraria's default `jumpSpeed=5.01`, `jumpD
 
 ## Runtime route following
 
-undefined
+The manager consumes the route using the genuine client's live center position, feet position, horizontal velocity and vertical velocity. Waypoints are advanced only after the observed player-sized pose enters the waypoint tolerance. A run-up waypoint is not considered reached until the character is grounded, in the take-off window, and moving at least 2.5 px/tick in the planned direction. Jump, fall and drop-through waypoints are not consumed until the client reports a grounded landing; climbing waypoints require measured vertical progress.
+
+Long goals are split into bounded 96-tile planning segments. At an intermediate segment end, the manager immediately captures the new client pose and plans the next segment, without teleporting or synthesizing a landing. Horizontal steering uses measured velocity to add a braking margin; jump input is sent only for an explicit graph Jump edge and is held through the validated ascent until the measured apex. Drop-through sends a brief Down+Jump pulse and then releases both keys. All inputs are time-limited by the adapter; when an order becomes idle, blocked or expired the manager releases its managed keys.
 
 A missing route is retried at most three times; a route that makes no physical progress is replanned up to four times. When either budget is exhausted the manager releases movement keys and reports the order as blocked. The needs planner then skips that target and its nearby resource area for one minute, filtering blocked candidates before the per-tick search cap, so a wall or unreachable tree does not hide the next reachable resource.
 
@@ -40,5 +42,7 @@ Gather range uses the same seven-tile axis-aligned range as the action controlle
 ## Verification boundary
 
 The isolated .NET harness tests surface graph construction and route choice on synthetic maps: marginal edge support and airborne edge departure, ordinary walking, native step-up/jump over a one-block obstacle, run-up across a gap, a six-tile rise within the 6.12-tile base reach, plus rejection of a seven-tile rise, slopes in both orientations, platform drop-through including stacked platforms, continuous/broken rope, closed doors, actuated blocks, broad lava hazards, long-distance segment replanning, rejection of a full-height wall, explicit run-up speed/direction checks, apex-only Jump release, and bounded blocked-route retries. The Windows CI job also builds ClientAdapter/ClientLauncher and runs their protocol tests.
+
+This base profile is intentionally limited to dry-ground traversal plus ropes and platforms. Closed doors are treated as solid blockers and are not automatically opened. Water, honey and shimmer are recorded in the tile snapshot, but swimming and fluid-specific movement are not yet modeled as graph edges; the planner must not be described as having complete underwater navigation.
 
 Those checks do not launch Terraria or prove exact jump reachability, collision behavior, tick timing, or fall damage in a live 1.4.6.2 world. Those values still require the user's full in-game pass after the implementation and CI suite are complete. The route graph is deliberately conservative and never bypasses vanilla client physics to force a landing.
