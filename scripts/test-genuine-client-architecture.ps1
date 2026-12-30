@@ -172,6 +172,13 @@ try {
     }
     $manager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
+    if ($steering -notmatch 'RunUpLaunchTolerancePixels = 18f' -or
+        $surfaceNavigator -notmatch 'CalculateEarliestRunUpLaunchOffset' -or
+        $surfaceNavigator -notmatch 'runUpLaunchOffset' -or
+        $surfaceNavigator -notmatch 'runUpMarkerX' -or
+        $surfaceNavigator -notmatch 'CanWalk\(player, map, from, runUpMarker\)') {
+        throw 'Run-up jump planning must account for the controller launch tolerance and validate the full supported runway.'
+    }
     foreach ($required in @(
         'SurfaceMoveKind\.RunUp',
         'SurfaceMoveKind\.Jump',
