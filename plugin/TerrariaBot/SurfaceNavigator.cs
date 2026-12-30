@@ -88,7 +88,7 @@ internal static class SurfaceNavigator
     private const float WalkHeightDelta = 18f;
     // The route model uses the same conservative minimum speed that the live
     // controller requires before releasing a run-up waypoint into a jump.
-    private const float RunSpeedEnvelope = 2.5f;
+    private const float RunSpeedEnvelope = GenuineClientSteering.MinimumRunUpLaunchSpeed;
     private const float MaxFallSpeed = 10f;
     private const float MaxFallFrames = 90f;
     private readonly record struct Node(
