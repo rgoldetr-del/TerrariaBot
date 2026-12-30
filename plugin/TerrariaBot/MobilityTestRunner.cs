@@ -1,0 +1,949 @@
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Xna.Framework;
+using Terraria;
+using Terraria.ID;
+using TShockAPI;
+using TerrariaBot.ClientRuntime;
+
+namespace FakePlayer;
+
+/// <summary>
+/// Runs mobility scenarios against the real Terraria server engine.
+/// Each simulated frame calls the genuine Terraria.Player.Update(slot) method;
+/// this class contains no gravity, acceleration, jump or collision integration.
+/// It only prepares tile fixtures, chooses keys, and records engine output.
+/// </summary>
+internal static class MobilityTestRunner
+{
+    private const int ArenaWidth = 64;
+    private const int ArenaHeight = 18;
+    private const int ScenarioTickLimit = 720;
+    private const int StuckTickLimit = 156;
+    private const int MaxRecoveryReplans = 3;
+    private const float TargetRangeX = 28f;
+    private const float TargetRangeY = 40f;
+
+    private static readonly MethodInfo? MemberwiseCloneMethod =
+        typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    private static Session? _session;
+
+    private sealed record Scenario(
+        string Id,
+        int TargetOffset,
+        bool ExpectRoute,
+        Action<int, int> Build);
+
+    private sealed record TileBackup(
+        object Tile,
+        FieldInfo[] Fields,
+        object?[] Values);
+
+    private sealed record MobilityFrame(
+        string Scenario,
+        int Tick,
+        float X,
+        float Y,
+        float VelocityX,
+        float VelocityY,
+        bool Left,
+        bool Right,
+        bool Up,
+        bool Down,
+        bool Jump,
+        int WaypointIndex);
+
+    private sealed record ScenarioResult(
+        string Id,
+        bool Passed,
+        bool ExpectedRoute,
+        bool RouteFound,
+        string Reason,
+        int Ticks,
+        float StartX,
+        float StartY,
+        float EndX,
+        float EndY,
+        float EndVelocityX,
+        float EndVelocityY,
+        int ExpandedNodes,
+        int Waypoints);
+
+    private sealed record RunReport(
+        string RunId,
+        DateTimeOffset StartedUtc,
+        DateTimeOffset FinishedUtc,
+        string WorldName,
+        string EngineAssembly,
+        string EngineVersion,
+        string EngineMvid,
+        string EngineSha256,
+        int TileOriginX,
+        int TileOriginY,
+        int PlayerSlot,
+        ScenarioResult[] Scenarios,
+        MobilityFrame[] Frames);
+
+    private sealed class Session
+    {
+        internal required string RunId { get; init; }
+        internal required DateTimeOffset StartedUtc { get; init; }
+        internal required int OriginX { get; init; }
+        internal required int FloorY { get; init; }
+        internal required int PlayerSlot { get; init; }
+        internal required Player? OriginalPlayer { get; init; }
+        internal required Player Player { get; init; }
+        internal required List<TileBackup> TileBackups { get; init; }
+        internal readonly List<ScenarioResult> Results = [];
+        internal readonly List<MobilityFrame> Frames = [];
+
+        internal int ScenarioIndex;
+        internal int TotalTicks;
+        internal int ScenarioTicks;
+        internal int RecoveryReplans;
+        internal int WaypointIndex;
+        internal int LastProgressTick;
+        internal float LastProgressX;
+        internal float LastProgressY;
+        internal float GoalX;
+        internal float GoalY;
+        internal float StartX;
+        internal float StartY;
+        internal float DropPulseUntilTick;
+        internal bool NeedsScenarioSetup = true;
+        internal bool RouteFound;
+        internal string RouteDiagnostic = "";
+        internal List<SurfaceWaypoint> Waypoints = [];
+        internal GenuineSteeringMemory SteeringMemory =
+            new(DateTime.MinValue, false, false, DateTime.MinValue);
+        internal int ExpandedNodes;
+    }
+
+    private static readonly Scenario[] Scenarios =
+    [
+        new("M002-flat-walk", 30, true, static (_, _) => { }),
+        new("M009-one-block", 30, true, static (x, y) => SetSolid(x + 12, y - 1)),
+        new("M010-two-block-wall", 30, true, static (x, y) =>
+        {
+            SetSolid(x + 12, y - 1);
+            SetSolid(x + 12, y - 2);
+        }),
+        new("M013-one-block-step", 30, true, static (x, y) => SetSolid(x + 12, y - 1)),
+        new("M015-one-tile-gap", 30, true, static (x, y) => SetFloorGap(x, y, 12, 1)),
+        new("M016-two-tile-gap", 30, true, static (x, y) => SetFloorGap(x, y, 12, 2)),
+        new("M017-four-tile-gap", 34, true, static (x, y) => SetFloorGap(x, y, 12, 4)),
+        new("M019-two-successive-gaps", 34, true, static (x, y) =>
+        {
+            SetFloorGap(x, y, 10, 2);
+            SetFloorGap(x, y, 21, 2);
+        }),
+        new("M011-low-ceiling-over-gap", 30, false, static (x, y) =>
+        {
+            SetFloorGap(x, y, 12, 2);
+            for (int tileX = x + 8; tileX <= x + 18; tileX++)
+                SetSolid(tileX, y - 4);
+        }),
+        new("M018-unreachable-wide-gap", 46, false, static (x, y) => SetFloorGap(x, y, 10, 15)),
+        new("M033-unreachable-seven-block-wall", 30, false, static (x, y) =>
+        {
+            for (int tileY = 1; tileY <= 7; tileY++)
+                SetSolid(x + 12, y - tileY);
+        })
+    ];
+
+    internal static string Start()
+    {
+        if (_session != null)
+            return "mobility test is already running; use /bot mobility status";
+
+        if (Main.netMode != 2)
+            return "mobility tests require a Terraria dedicated server (netMode=2)";
+
+        if (string.IsNullOrWhiteSpace(Main.worldName) ||
+            !Main.worldName.Contains("TerrariaBotTest", StringComparison.OrdinalIgnoreCase))
+            return "refusing to modify this world; load the separate TerrariaBotTest.wld test world first";
+
+        for (int i = 0; i < Main.player.Length; i++)
+        {
+            if (Main.player[i]?.active == true)
+                return $"refusing to start while player slot {i} is active; the test server must be empty";
+        }
+
+        int slot = -1;
+        for (int i = Main.player.Length - 1; i >= 0; i--)
+        {
+            if (i != Main.myPlayer && Main.player[i]?.active != true)
+            {
+                slot = i;
+                break;
+            }
+        }
+
+        if (slot < 0)
+            return "no unused Terraria player slot is available";
+
+        int originX = Math.Clamp(Main.maxTilesX / 2 - ArenaWidth / 2, 20, Main.maxTilesX - ArenaWidth - 20);
+        int floorY = Math.Clamp((int)Main.worldSurface + 80, 32, Main.maxTilesY - ArenaHeight - 4);
+        if (!WorldGen.InWorld(originX, floorY, 10) ||
+            !WorldGen.InWorld(originX + ArenaWidth - 1, floorY, 10))
+            return "could not reserve a safe in-world test arena";
+
+        Player? originalPlayer = Main.player[slot];
+        var player = new Player
+        {
+            whoAmI = slot,
+            name = "TerrariaBotMobilityTest",
+            active = false,
+            dead = false,
+            direction = 1,
+            gravDir = 1f,
+            width = originalPlayer?.defaultWidth > 0 ? originalPlayer.defaultWidth : 20,
+            height = originalPlayer?.defaultHeight > 0 ? originalPlayer.defaultHeight : 42,
+            statLifeMax = 100,
+            statLife = 100,
+            statManaMax = 20,
+            statMana = 20
+        };
+
+        // Snapshot the actual loaded world tile objects before touching any cell.
+        // The player slot and every tile field are restored when the run ends.
+        List<TileBackup> tileBackups;
+        try
+        {
+            tileBackups = CaptureTiles(originX, floorY - ArenaHeight + 1, ArenaWidth, ArenaHeight);
+        }
+        catch (Exception ex)
+        {
+            return $"could not snapshot the vanilla tile arena: {ex.GetType().Name}: {ex.Message}";
+        }
+
+        var session = new Session
+        {
+            RunId = Guid.NewGuid().ToString("N"),
+            StartedUtc = DateTimeOffset.UtcNow,
+            OriginX = originX,
+            FloorY = floorY,
+            PlayerSlot = slot,
+            OriginalPlayer = originalPlayer,
+            Player = player,
+            TileBackups = tileBackups
+        };
+
+        try
+        {
+            Main.player[slot] = player;
+            _session = session;
+            Plugin.Log($"[mobility-test] started run={session.RunId} world='{Main.worldName}' slot={slot} origin=({originX},{floorY}) scenarios={Scenarios.Length} engine={typeof(Player).Assembly.GetName().Version}");
+            return $"started {Scenarios.Length} vanilla-engine scenarios in TerrariaBotTest; player slot={slot}, run={session.RunId}";
+        }
+        catch (Exception ex)
+        {
+            Restore(session);
+            return $"could not start mobility run: {ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
+    internal static string Status()
+    {
+        Session? session = _session;
+        if (session == null)
+            return "no mobility test is running";
+
+        string current = session.ScenarioIndex < Scenarios.Length
+            ? Scenarios[session.ScenarioIndex].Id
+            : "finishing";
+        int passed = session.Results.Count(result => result.Passed);
+        int failed = session.Results.Count - passed;
+        return $"run={session.RunId} scenario={current} completed={session.Results.Count}/{Scenarios.Length} passed={passed} failed={failed} engineTicks={session.TotalTicks}";
+    }
+
+    internal static string Stop()
+    {
+        Session? session = _session;
+        if (session == null)
+            return "no mobility test is running";
+
+        try
+        {
+            SaveReport(session, "stopped-by-command");
+        }
+        finally
+        {
+            Restore(session);
+        }
+
+        return $"mobility test stopped; restored player slot and {session.TileBackups.Count} real tile cells";
+    }
+
+    /// <summary>Called on the Terraria/TShock game-update thread once per server tick.</summary>
+    internal static void Update()
+    {
+        Session? session = _session;
+        if (session == null)
+            return;
+
+        try
+        {
+            if (Main.netMode != 2 ||
+                !string.Equals(Main.worldName, "TerrariaBotTest", StringComparison.OrdinalIgnoreCase))
+            {
+                Abort(session, "server mode or world changed during the run");
+                return;
+            }
+
+            if (!ReferenceEquals(Main.player[session.PlayerSlot], session.Player))
+            {
+                Abort(session, "reserved player slot was reused while tests were running");
+                return;
+            }
+
+            for (int i = 0; i < Main.player.Length; i++)
+            {
+                if (i != session.PlayerSlot && Main.player[i]?.active == true)
+                {
+                    Abort(session, $"player slot {i} became active while tests were running");
+                    return;
+                }
+            }
+
+            session.TotalTicks++;
+            if (session.NeedsScenarioSetup)
+            {
+                SetupScenario(session);
+                return;
+            }
+
+            StepScenario(session);
+        }
+        catch (Exception ex)
+        {
+            Abort(session, $"exception: {ex.GetType().Name}: {ex.Message}");
+            Plugin.Log($"[mobility-test] exception: {ex}");
+        }
+    }
+
+    private static void SetupScenario(Session session)
+    {
+        if (session.ScenarioIndex >= Scenarios.Length)
+        {
+            FinishRun(session);
+            return;
+        }
+
+        Scenario scenario = Scenarios[session.ScenarioIndex];
+        ResetArena(session.OriginX, session.FloorY);
+        scenario.Build(session.OriginX, session.FloorY);
+
+        Player player = session.Player;
+        float startCenterX = (session.OriginX + 2.5f) * 16f;
+        float startFootY = session.FloorY * 16f;
+        session.StartX = startCenterX - player.width * 0.5f;
+        session.StartY = startFootY - player.height;
+        session.GoalX = (session.OriginX + scenario.TargetOffset + 0.5f) * 16f;
+        session.GoalY = (session.FloorY - 1 + 0.5f) * 16f;
+
+        ResetPlayer(player, session.StartX, session.StartY);
+        session.ScenarioTicks = 0;
+        session.RecoveryReplans = 0;
+        session.WaypointIndex = 0;
+        session.LastProgressTick = 0;
+        session.LastProgressX = startCenterX;
+        session.LastProgressY = startFootY;
+        session.SteeringMemory = new GenuineSteeringMemory(DateTime.MinValue, false, false, DateTime.MinValue);
+        session.DropPulseUntilTick = 0;
+        session.NeedsScenarioSetup = false;
+
+        SurfaceRouteResult? route = SurfaceNavigator.FindRoute(
+            player,
+            player.position.X,
+            player.position.Y,
+            player.velocity.X,
+            player.velocity.Y,
+            session.GoalX,
+            session.GoalY,
+            TargetRangeX,
+            TargetRangeY,
+            out string diagnostic);
+
+        session.RouteFound = route != null;
+        session.RouteDiagnostic = diagnostic;
+        session.ExpandedNodes = route?.ExpandedNodes ?? 0;
+        session.Waypoints = route?.Waypoints.ToList() ?? [];
+
+        if (!scenario.ExpectRoute)
+        {
+            CompleteScenario(session, route == null,
+                route == null ? "planner correctly rejected unreachable geometry" : "planner admitted a route through unreachable geometry");
+            return;
+        }
+
+        if (route == null)
+        {
+            CompleteScenario(session, false, $"planner returned no route: {diagnostic}");
+            return;
+        }
+
+        Plugin.Log($"[mobility-test] scenario={scenario.Id} planned waypoints={session.Waypoints.Count} expanded={route.ExpandedNodes} surfaces={route.SurfaceCount} startedAirborne={route.StartedAirborne}");
+    }
+
+    private static void StepScenario(Session session)
+    {
+        Scenario scenario = Scenarios[session.ScenarioIndex];
+        Player player = session.Player;
+        session.ScenarioTicks++;
+
+        AdapterInput input = GetNextInput(session);
+        player.controlLeft = input.Left;
+        player.controlRight = input.Right;
+        player.controlUp = input.Up;
+        player.controlDown = input.Down;
+        player.controlJump = input.Jump;
+        player.controlUseItem = false;
+        player.controlUseTile = false;
+
+        // This is the original game method on the original Terraria.Player object.
+        // It is called exactly once here, then the slot is hidden from the server's
+        // ordinary player loop so the test character cannot receive a second update.
+        player.active = true;
+        try
+        {
+            player.Update(session.PlayerSlot);
+        }
+        finally
+        {
+            player.active = false;
+        }
+
+        session.Frames.Add(new MobilityFrame(
+            scenario.Id,
+            session.ScenarioTicks,
+            player.position.X,
+            player.position.Y,
+            player.velocity.X,
+            player.velocity.Y,
+            input.Left,
+            input.Right,
+            input.Up,
+            input.Down,
+            input.Jump,
+            session.WaypointIndex));
+
+        if (player.dead || player.statLife <= 0)
+        {
+            CompleteScenario(session, false, "the vanilla player died during traversal");
+            return;
+        }
+
+        float centerX = player.position.X + player.width * 0.5f;
+        float feetY = player.position.Y + player.height;
+        bool arrived = Math.Abs(session.GoalX - centerX) <= TargetRangeX &&
+                       Math.Abs(session.GoalY - (player.position.Y + player.height * 0.5f)) <= TargetRangeY &&
+                       GenuineClientManager.IsGrounded(player, player.position.X, player.position.Y, player.velocity.Y);
+
+        if (arrived)
+        {
+            CompleteScenario(session, true, "real Player.Update reached the target and landed");
+            return;
+        }
+
+        float dx = centerX - session.LastProgressX;
+        float dy = feetY - session.LastProgressY;
+        if (dx * dx + dy * dy >= 8f * 8f)
+        {
+            session.LastProgressTick = session.ScenarioTicks;
+            session.LastProgressX = centerX;
+            session.LastProgressY = feetY;
+        }
+        else if (session.ScenarioTicks - session.LastProgressTick >= StuckTickLimit)
+        {
+            if (session.RecoveryReplans >= MaxRecoveryReplans)
+            {
+                CompleteScenario(session, false,
+                    $"physical traversal stalled after {session.RecoveryReplans} recovery replans");
+                return;
+            }
+
+            session.RecoveryReplans++;
+            if (!Replan(session))
+            {
+                CompleteScenario(session, false,
+                    $"route recovery failed: {session.RouteDiagnostic}");
+                return;
+            }
+
+            session.LastProgressTick = session.ScenarioTicks;
+            session.LastProgressX = centerX;
+            session.LastProgressY = feetY;
+        }
+
+        if (session.ScenarioTicks >= ScenarioTickLimit)
+            CompleteScenario(session, false, $"timed out after {ScenarioTickLimit} real engine ticks");
+    }
+
+    private static AdapterInput GetNextInput(Session session)
+    {
+        Player player = session.Player;
+        float centerX = player.position.X + player.width * 0.5f;
+        float centerY = player.position.Y + player.height * 0.5f;
+        float feetY = player.position.Y + player.height;
+        bool grounded = GenuineClientManager.IsGrounded(
+            player, player.position.X, player.position.Y, player.velocity.Y);
+
+        for (int consumed = 0;
+             consumed < 3 && session.WaypointIndex < session.Waypoints.Count;
+             consumed++)
+        {
+            SurfaceWaypoint waypoint = session.Waypoints[session.WaypointIndex];
+            float dx = waypoint.CenterX - centerX;
+            float dy = waypoint.FootY - feetY;
+            float horizontalTolerance = waypoint.MoveKind == SurfaceMoveKind.RunUp
+                ? 10f
+                : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
+            float verticalTolerance = waypoint.MoveKind is SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough
+                ? 12f
+                : 8f;
+
+            bool reached = Math.Abs(dx) <= horizontalTolerance &&
+                           Math.Abs(dy) <= verticalTolerance;
+            if (waypoint.MoveKind == SurfaceMoveKind.RunUp)
+            {
+                int launchDirection = session.WaypointIndex + 1 < session.Waypoints.Count &&
+                                      session.Waypoints[session.WaypointIndex + 1].MoveKind == SurfaceMoveKind.Jump
+                    ? Math.Sign(session.Waypoints[session.WaypointIndex + 1].CenterX - waypoint.CenterX)
+                    : Math.Sign(dx);
+                reached = GenuineClientSteering.IsRunUpReady(
+                    dx, dy, player.velocity.X, launchDirection, grounded);
+            }
+
+            if (waypoint.MoveKind is SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough)
+                reached &= grounded;
+
+            if (waypoint.MoveKind == SurfaceMoveKind.Climb)
+                reached &= Math.Abs(player.velocity.Y) < 1.5f || Math.Abs(dy) <= 8f;
+
+            if (!reached)
+                break;
+
+            session.WaypointIndex++;
+        }
+
+        if (session.WaypointIndex >= session.Waypoints.Count)
+            return default;
+
+        SurfaceWaypoint next = session.Waypoints[session.WaypointIndex];
+        if (next.MoveKind == SurfaceMoveKind.RunUp)
+        {
+            int launchDirection = session.WaypointIndex + 1 < session.Waypoints.Count &&
+                                  session.Waypoints[session.WaypointIndex + 1].MoveKind == SurfaceMoveKind.Jump
+                ? Math.Sign(session.Waypoints[session.WaypointIndex + 1].CenterX - next.CenterX)
+                : Math.Sign(next.CenterX - centerX);
+
+            return GenuineClientSteering.SteerForRunUp(
+                next.CenterX - centerX,
+                launchDirection,
+                grounded);
+        }
+
+        if (next.MoveKind == SurfaceMoveKind.DropThrough)
+        {
+            if (grounded && session.ScenarioTicks >= session.DropPulseUntilTick)
+                session.DropPulseUntilTick = session.ScenarioTicks + 2;
+
+            AdapterInput fall = SteerTowardWaypoint(session, next, centerX, grounded, jumpRequested: false);
+            bool drop = session.ScenarioTicks < session.DropPulseUntilTick;
+            return fall with { Down = drop, Jump = drop };
+        }
+
+        AdapterInput input = SteerTowardWaypoint(
+            session,
+            next,
+            centerX,
+            grounded,
+            jumpRequested: next.MoveKind == SurfaceMoveKind.Jump);
+
+        if (next.MoveKind == SurfaceMoveKind.Climb)
+            input = input with
+            {
+                Up = next.FootY - player.height * 0.5f < centerY,
+                Down = next.FootY - player.height * 0.5f > centerY,
+                Jump = false
+            };
+
+        return input;
+    }
+
+    private static AdapterInput SteerTowardWaypoint(
+        Session session,
+        SurfaceWaypoint waypoint,
+        float centerX,
+        bool grounded,
+        bool jumpRequested)
+    {
+        Player player = session.Player;
+        float dx = waypoint.CenterX - centerX;
+        float stopDistance = GenuineClientSteering.GetWaypointBrakingStopDistance(
+            16f, dx, player.velocity.X);
+
+        GenuineSteeringPlan plan = GenuineClientSteering.Compute(
+            centerX,
+            waypoint.CenterX,
+            player.velocity.Y,
+            stopDistance,
+            grounded,
+            DateTime.UtcNow,
+            session.SteeringMemory,
+            jumpRequested);
+
+        session.SteeringMemory = plan.Memory;
+        return plan.Input;
+    }
+
+    private static bool Replan(Session session)
+    {
+        Player player = session.Player;
+        SurfaceRouteResult? route = SurfaceNavigator.FindRoute(
+            player,
+            player.position.X,
+            player.position.Y,
+            player.velocity.X,
+            player.velocity.Y,
+            session.GoalX,
+            session.GoalY,
+            TargetRangeX,
+            TargetRangeY,
+            out string diagnostic);
+
+        session.RouteDiagnostic = diagnostic;
+        if (route == null)
+            return false;
+
+        session.Waypoints = route.Waypoints.ToList();
+        session.WaypointIndex = 0;
+        session.ExpandedNodes = route.ExpandedNodes;
+        session.SteeringMemory = new GenuineSteeringMemory(DateTime.MinValue, false, false, DateTime.MinValue);
+        return true;
+    }
+
+    private static void ResetPlayer(Player player, float x, float y)
+    {
+        player.active = false;
+        player.dead = false;
+        player.direction = 1;
+        player.gravDir = 1f;
+        player.position = new Vector2(x, y);
+        player.velocity = Vector2.Zero;
+        player.statLifeMax = 100;
+        player.statLife = 100;
+        player.statManaMax = 20;
+        player.statMana = 20;
+        player.controlLeft = false;
+        player.controlRight = false;
+        player.controlUp = false;
+        player.controlDown = false;
+        player.controlJump = false;
+        player.controlUseItem = false;
+        player.controlUseTile = false;
+    }
+
+    private static void ResetArena(int originX, int floorY)
+    {
+        for (int x = originX; x < originX + ArenaWidth; x++)
+        {
+            for (int y = floorY - ArenaHeight + 1; y <= floorY; y++)
+                SetTile(Main.tile[x, y] ?? throw new InvalidOperationException($"null tile at ({x},{y})"), false);
+        }
+
+        for (int x = originX + 1; x < originX + ArenaWidth - 1; x++)
+            SetSolid(x, floorY);
+    }
+
+    private static List<TileBackup> CaptureTiles(int originX, int topY, int width, int height)
+    {
+        var snapshots = new List<TileBackup>(width * height);
+        for (int x = originX; x < originX + width; x++)
+        {
+            for (int y = topY; y < topY + height; y++)
+            {
+                object tile = Main.tile[x, y]
+                    ?? throw new InvalidOperationException($"null tile at ({x},{y})");
+                FieldInfo[] fields = GetInstanceFields(tile.GetType())
+                    .Where(field => !field.IsInitOnly)
+                    .ToArray();
+                object?[] values = fields.Select(field => field.GetValue(tile)).ToArray();
+                snapshots.Add(new TileBackup(tile, fields, values));
+            }
+        }
+
+        return snapshots;
+    }
+
+    private static FieldInfo[] GetInstanceFields(Type type)
+    {
+        var fields = new List<FieldInfo>();
+        for (Type? current = type; current != null; current = current.BaseType)
+        {
+            fields.AddRange(current.GetFields(
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly));
+        }
+
+        return fields.Where(field => !field.IsStatic).ToArray();
+    }
+
+    private static void SetSolid(int x, int y) => SetTile(
+        Main.tile[x, y] ?? throw new InvalidOperationException($"null tile at ({x},{y})"),
+        true);
+
+    private static void SetFloorGap(int originX, int floorY, int offset, int length)
+    {
+        for (int x = originX + offset; x < originX + offset + length; x++)
+            SetTile(Main.tile[x, floorY] ?? throw new InvalidOperationException($"null tile at ({x},{floorY})"), false);
+    }
+
+    private static void SetTile(object tile, bool solid)
+    {
+        SetTileValue(tile, "type", (ushort)TileID.Dirt);
+        SetTileValue(tile, "active", solid);
+        SetTileValue(tile, "inActive", false);
+        SetTileValue(tile, "halfBrick", false);
+        SetTileValue(tile, "slope", (byte)0);
+        SetTileValue(tile, "liquid", (byte)0);
+    }
+
+    private static void SetTileValue(object tile, string memberName, object value)
+    {
+        Type runtimeType = tile.GetType();
+        BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        PropertyInfo? property = runtimeType.GetProperties(flags)
+            .FirstOrDefault(candidate =>
+                candidate.Name.Equals(memberName, StringComparison.OrdinalIgnoreCase) &&
+                candidate.GetIndexParameters().Length == 0 &&
+                candidate.SetMethod != null);
+        if (property != null)
+        {
+            property.SetValue(tile, ConvertValue(value, property.PropertyType));
+            return;
+        }
+
+        FieldInfo? field = GetInstanceFields(runtimeType)
+            .FirstOrDefault(candidate =>
+                candidate.Name.Equals(memberName, StringComparison.OrdinalIgnoreCase) &&
+                !candidate.IsInitOnly);
+        if (field != null)
+        {
+            field.SetValue(tile, ConvertValue(value, field.FieldType));
+            return;
+        }
+
+        MethodInfo? setter = runtimeType.GetMethods(flags)
+            .FirstOrDefault(method =>
+                method.Name.Equals(memberName, StringComparison.OrdinalIgnoreCase) &&
+                method.GetParameters().Length == 1);
+        if (setter != null)
+        {
+            setter.Invoke(tile, [ConvertValue(value, setter.GetParameters()[0].ParameterType)]);
+            return;
+        }
+
+        foreach (Type iface in runtimeType.GetInterfaces())
+        {
+            MethodInfo? interfaceSetter = iface.GetMethods()
+                .FirstOrDefault(method =>
+                    method.Name.Equals(memberName, StringComparison.OrdinalIgnoreCase) &&
+                    method.GetParameters().Length == 1);
+            if (interfaceSetter != null)
+            {
+                interfaceSetter.Invoke(tile, [ConvertValue(value, interfaceSetter.GetParameters()[0].ParameterType)]);
+                return;
+            }
+        }
+
+        MethodInfo? extensionSetter = FindTileExtensionSetter(runtimeType, memberName);
+        if (extensionSetter != null)
+        {
+            ParameterInfo[] parameters = extensionSetter.GetParameters();
+            extensionSetter.Invoke(null,
+            [
+                tile,
+                ConvertValue(value, parameters[1].ParameterType)
+            ]);
+            return;
+        }
+
+        throw new MissingMethodException(runtimeType.FullName, $"tile setter '{memberName}'");
+    }
+
+    private static MethodInfo? FindTileExtensionSetter(Type tileType, string memberName)
+    {
+        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            foreach (Type type in GetLoadableTypes(assembly))
+            {
+                if (!type.IsAbstract || !type.IsSealed)
+                    continue;
+
+                foreach (MethodInfo method in type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
+                {
+                    if (!method.Name.Equals(memberName, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    ParameterInfo[] parameters = method.GetParameters();
+                    if (parameters.Length != 2 || !parameters[0].ParameterType.IsAssignableFrom(tileType))
+                        continue;
+
+                    return method;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<Type> GetLoadableTypes(Assembly assembly)
+    {
+        try
+        {
+            return assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException ex)
+        {
+            return ex.Types.OfType<Type>();
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    private static object ConvertValue(object value, Type destinationType)
+    {
+        Type target = Nullable.GetUnderlyingType(destinationType) ?? destinationType;
+        if (target.IsInstanceOfType(value))
+            return value;
+        if (target.IsEnum)
+            return Enum.ToObject(target, value);
+        return Convert.ChangeType(value, target);
+    }
+
+    private static void CompleteScenario(Session session, bool passed, string reason)
+    {
+        Scenario scenario = Scenarios[session.ScenarioIndex];
+        Player player = session.Player;
+        ScenarioResult result = new(
+            scenario.Id,
+            passed,
+            scenario.ExpectRoute,
+            session.RouteFound,
+            reason,
+            session.ScenarioTicks,
+            session.StartX,
+            session.StartY,
+            player.position.X,
+            player.position.Y,
+            player.velocity.X,
+            player.velocity.Y,
+            session.ExpandedNodes,
+            session.Waypoints.Count);
+
+        session.Results.Add(result);
+        Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; ticks={session.ScenarioTicks} pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
+        session.ScenarioIndex++;
+        session.NeedsScenarioSetup = true;
+    }
+
+    private static void FinishRun(Session session)
+    {
+        int passed = session.Results.Count(result => result.Passed);
+        int failed = session.Results.Count - passed;
+        string path = SaveReport(session, "completed");
+        Plugin.Log($"[mobility-test] completed run={session.RunId} passed={passed} failed={failed}/{session.Results.Count} report='{path}'");
+        Restore(session);
+    }
+
+    private static string SaveReport(Session session, string status)
+    {
+        string assemblyPath = typeof(Player).Assembly.Location;
+        string assemblyHash = "";
+        if (!string.IsNullOrWhiteSpace(assemblyPath) && File.Exists(assemblyPath))
+        {
+            using FileStream stream = File.OpenRead(assemblyPath);
+            assemblyHash = Convert.ToHexString(SHA256.HashData(stream));
+        }
+
+        var report = new RunReport(
+            session.RunId,
+            session.StartedUtc,
+            DateTimeOffset.UtcNow,
+            Main.worldName,
+            typeof(Player).Assembly.GetName().Name ?? "Terraria",
+            typeof(Player).Assembly.GetName().Version?.ToString() ?? "unknown",
+            typeof(Player).Assembly.ManifestModule.ModuleVersionId.ToString("D"),
+            assemblyHash,
+            session.OriginX,
+            session.FloorY,
+            session.PlayerSlot,
+            session.Results.ToArray(),
+            session.Frames.ToArray());
+
+        string root = Path.GetFullPath(Path.Combine(TShock.SavePath, Plugin.PluginName, "mobility-tests"));
+        Directory.CreateDirectory(root);
+        string path = Path.Combine(root, $"mobility-{session.RunId}-{status}.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        return path;
+    }
+
+    private static void Abort(Session session, string reason)
+    {
+        Plugin.Log($"[mobility-test] ABORT run={session.RunId}: {reason}");
+        try
+        {
+            SaveReport(session, "aborted");
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log($"[mobility-test] report save failed: {ex.Message}");
+        }
+        finally
+        {
+            Restore(session);
+        }
+    }
+
+    private static void Restore(Session session)
+    {
+        if (!ReferenceEquals(_session, session) &&
+            !ReferenceEquals(Main.player.ElementAtOrDefault(session.PlayerSlot), session.Player))
+            return;
+
+        try
+        {
+            foreach (TileBackup backup in session.TileBackups)
+            {
+                for (int i = 0; i < backup.Fields.Length; i++)
+                    backup.Fields[i].SetValue(backup.Tile, backup.Values[i]);
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log($"[mobility-test] tile restore error: {ex}");
+        }
+
+        try
+        {
+            if (session.PlayerSlot >= 0 && session.PlayerSlot < Main.player.Length &&
+                ReferenceEquals(Main.player[session.PlayerSlot], session.Player))
+                Main.player[session.PlayerSlot] = session.OriginalPlayer!;
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log($"[mobility-test] player slot restore error: {ex}");
+        }
+        finally
+        {
+            if (ReferenceEquals(_session, session))
+                _session = null;
+        }
+    }
+}
