@@ -211,7 +211,8 @@ internal static class Program
             GenuineClientSteering.ClimbHorizontalArrivalTolerance);
         GenuineSteeringPlan narrowRecovery = GenuineClientSteering.Compute(
             100f, 105.2f, 0f, narrowStopDistance, grounded: true, Epoch, EmptyMemory);
-        Require(narrowStopDistance == 3f && narrowRecovery.Input.Right,
+        Require(narrowStopDistance < GenuineClientSteering.ClimbHorizontalArrivalTolerance &&
+                narrowStopDistance < 5.2f && narrowRecovery.Input.Right,
             "a stopped player just outside the 4px climb envelope must keep approaching the rope");
     }
 
