@@ -149,6 +149,10 @@ namespace TerrariaBot.ClientAdapter
         [DataMember(Name = "releaseJump", Order = 58)] public bool ReleaseJump { get; set; }
         [DataMember(Name = "onWrongGround", Order = 59)] public bool OnWrongGround { get; set; }
         [DataMember(Name = "sliding", Order = 60)] public bool Sliding { get; set; }
+        [DataMember(Name = "wet", Order = 61)] public bool Wet { get; set; }
+        [DataMember(Name = "honeyWet", Order = 62)] public bool HoneyWet { get; set; }
+        [DataMember(Name = "lavaWet", Order = 63)] public bool LavaWet { get; set; }
+        [DataMember(Name = "gravDir", Order = 64)] public float GravDir { get; set; }
     }
 
     [DataContract]
