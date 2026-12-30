@@ -510,10 +510,15 @@ internal static class Program
         var downLeftPlayer = PlayerOnFloor(15, 41);
         var downLeftRoute = SurfaceNavigator.FindRoute(
             downLeftPlayer, downLeftPlayer.position.X, downLeftPlayer.position.Y, 0f, 0f,
-            28 * 16f + 8f, 40 * 16f - 21f, 12f, 16f);
+            28 * 16f + 8f, 40 * 16f - 21f, 12f, 16f,
+            out string downLeftDiagnostic);
+        string downLeftMoves = downLeftRoute == null
+            ? "route=null"
+            : "moves=" + string.Join(",", downLeftRoute.Waypoints.Select(x => x.MoveKind));
         Require(downLeftRoute != null &&
                 downLeftRoute.Waypoints.All(x => x.MoveKind == SurfaceMoveKind.Walk),
-            "surface graph must walk up a hammered down-left slope without clipping the triangular solid");
+            "surface graph must walk up a hammered down-left slope without clipping the triangular solid; " +
+            downLeftDiagnostic + " " + downLeftMoves);
     }
 
     private static void ResetSurfaceWorld()
