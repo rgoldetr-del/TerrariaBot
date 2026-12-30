@@ -9,7 +9,7 @@ $reports = @(
     (Join-Path $ReportDirectory 'OTAPI-1.4.6.2.json')
 )
 
-$callPattern = 'Player::.*(Update|Movement|Physics|Collision|Jump|Fall|Controls)|Collision::.*Collision|Main::.*(Update|DoUpdate|NPC|Projectile)|NPC::(Update|AI)|Projectile::(Update|AI)'
+$callPattern = 'Player::.*(Update|Movement|Physics|Collision|Jump|Fall|Controls)|Collision::.*Collision|Main::.*(Update|DoUpdate|NPC|Projectile)|NPC::(Update|AI)|Projectile::(Update|AI)|MessageBuffer::.*(GetData|Read)|NetMessage::.*SendData|RemoteClient::.*'
 
 foreach ($reportPath in $reports) {
     if (-not (Test-Path -LiteralPath $reportPath -PathType Leaf)) {
@@ -34,6 +34,15 @@ foreach ($reportPath in $reports) {
     }
     else {
         Write-Warning 'This report predates reverse call-site indexing. Rerun run-engine-api-probe.ps1.'
+    }
+
+    Write-Output ''
+    Write-Output '--- Reverse call sites for incoming packet decoding ---'
+    foreach ($site in @($report.RelevantCallSites | Where-Object {
+        $_.TargetMethod -match 'Terraria.MessageBuffer::GetData'
+    })) {
+        Write-Output ("TARGET {0}" -f $site.TargetMethod)
+        Write-Output ("  FROM {0}::{1}" -f $site.CallerType, $site.CallerMethod)
     }
 
     $bodies = @($report.ImportantMethodBodies)
@@ -92,6 +101,87 @@ foreach ($reportPath in $reports) {
                 }
 
                 Write-Output '  ...'
+            }
+        }
+    }
+
+
+    Write-Output ''
+    Write-Output '--- Player.Update input-control field IL ---'
+    foreach ($body in $playerUpdateBodies) {
+        Write-Output ("IL {0}" -f $body.Method)
+        $instructions = @($body.Instructions)
+        $printedUntil = -1
+        $windowCount = 0
+        for ($index = 0; $index -lt $instructions.Length; $index++) {
+            if ($instructions[$index] -match 'Player::(controlLeft|controlRight|controlUp|controlDown|controlJump|controlUseItem|controlUseTile|position|velocity|selectedItem|active)') {
+                $start = [Math]::Max(0, $index - 7)
+                $end = [Math]::Min($instructions.Length - 1, $index + 7)
+                if ($start -le $printedUntil) { continue }
+                for ($near = $start; $near -le $end; $near++) {
+                    Write-Output ("  {0}" -f $instructions[$near])
+                }
+                $printedUntil = $end
+                $windowCount++
+                if ($windowCount -ge 45) {
+                    Write-Output '  ... control-field window limit reached ...'
+                    break
+                }
+                Write-Output '  ...'
+            }
+        }
+    }
+
+    Write-Output ''
+    Write-Output '--- MessageBuffer.GetData: incoming player-control packet IL ---'
+    $packetBodies = @(
+        $bodies | Where-Object { $_.Method -match 'Terraria.MessageBuffer::GetData\\(' }
+    )
+    foreach ($body in $packetBodies) {
+        Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
+        $instructions = @($body.Instructions)
+        $printedUntil = -1
+        $windowCount = 0
+        for ($index = 0; $index -lt $instructions.Length; $index++) {
+            if ($instructions[$index] -match 'Player::(controlLeft|controlRight|controlUp|controlDown|controlJump|controlUseItem|controlUseTile|position|velocity|selectedItem|active)|Main::player|MessageID::') {
+                $start = [Math]::Max(0, $index - 8)
+                $end = [Math]::Min($instructions.Length - 1, $index + 8)
+                if ($start -le $printedUntil) { continue }
+                for ($near = $start; $near -le $end; $near++) {
+                    Write-Output ("  {0}" -f $instructions[$near])
+                }
+                $printedUntil = $end
+                $windowCount++
+                if ($windowCount -ge 90) {
+                    Write-Output '  ... packet-decode window limit reached ...'
+                    break
+                }
+                Write-Output '  ...'
+            }
+        }
+    }
+
+    Write-Output ''
+    Write-Output '--- MessageBuffer / RemoteClient / NetMessage packet methods ---'
+    foreach ($typeName in @('Terraria.MessageBuffer', 'Terraria.RemoteClient', 'Terraria.NetMessage')) {
+        $networkType = $report.Types |
+            Where-Object { $_.FullName -eq $typeName } |
+            Select-Object -First 1
+        if ($null -eq $networkType) { continue }
+        Write-Output ("TYPE {0}" -f $typeName)
+        foreach ($method in @($networkType.CandidateMethods | Where-Object {
+            $_.Name -match 'GetData|SendData|PlayerControls|Read|Write|Sync|Update'
+        })) {
+            Write-Output ("METHOD {0}({1})" -f $method.Name, ($method.Parameters -join ', '))
+            foreach ($call in @($method.Calls | Where-Object {
+                $_ -match 'Player::|Main::|MessageID|RemoteClient|MessageBuffer|NetMessage'
+            } | Select-Object -First 80)) {
+                Write-Output ("  CALL {0}" -f $call)
+            }
+            foreach ($field in @($method.FieldReferences | Where-Object {
+                $_ -match 'control|position|velocity|selectedItem|netMode|player|whoAmI|active'
+            } | Select-Object -First 80)) {
+                Write-Output ("  FIELD {0}" -f $field)
             }
         }
     }
