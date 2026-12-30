@@ -565,36 +565,37 @@ internal static class SurfaceNavigator
         float totalDx = to.X - from.X;
         int runUpDirection = Math.Sign(totalDx);
         float runUp = CalculateRunUpDistance(from, to);
+        float initialHorizontalSpeed = Math.Min(
+            Math.Max(0f, liveVelocityX * runUpDirection),
+            RunSpeedEnvelope);
         float runUpLaunchOffset = runUp > 0f
-            ? CalculateEarliestRunUpLaunchOffset(runUp)
+            ? CalculateEarliestRunUpLaunchOffset(runUp, initialHorizontalSpeed)
             : 0f;
         float launchX = from.X + runUpDirection * runUpLaunchOffset;
-        float runUpMarkerX = from.X + runUpDirection * runUp;
         Node launch = new Node(launchX, from.FootY, from.SupportX, from.SupportY, from.Platform, from.Rope, from.Slope);
         if (runUp > 0f)
         {
-            Node runUpMarker = new Node(runUpMarkerX, from.FootY,
-                from.SupportX, from.SupportY, from.Platform, from.Rope, from.Slope);
-            // The route controller may fire as early as marker - launch tolerance
-            // once measured speed is sufficient. Model that earliest launch point,
-            // but require a continuous supported corridor all the way to the marker.
+            // The controller consumes RunUp as soon as both conditions hold:
+            // sufficient measured speed and position within the launch window.
+            // From rest, acceleration may require more than marker - tolerance;
+            // at an already-ready speed, the window boundary is the earliest launch.
             if (from.Rope || from.Slope ||
-                !CanWalk(player, map, from, runUpMarker) ||
-                !HasStableSupport(player, map, launch) ||
-                !HasStableSupport(player, map, runUpMarker))
+                !CanWalk(player, map, from, launch) ||
+                !HasStableSupport(player, map, launch))
                 return false;
         }
 
         float flightDx = to.X - launchX;
         float flightDistance = Math.Abs(flightDx);
         float direction = Math.Sign(flightDx);
-        // A RunUp waypoint is consumed only after the genuine client reports
-        // the required launch speed. Without that waypoint, model acceleration
-        // from the live start velocity (or from rest for later graph nodes).
-        float initialHorizontalSpeed = runUp > 0f
-            ? RunSpeedEnvelope
-            : Math.Max(0f, liveVelocityX * direction);
-        initialHorizontalSpeed = Math.Min(initialHorizontalSpeed, RunSpeedEnvelope);
+        // Run-up launch speed is validated by the executor. Without RunUp,
+        // model acceleration from live directional velocity or from rest.
+        if (runUp <= 0f)
+            initialHorizontalSpeed = Math.Min(
+                Math.Max(0f, liveVelocityX * direction),
+                RunSpeedEnvelope);
+        else
+            initialHorizontalSpeed = RunSpeedEnvelope;
 
         float requiredRise = Math.Max(0f, from.FootY - to.FootY);
         if (requiredRise > MaxJumpHeight + 0.01f)
@@ -1138,12 +1139,23 @@ internal static class SurfaceNavigator
         return (dx + dy) / 16f;
     }
 
-    internal static float CalculateEarliestRunUpLaunchOffset(float runUpDistance)
+    internal static float CalculateEarliestRunUpLaunchOffset(
+        float runUpDistance,
+        float initialHorizontalSpeed)
     {
         if (!float.IsFinite(runUpDistance) || runUpDistance <= 0f)
             return 0f;
-        return Math.Max(0f,
-            runUpDistance - GenuineClientSteering.RunUpLaunchTolerancePixels);
+
+        float windowEntryDistance = Math.Max(
+            0f, runUpDistance - GenuineClientSteering.RunUpLaunchTolerancePixels);
+        float speed = Math.Clamp(
+            float.IsFinite(initialHorizontalSpeed) ? initialHorizontalSpeed : 0f,
+            0f, RunSpeedEnvelope);
+        int ticksToLaunchSpeed = (int)Math.Ceiling(
+            Math.Max(0f, RunSpeedEnvelope - speed) / BaseRunAcceleration);
+        float accelerationDistance = CalculateBaseJumpHorizontalDistance(
+            speed, ticksToLaunchSpeed);
+        return Math.Max(windowEntryDistance, accelerationDistance);
     }
 
     private static float CalculateRunUpDistance(Node from, Node to)
