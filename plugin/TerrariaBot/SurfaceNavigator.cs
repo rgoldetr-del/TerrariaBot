@@ -57,6 +57,7 @@ internal static class SurfaceNavigator
     private const int MaxExpandedNodes = 25000;
     private const int MaxSurfaceNodes = 18000;
     private const float MaxSegmentSpanPixels = 96f * 16f;
+    private const float MaximumVerticalWaypointArrivalTolerance = 12f;
     private const float BaseJumpSpeed = 5.01f;
     private const int BaseJumpDuration = 15;
     private const float GravityEnvelope = 0.4f;
@@ -168,6 +169,14 @@ internal static class SurfaceNavigator
         float deltaTargetY = targetY - startCenterY;
         float targetSpan = Math.Max(Math.Abs(deltaTargetX), Math.Abs(deltaTargetY));
         bool intermediateSegment = targetSpan > MaxSegmentSpanPixels;
+
+        // Waypoint consumption happens before the client checks the original
+        // target envelope. Require the final graph node to sit inside that
+        // envelope by at least the largest possible terminal waypoint tolerance.
+        float terminalRangeX = GenuineClientSteering.GetRouteTerminalRange(
+            rangeX, GenuineClientSteering.WaypointHorizontalArrivalTolerance);
+        float terminalRangeY = GenuineClientSteering.GetRouteTerminalRange(
+            rangeY, MaximumVerticalWaypointArrivalTolerance);
         if (intermediateSegment)
         {
             float scale = MaxSegmentSpanPixels / targetSpan;
@@ -229,7 +238,7 @@ internal static class SurfaceNavigator
         Array.Fill(parents, -1);
         var open = new PriorityQueue<int, float>();
         costs[0] = 0f;
-        open.Enqueue(0, Heuristic(nodes[0], targetX, targetY, rangeX, rangeY));
+        open.Enqueue(0, Heuristic(nodes[0], targetX, targetY, terminalRangeX, terminalRangeY));
 
         int expanded = 0;
         int goalIndex = -1;
@@ -251,7 +260,7 @@ internal static class SurfaceNavigator
             if (expandedTrail.Count == 8)
                 expandedTrail.RemoveAt(0);
             expandedTrail.Add($"{currentIndex}@{current.X:0},{current.FootY:0}");
-            if (currentIndex != 0 && IsGoal(current, targetX, targetY, rangeX, rangeY))
+            if (currentIndex != 0 && IsGoal(current, targetX, targetY, terminalRangeX, terminalRangeY))
             {
                 goalIndex = currentIndex;
                 break;
@@ -311,7 +320,7 @@ internal static class SurfaceNavigator
                     parents[nextIndex] = currentIndex;
                     parentMoves[nextIndex] = move;
                     open.Enqueue(nextIndex, tentative +
-                        Heuristic(next, targetX, targetY, rangeX, rangeY));
+                        Heuristic(next, targetX, targetY, terminalRangeX, terminalRangeY));
                 }
             }
         }
@@ -323,7 +332,8 @@ internal static class SurfaceNavigator
                 .Select(node => $"{node.X:0},{node.FootY:0}{(node.Rope ? "R" : node.Platform ? "P" : node.Slope ? "S" : "")}"));
             diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes} " +
                 $"segmented={intermediateSegment} originalTarget=({originalTargetX:0},{originalTargetY:0}) " +
-                $"segmentTarget=({targetX:0},{targetY:0}) " +
+                $"segmentTarget=({targetX:0},{targetY:0}) requestedRange=({rangeX:0},{rangeY:0}) " +
+                $"terminalRange=({terminalRangeX:0},{terminalRangeY:0}) " +
                 $"edges(walk/jump/fall/climb)={walkEdges}/{jumpEdges}/{fallEdges}/{climbEdges} " +
                 $"openRemaining={open.Count} trail=[{string.Join(";", expandedTrail)}] nearby=[{nearbyNodes}] " +
                 $"lastFallRejection=({lastFallRejection})";
