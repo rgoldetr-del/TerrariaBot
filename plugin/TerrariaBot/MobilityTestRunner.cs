@@ -22,6 +22,7 @@ internal static class MobilityTestRunner
     private const int ArenaBelowTiles = 48;
     private const int ArenaHeight = ArenaAboveTiles + ArenaBelowTiles + 1;
     private const int ScenarioTickLimit = 900; // 140-tile straight routes need more than 720 vanilla ticks.
+    private const int DirectHeldJumpTicks = 16; // Hold through the vanilla jump impulse window.
     private const int StuckTickLimit = 156;
     private const int RouteRefreshTicks = 42; // 700 ms at the 60 Hz server update cadence.
     private const int MaxRecoveryReplans = GenuineClientSteering.MaxStuckRouteReplans;
@@ -265,7 +266,7 @@ internal static class MobilityTestRunner
             SetPlatform(x + 20, y - 10);
             SetPlatform(x + 21, y - 10);
             SetPlatform(x + 22, y - 10);
-        }, StartCenterOffset: 17.5f, TargetFloorDelta: -10,
+        }, StartCenterOffset: 18.5f, TargetFloorDelta: -10,
             InputMode: MobilityInputMode.ClimbRopeThenJumpRight),
         new("M042-rope-climb-down", 17, true, static (x, y) =>
         {
@@ -560,7 +561,7 @@ internal static class MobilityTestRunner
 
             int m040Start = originX + 2;
             int m040Goal = originX + 122;
-            float m041Start = originX + ropeSectionOffset + 17.5f;
+            float m041Start = originX + ropeSectionOffset + 18.5f;
             int m041Rope = originX + ropeSectionOffset + 18;
             int m041Platform = originX + ropeSectionOffset + 20;
             Plugin.Log($"[mobility-test] visual preview built world='{Main.worldName}' origin=({originX},{floorY}) width={ArenaWidth} height={ArenaHeight} autosave=disabled");
@@ -934,7 +935,10 @@ internal static class MobilityTestRunner
                        Math.Abs(player.velocity.Y) <= 0.65f;
         if (arrived && (!scenario.RequireStopped || stopped))
         {
-            CompleteScenario(session, true, "real Player.Update reached the target, landed, and satisfied the stop condition");
+            CompleteScenario(session, true,
+                scenario.InputMode == MobilityInputMode.SurfacePlanner
+                    ? "real Player.Update reached the target, landed, and satisfied the stop condition"
+                    : $"real Player.Update completed direct input sequence '{scenario.InputMode}' and landed in the target area");
             return;
         }
 
@@ -1139,8 +1143,8 @@ internal static class MobilityTestRunner
                 // waypoint selection is performed for this scenario.
                 if (grounded && session.ScenarioTicks >= session.NextJumpPulseTick)
                 {
-                    session.JumpPulseUntilTick = session.ScenarioTicks + 2;
-                    session.NextJumpPulseTick = session.ScenarioTicks + 8;
+                    session.JumpPulseUntilTick = session.ScenarioTicks + DirectHeldJumpTicks;
+                    session.NextJumpPulseTick = session.ScenarioTicks + DirectHeldJumpTicks + 4;
                 }
 
                 return new AdapterInput(
@@ -1162,10 +1166,10 @@ internal static class MobilityTestRunner
                 if (!session.RopeJumpStarted)
                 {
                     session.RopeJumpStarted = true;
-                    session.JumpPulseUntilTick = session.ScenarioTicks + 2;
+                    session.JumpPulseUntilTick = session.ScenarioTicks + DirectHeldJumpTicks;
                 }
 
-                // The first two ticks create a real jump press; Right stays held
+                // Hold Jump through the vanilla impulse window; Right stays held
                 // while the vanilla engine carries the player toward the platform.
                 return new AdapterInput(
                     Right: true,
