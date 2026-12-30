@@ -566,8 +566,8 @@ internal static class MobilityTestRunner
             int m041Platform = originX + ropeSectionOffset + 20;
             Plugin.Log($"[mobility-test] visual preview built world='{Main.worldName}' origin=({originX},{floorY}) width={ArenaWidth} height={ArenaHeight} autosave=disabled");
             return $"visual preview built in TerrariaBotTest (no bot/player simulation). " +
-                   $"M040 parkour: startX={m040Start}, finishX={m040Goal}, floorY={floorY}, seed=4040. " +
-                   $"M041 rope: startX={m041Start}, ropeX={m041Rope}, exitPlatformX={m041Platform}..{m041Platform + 2}, platformY={floorY - 10}. " +
+                   $"M040 parkour (hold Right + repeat Jump): startX={m040Start}, finishX={m040Goal}, floorY={floorY}, seed=4040. " +
+                   $"M041 rope (hold Up, then Right+Jump): startX={m041Start}, ropeX={m041Rope}, exitPlatformX={m041Platform}..{m041Platform + 2}, platformY={floorY - 10}. " +
                    $"Arena tile origin=({originX},{floorY}); autosave is disabled until /bot mobility preview clear. " +
                    "Connect to the test server to inspect; disconnect before clearing.";
         }
