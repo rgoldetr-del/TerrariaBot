@@ -18,7 +18,9 @@ namespace FakePlayer;
 internal static class MobilityTestRunner
 {
     private const int ArenaWidth = 64;
-    private const int ArenaHeight = 18;
+    private const int ArenaAboveTiles = 24;
+    private const int ArenaBelowTiles = 48;
+    private const int ArenaHeight = ArenaAboveTiles + ArenaBelowTiles + 1;
     private const int ScenarioTickLimit = 720;
     private const int StuckTickLimit = 156;
     private const int MaxRecoveryReplans = 3;
@@ -261,10 +263,18 @@ internal static class MobilityTestRunner
             return "no unused Terraria player slot is available";
 
         int originX = Math.Clamp(Main.maxTilesX / 2 - ArenaWidth / 2, 20, Main.maxTilesX - ArenaWidth - 20);
-        int floorY = Math.Clamp((int)Main.worldSurface + 80, 32, Main.maxTilesY - ArenaHeight - 4);
-        if (!WorldGen.InWorld(originX, floorY, 10) ||
-            !WorldGen.InWorld(originX + ArenaWidth - 1, floorY, 10))
+        int floorY = Math.Clamp(
+            (int)Main.worldSurface + 80,
+            ArenaAboveTiles + 10,
+            Main.maxTilesY - ArenaBelowTiles - 10);
+        if (!WorldGen.InWorld(originX, floorY - ArenaAboveTiles, 10) ||
+            !WorldGen.InWorld(originX + ArenaWidth - 1, floorY + ArenaBelowTiles, 10))
             return "could not reserve a safe in-world test arena";
+
+        Rectangle arenaBounds = GetArenaBounds(originX, floorY);
+        string? existingEntity = FindActiveEntityInArena(arenaBounds);
+        if (existingEntity != null)
+            return $"refusing to start because {existingEntity} is already inside the reserved arena";
 
         Player? originalPlayer = Main.player[slot];
         Player player = CreateBarePlayer(slot);
@@ -274,7 +284,7 @@ internal static class MobilityTestRunner
         List<TileBackup> tileBackups;
         try
         {
-            tileBackups = CaptureTiles(originX, floorY - ArenaHeight + 1, ArenaWidth, ArenaHeight);
+            tileBackups = CaptureTiles(originX, floorY - ArenaAboveTiles, ArenaWidth, ArenaHeight);
         }
         catch (Exception ex)
         {
@@ -369,6 +379,13 @@ internal static class MobilityTestRunner
                     Abort(session, $"player slot {i} became active while tests were running");
                     return;
                 }
+            }
+
+            string? activeEntity = FindActiveEntityInArena(GetArenaBounds(session.OriginX, session.FloorY));
+            if (activeEntity != null)
+            {
+                Abort(session, $"{activeEntity} entered the reserved test arena");
+                return;
             }
 
             session.TotalTicks++;
@@ -770,12 +787,44 @@ internal static class MobilityTestRunner
     {
         for (int x = originX; x < originX + ArenaWidth; x++)
         {
-            for (int y = floorY - ArenaHeight + 1; y <= floorY; y++)
+            for (int y = floorY - ArenaAboveTiles; y <= floorY + ArenaBelowTiles; y++)
                 SetTile(Main.tile[x, y] ?? throw new InvalidOperationException($"null tile at ({x},{y})"), false);
         }
 
         for (int x = originX + 1; x < originX + ArenaWidth - 1; x++)
             SetSolid(x, floorY);
+    }
+
+    private static Rectangle GetArenaBounds(int originX, int floorY)
+        => new(
+            originX * 16,
+            (floorY - ArenaAboveTiles) * 16,
+            ArenaWidth * 16,
+            ArenaHeight * 16);
+
+    private static string? FindActiveEntityInArena(Rectangle bounds)
+    {
+        for (int i = 0; i < Main.npc.Length; i++)
+        {
+            NPC? npc = Main.npc[i];
+            if (npc?.active == true &&
+                new Rectangle((int)npc.position.X, (int)npc.position.Y, npc.width, npc.height).Intersects(bounds))
+                return $"NPC slot {i}";
+        }
+
+        for (int i = 0; i < Main.projectile.Length; i++)
+        {
+            Projectile? projectile = Main.projectile[i];
+            if (projectile?.active == true &&
+                new Rectangle(
+                    (int)projectile.position.X,
+                    (int)projectile.position.Y,
+                    projectile.width,
+                    projectile.height).Intersects(bounds))
+                return $"projectile slot {i}";
+        }
+
+        return null;
     }
 
     private static List<TileBackup> CaptureTiles(int originX, int topY, int width, int height)
