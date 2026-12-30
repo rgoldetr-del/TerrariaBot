@@ -158,8 +158,9 @@ try {
     }
     if ($pathFinder -notmatch 'NavigationMap\.Capture' -or
         $pathFinder -notmatch 'map\.IntersectsSolid' -or
+        $pathFinder -notmatch 'map\.HasSupportBelow' -or
         $pathFinder -notmatch 'Collision\.LavaCollision') {
-        throw 'Pathfinding must use the captured tile map and Terraria-native player collision checks.'
+        throw 'Pathfinding must use captured tile geometry for body clearance and landing support, plus vanilla lava collision checks.'
     }
     if ($needs -match 'Main\.rand\.Next\(12\)\s*-\s*6') {
         throw 'Autonomous exploration must not choose an arbitrary airborne Y coordinate.'
