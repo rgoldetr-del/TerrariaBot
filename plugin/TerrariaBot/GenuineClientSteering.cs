@@ -282,7 +282,7 @@ internal static class GenuineClientSteering
             JumpMotionSample sample = samples[i];
             if (!float.IsFinite(sample.FootYBefore) || !float.IsFinite(sample.FootYAfter) ||
                 !float.IsFinite(sample.VelocityY))
-                return new(false, 0, 0f, 0f, 0, 0, 0, 0,
+                return new(false, 0, 0f, 0f, 0, 0, 0, 0, 0,
                     $"FAIL non-finite jump telemetry at tick {sample.Tick}");
         }
 
