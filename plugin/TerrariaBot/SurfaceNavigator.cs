@@ -714,10 +714,6 @@ internal static class SurfaceNavigator
             return false;
         }
 
-        float requiredRise = Math.Max(0f, from.FootY - to.FootY);
-        if (requiredRise > MaxJumpHeight + 0.01f)
-            return false;
-
         // The bare character has one normal jump profile. Terraria holds upward
         // speed for jumpDuration+1 ticks, then applies gravity until the apex.
         // At each sample we evaluate that exact two-phase discrete profile; after
@@ -732,7 +728,7 @@ internal static class SurfaceNavigator
             CalculateBaseJumpHorizontalDistance(initialHorizontalSpeed, landingTime + 1f);
         if (flightDistance > availableHorizontalDistance + 0.01f)
         {
-            rejection = $"horizontal reach {availableHorizontalDistance:0.0}px < required {flightDistance:0.0}px (launch={launchX:0.0}, target={to.X:0.0}, runUp={runUp:0.0}, speed={initialHorizontalSpeed:0.00})";
+            rejection = $"horizontal reach {availableHorizontalDistance:0.0}px < required {flightDistance:0.0}px (launch={launch.X:0.0}, target={to.X:0.0}, runUp={runUp:0.0}, speed={initialHorizontalSpeed:0.00})";
             return false;
         }
 
