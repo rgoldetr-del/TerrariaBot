@@ -281,6 +281,13 @@ internal static class Program
                 new Microsoft.Xna.Framework.Vector2(playerTopLeft.X, playerTopLeft.Y + player.height - 1f),
                 player.width, 5),
             "gather approach stance must be supported by the floor");
+
+        string diagnostic = PathFinder.DescribeApproachFailure(player, start, target);
+        Require(diagnostic.Contains("startSupport=True") &&
+                diagnostic.Contains("tilesStart=") &&
+                diagnostic.Contains("stanceStart=") &&
+                diagnostic.Contains("tilesGoal="),
+            "failed-route diagnostics should expose tile geometry and player-sized stance clearance");
     }
 
     private static void RunNavigationGeometrySelfTest()
