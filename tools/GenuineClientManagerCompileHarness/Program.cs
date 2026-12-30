@@ -195,16 +195,19 @@ internal static class Program
         Require(route != null && route.Count > 0, "no-dig A* should route around a one-tile obstacle");
         Require(route!.Contains(new Microsoft.Xna.Framework.Point(20, 22)),
             "one-block obstacle route should include the supported landing cell on top");
+        var routeMap = NavigationMap.Capture(1, 1, 62, 30);
         foreach (var point in route)
         {
-            var head = Terraria.Main.tile[point.X, point.Y - 1]!;
-            var body = Terraria.Main.tile[point.X, point.Y]!;
-            var lowerBody = Terraria.Main.tile[point.X, point.Y + 1]!;
-            Require(!(head.active() && Terraria.Main.tileSolid[head.type]) &&
-                    !(body.active() && Terraria.Main.tileSolid[body.type]) &&
-                    !(lowerBody.active() && Terraria.Main.tileSolid[lowerBody.type]),
-                $"no-dig route entered the player's collision footprint at {point}");
-            Require(Terraria.Main.tile[point.X, point.Y + 2]!.active(),
+            var playerTopLeft = new Microsoft.Xna.Framework.Vector2(
+                point.X * 16f + 8f - player.width * 0.5f,
+                point.Y * 16f + 8f - player.height * 0.5f);
+            Require(!routeMap.IntersectsSolid(playerTopLeft, player.width, player.height - 3),
+                $"no-dig route entered the player's shape-aware collision footprint at {point}");
+
+            var feetProbe = new Microsoft.Xna.Framework.Vector2(
+                playerTopLeft.X,
+                playerTopLeft.Y + player.height - 1f);
+            Require(routeMap.HasSupportBelow(feetProbe, player.width, 5),
                 $"no-dig route included an unsupported airborne waypoint at {point}");
         }
 
