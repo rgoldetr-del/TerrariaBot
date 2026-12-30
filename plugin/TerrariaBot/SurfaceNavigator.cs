@@ -599,6 +599,7 @@ internal static class SurfaceNavigator
     private static bool CanWalk(Player player, NavigationMap map, Node from, Node to)
     {
         int samples = Math.Max(2, (int)Math.Ceiling(Math.Abs(to.X - from.X) / 4f));
+        float previousFootY = from.FootY;
         for (int i = 0; i <= samples; i++)
         {
             float u = i / (float)samples;
@@ -610,9 +611,15 @@ internal static class SurfaceNavigator
             // flat edge or clips a slope when the body first overlaps its tile.
             float footY = HighestSurfaceUnderHitbox(
                 map, x, player.width, expectedFootY);
-            if (Math.Abs(footY - expectedFootY) > WalkHeightDelta + 4f)
+            if (Math.Abs(footY - expectedFootY) > WalkHeightDelta + 4f ||
+                // Also bound the real per-sample surface change. Otherwise a
+                // long interpolated edge can disguise a two-block wall (32px)
+                // as a gradual one-block step because its endpoint is only
+                // 16px higher than the start.
+                Math.Abs(footY - previousFootY) > WalkHeightDelta + 4f)
                 return false;
 
+            previousFootY = footY;
             FindSupportTile(map, x, footY, player.width,
                 out int supportX, out int supportY, out _, out _);
             if (!PoseClear(player, map, x, footY, supportX, supportY))
