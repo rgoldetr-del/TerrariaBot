@@ -270,7 +270,7 @@ internal static class PathFinder
                 return CostImpassable;
 
             int clearanceHeight = Math.Max(1, player.height - 3);
-            if (Collision.SolidCollision(playerPosition, player.width, clearanceHeight))
+            if (map.IntersectsSolid(playerPosition, player.width, clearanceHeight))
                 return CostImpassable;
 
             return CostEmpty;
