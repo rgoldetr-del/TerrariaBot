@@ -122,7 +122,7 @@ internal static class PathFinder
                     if (targetY > maxY) break;
                     int columnCost = VerticalColumnCost(map, nwx, wy + 1, targetY, allowDigging);
                     if (columnCost >= CostImpassable) break;
-                    if (!Standable(map, nwx, targetY)) continue;
+                    if (!Standable(plr, map, nwx, targetY)) continue;
                     if (!TryRelax(plr, map, cx, cy, dx, down, columnCost + down, dx != 0, true, allowDigging, minX, minY, maxX, maxY, w, h, g, closed, cameX, cameY, open, tx, ty))
                         break;
                 }
@@ -264,8 +264,8 @@ internal static class PathFinder
 
         if (!allowDigging)
         {
-            // Let Terraria evaluate the actual player hitbox against full blocks,
-            // half blocks and hammered slopes. Platforms remain one-way surfaces.
+            // Use the captured vanilla tile shapes for the full player hitbox.
+            // One-way platforms are handled separately by the support probe.
             if (HasClosedDoorInPlayerBounds(map, playerPosition, player.width, player.height))
                 return CostImpassable;
 
@@ -368,15 +368,12 @@ internal static class PathFinder
         return map.HasSupportBelow(probePosition, Math.Max(1, player.width - 6), 5);
     }
 
-    private static bool Standable(NavigationMap map, int x, int y)
+    private static bool Standable(Player player, NavigationMap map, int x, int y)
     {
-        if (!WorldGen.InWorld(x, y, 1) || !WorldGen.InWorld(x, y - 1, 1)) return false;
-        NavigationTile feet = map.Get(x, y);
-        NavigationTile head = map.Get(x, y - 1);
-        if (feet.IsLava || head.IsLava) return false;
-        if (feet.IsClosedDoorBlocking || head.IsClosedDoorBlocking) return false;
-        if (feet.IsPlatform || feet.Rope) return true;
-        if (!head.IsBlockingSolid && !feet.IsBlockingSolid) return true;
-        return feet.SolidTop && !head.IsBlockingSolid;
+        if (!WorldGen.InWorld(x, y, 2))
+            return false;
+
+        return CellCost(player, map, x, y, allowDigging: false) < CostImpassable &&
+               HasSupport(player, map, x, y);
     }
 }
