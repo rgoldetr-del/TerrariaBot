@@ -904,7 +904,7 @@ internal static class GenuineClientManager
 
     internal static bool IsGrounded(Player player, float clientX, float clientY, float verticalVelocity)
     {
-        if (verticalVelocity > 0.65f)
+        if (verticalVelocity < -0.15f || verticalVelocity > 0.65f)
             return false;
 
         int minX = (int)Math.Floor((clientX - 2f) / 16f) - 1;
