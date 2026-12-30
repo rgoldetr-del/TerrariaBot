@@ -148,6 +148,19 @@ try {
         $needs -notmatch 'PathFinder\.TryFindReachableGoal') {
         throw 'Autonomous exploration must choose a destination with a confirmed walkable route.'
     }
+
+    $navigationMap = Get-Content 'plugin/TerrariaBot/NavigationMap.cs' -Raw
+    if ($navigationMap -notmatch 'tile\.halfBrick\(\)' -or
+        $navigationMap -notmatch 'tile\.slope\(\)' -or
+        $navigationMap -notmatch 'tile\.liquidType\(\)' -or
+        $navigationMap -notmatch 'NavigationMap\.Capture') {
+        throw 'Navigation map must preserve hammered tile geometry and liquid metadata.'
+    }
+    if ($pathFinder -notmatch 'NavigationMap\.Capture' -or
+        $pathFinder -notmatch 'Collision\.SolidCollision' -or
+        $pathFinder -notmatch 'Collision\.LavaCollision') {
+        throw 'Pathfinding must use the captured tile map and Terraria-native player collision checks.'
+    }
     if ($needs -match 'Main\.rand\.Next\(12\)\s*-\s*6') {
         throw 'Autonomous exploration must not choose an arbitrary airborne Y coordinate.'
     }
