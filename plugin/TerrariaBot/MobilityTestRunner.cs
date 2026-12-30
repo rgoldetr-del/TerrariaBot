@@ -227,7 +227,8 @@ internal static class MobilityTestRunner
             // forces a genuine Climb edge instead of passing Down+Jump through
             // a one-way platform and incorrectly claiming a rope-down PASS.
             SetRopeColumn(x + 18, y - 9, y - 1);
-        }, StartCenterOffset: 18.5f, StartFloorDelta: -5, RequireClimb: true),
+        }, StartCenterOffset: 18.5f, StartFloorDelta: -5,
+            TargetFloorDelta: -3, RequireClimb: true),
         new("M028-zigzag-maze", 44, true, static (x, y) =>
         {
             SetMazeGate(x + 10, y, highOpening: false);
@@ -837,8 +838,11 @@ internal static class MobilityTestRunner
         float baseStopDistance = waypoint.MoveKind == SurfaceMoveKind.Climb
             ? GenuineClientSteering.ClimbHorizontalStopDistance
             : 16f;
+        float arrivalTolerance = waypoint.MoveKind == SurfaceMoveKind.Climb
+            ? GenuineClientSteering.ClimbHorizontalArrivalTolerance
+            : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
         float stopDistance = GenuineClientSteering.GetWaypointBrakingStopDistance(
-            baseStopDistance, dx, player.velocity.X);
+            baseStopDistance, dx, player.velocity.X, arrivalTolerance);
 
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
             centerX,
