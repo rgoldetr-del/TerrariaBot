@@ -166,6 +166,12 @@ try {
     $surfaceNavigator = Get-Content 'plugin/TerrariaBot/SurfaceNavigator.cs' -Raw
     $manager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
+    $candidatePrefilter = Get-Content 'plugin/TerrariaBot/PathFinder.cs' -Raw
+    if ($candidatePrefilter -notmatch 'MaxJumpUp = 6' -or
+        $candidatePrefilter -notmatch 'MaxFallDown = 20') {
+        throw 'Legacy candidate filtering must not undercut the bare-character surface graph reach envelope.'
+    }
+
     foreach ($required in @(
         'SurfaceMoveKind\.RunUp',
         'SurfaceMoveKind\.Jump',
