@@ -13,6 +13,7 @@ internal static class Program
             RunSurfaceNavigationSelfTest();
             RunSlopeNavigationSelfTest();
             RunSurfaceHazardSelfTest();
+            RunLongDistanceSegmentationSelfTest();
             Console.WriteLine("Genuine client navigation selftest passed (surface graph, walk/jump/run-up/fall/platform/rope transitions, steering and tile geometry).");
             return 0;
         }
@@ -547,6 +548,52 @@ internal static class Program
                 downLeftRoute.Waypoints.All(x => x.MoveKind == SurfaceMoveKind.Walk),
             "surface graph must walk up a hammered down-left slope without clipping the triangular solid; " +
             downLeftDiagnostic + " " + downLeftMoves);
+    }
+
+    private static void RunLongDistanceSegmentationSelfTest()
+    {
+        const int width = 256;
+        const int height = 64;
+        Terraria.Main.maxTilesX = width;
+        Terraria.Main.maxTilesY = height;
+        Terraria.Main.tile = new Terraria.Tile?[width, height];
+        Array.Clear(Terraria.Main.tileSolid, 0, Terraria.Main.tileSolid.Length);
+        Array.Clear(Terraria.Main.tileSolidTop, 0, Terraria.Main.tileSolidTop.Length);
+        Array.Clear(Terraria.Main.tileRope, 0, Terraria.Main.tileRope.Length);
+        Array.Clear(Terraria.ID.TileID.Sets.ForAdvancedCollision.ClosedDoors, 0,
+            Terraria.ID.TileID.Sets.ForAdvancedCollision.ClosedDoors.Length);
+        Terraria.Main.tileSolid[1] = true;
+        for (int x = 0; x < width; x++)
+        {
+            for (int y = 0; y < height; y++)
+                Terraria.Main.tile[x, y] = new Terraria.Tile();
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        }
+
+        var player = PlayerOnFloor(10, 40);
+        float actualTargetX = 220 * 16f + 8f;
+        float actualTargetY = 40 * 16f - 21f;
+        var firstSegment = SurfaceNavigator.FindRoute(
+            player, player.position.X, player.position.Y, 0f, 0f,
+            actualTargetX, actualTargetY, 12f, 16f);
+        Require(firstSegment != null && firstSegment.IsIntermediateSegment,
+            "a target farther than the local planning horizon must produce an intermediate segment");
+        Require(firstSegment!.Waypoints.Count > 0 &&
+                firstSegment.Waypoints[^1].CenterX < actualTargetX - 1000f,
+            "the first surface route must end at its local frontier, not pretend it reached a distant target");
+
+        SurfaceWaypoint firstLanding = firstSegment.Waypoints[^1];
+        var secondPlayer = new Terraria.Player();
+        float secondClientX = firstLanding.CenterX - secondPlayer.width * 0.5f;
+        float secondClientY = firstLanding.FootY - secondPlayer.height;
+        var secondSegment = SurfaceNavigator.FindRoute(
+            secondPlayer, secondClientX, secondClientY, 0f, 0f,
+            actualTargetX, actualTargetY, 12f, 16f);
+        Require(secondSegment != null && !secondSegment.IsIntermediateSegment,
+            "after reaching the first segment endpoint, replanning from live position must resolve the final target");
+        Require(secondSegment!.Waypoints.Count > 0 &&
+                Math.Abs(secondSegment.Waypoints[^1].CenterX - actualTargetX) <= 12f,
+            "the final segment must terminate inside the requested target range");
     }
 
     private static void RunSurfaceHazardSelfTest()
