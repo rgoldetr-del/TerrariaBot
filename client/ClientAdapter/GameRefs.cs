@@ -28,6 +28,8 @@ namespace TerrariaBot.ClientAdapter
         public bool IsControlledByFilm;
         public bool IsOperatingAnotherEntity;
         public bool MouseInterface;
+        public int InputMode;
+        public bool CursorIsBusy;
         public string PlayerName;
         public float X;
         public float Y;
@@ -152,6 +154,8 @@ namespace TerrariaBot.ClientAdapter
         private readonly FieldInfo _playerInputTriggers;
         private readonly FieldInfo _playerInputMouseX;
         private readonly FieldInfo _playerInputMouseY;
+        private readonly FieldInfo _playerInputMode;
+        private readonly MethodInfo _playerInputCursorIsBusy;
         private readonly FieldInfo _triggersPackCurrent;
         private readonly FieldInfo _triggersSetKeyStatus;
 
@@ -262,6 +266,8 @@ namespace TerrariaBot.ClientAdapter
             _playerInputTriggers = RequireField(_playerInputType, "Triggers", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _playerInputMouseX = RequireField(_playerInputType, "MouseX", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             _playerInputMouseY = RequireField(_playerInputType, "MouseY", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerInputMode = RequireField(_playerInputType, "_inputMode", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            _playerInputCursorIsBusy = RequireMethod(_playerInputType, "get_CursorIsBusy", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             Type triggersPackType = _playerInputTriggers.FieldType;
             _triggersPackCurrent = RequireField(triggersPackType, "Current", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             Type triggersSetType = _triggersPackCurrent.FieldType;
@@ -376,6 +382,8 @@ namespace TerrariaBot.ClientAdapter
             snap.EditChest = (bool)_mainEditChest.GetValue(null);
             snap.MapFullscreen = (bool)_mainMapFullscreen.GetValue(null);
             snap.PlayerInventory = (bool)_mainPlayerInventory.GetValue(null);
+            snap.InputMode = Convert.ToInt32(_playerInputMode.GetValue(null));
+            snap.CursorIsBusy = (bool)_playerInputCursorIsBusy.Invoke(null, null);
 
             int myPlayer = (int)_mainMyPlayer.GetValue(null);
             Array players = _mainPlayerArray.GetValue(null) as Array;
