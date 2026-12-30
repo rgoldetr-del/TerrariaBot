@@ -817,6 +817,10 @@ namespace TerrariaBot.ClientAdapter
             if (s.DrawingPlayerChat) return "drawingPlayerChat";
             if (s.EditSign) return "editSign";
             if (s.EditChest) return "editChest";
+            // CopyInto returns before assigning movement controls in these exact states.
+            // Release adapter-owned keys instead of repeatedly issuing inputs Terraria ignores.
+            if (s.InputMode == 4) return "inputMode_XBoxGamepadUI";
+            if (s.CursorIsBusy) return "cursorIsBusy";
             if (s.MapFullscreen) return "mapFullscreen";
             if (s.PlayerInventory) return "playerInventory";
             if (!s.LocalPlayerPresent) return "localPlayer_missing";
