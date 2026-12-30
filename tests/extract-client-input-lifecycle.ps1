@@ -1,0 +1,60 @@
+param(
+    [string]$InspectionPath = '',
+    [string]$OutputPath = ''
+)
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+
+if ([string]::IsNullOrWhiteSpace($InspectionPath)) {
+    $InspectionPath = Join-Path $repoRoot 'local\tests\engine-api\inspection.txt'
+}
+if ([string]::IsNullOrWhiteSpace($OutputPath)) {
+    $OutputPath = Join-Path $repoRoot 'local\tests\engine-api\client-input-lifecycle.txt'
+}
+if (-not (Test-Path -LiteralPath $InspectionPath -PathType Leaf)) {
+    throw "Inspection report not found: $InspectionPath"
+}
+
+$raw = [System.IO.File]::ReadAllText((Resolve-Path -LiteralPath $InspectionPath).Path)
+$wantedHeader = '^--- (Exact client input pipeline / hook callback IL|Static initialization / constructors: client engine dependency hints|Main\.DoUpdate and client input sampling IL|NetMessage\.SendData / TrySendData IL around PlayerControls and transform encoding|Main world-tick dispatch IL|Player\.Update movement gates \(nearby IL instructions\)) ---$'
+$headers = [regex]::Matches($raw, '(?m)^--- [^\r\n]+ ---\r?$')
+$builder = [System.Text.StringBuilder]::new()
+$included = 0
+
+for ($index = 0; $index -lt $headers.Count; $index++) {
+    $header = $headers[$index]
+    if ($header.Value.TrimEnd() -notmatch $wantedHeader) {
+        continue
+    }
+
+    $sectionStart = $header.Index
+    $sectionEnd = if ($index + 1 -lt $headers.Count) {
+        $headers[$index + 1].Index
+    }
+    else {
+        $raw.Length
+    }
+
+    [void]$builder.Append($raw.Substring($sectionStart, $sectionEnd - $sectionStart))
+    [void]$builder.AppendLine()
+    $included++
+}
+
+if ($included -eq 0) {
+    throw 'No input-lifecycle sections were found. Rerun tests\inspect-engine-api.ps1 with the latest repository version.'
+}
+
+$outputDirectory = Split-Path -Parent $OutputPath
+if (-not [string]::IsNullOrWhiteSpace($outputDirectory)) {
+    New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null
+}
+[System.IO.File]::WriteAllText(
+    [System.IO.Path]::GetFullPath($OutputPath),
+    $builder.ToString(),
+    [System.Text.UTF8Encoding]::new($false)
+)
+
+$lineCount = ($builder.ToString() -split "\r?\n").Length
+$fileInfo = Get-Item -LiteralPath $OutputPath
+Write-Host ("Input lifecycle report saved: {0} ({1} lines, {2} bytes, {3} sections)" -f $fileInfo.FullName, $lineCount, $fileInfo.Length, $included)
