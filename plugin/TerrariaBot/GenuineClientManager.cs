@@ -829,7 +829,8 @@ internal static class GenuineClientManager
 
         string metrics = result == null
             ? string.Empty
-            : $" expanded={result.ExpandedNodes} surfaces={result.SurfaceCount} airborneStart={result.StartedAirborne}";
+            : $" expanded={result.ExpandedNodes} surfaces={result.SurfaceCount} " +
+              $"airborneStart={result.StartedAirborne} intermediateSegment={result.IsIntermediateSegment}";
         Plugin.Log(result == null
             ? $"[genuine-client] no surface route name='{entry.Name}' kind='{kind}' from=({startX},{startY}) to=({target.X},{target.Y}) reason=({routeDiagnostic})"
             : $"[genuine-client] surface route planned name='{entry.Name}' kind='{kind}' points={waypoints!.Count}{metrics} from=({startX},{startY}) to=({target.X},{target.Y})");
