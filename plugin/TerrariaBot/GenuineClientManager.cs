@@ -1053,10 +1053,13 @@ internal static class GenuineClientManager
         bool walkingOffEdge = moveKind == SurfaceMoveKind.Fall &&
             GenuineClientSteering.ShouldWalkOffEdgeForFall(
                 grounded, clientCenterY, targetY, dx);
+        bool landingPending = moveKind == SurfaceMoveKind.Jump &&
+            Math.Abs(targetY - clientCenterY) > 12f;
         float effectiveStopDistance = moveKind == SurfaceMoveKind.RunUp || walkingOffEdge
             ? 0f
-            : GenuineClientSteering.GetWaypointBrakingStopDistance(
-                horizontalStopDistance, dx, clientVelocityX, arrivalTolerance);
+            : GenuineClientSteering.GetWaypointSteeringStopDistance(
+                horizontalStopDistance, dx, clientVelocityX,
+                arrivalTolerance, landingPending);
         // The surface graph has already classified this transition. A walk
         // edge may be a vanilla StepUp/slope contour, so do not inject a second,
         // reactive jump that would fight Terraria's own collision response.
