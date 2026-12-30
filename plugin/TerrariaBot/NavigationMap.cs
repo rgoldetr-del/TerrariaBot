@@ -239,6 +239,43 @@ internal sealed class NavigationMap
     }
 
     /// <summary>
+    /// Tests the actual liquid volume inside a pixel rectangle. Terraria liquid
+    /// occupies the bottom of a tile, so a shallow puddle does not fill the
+    /// complete 16x16 tile. Used for both body and foot-contact hazard probes.
+    /// </summary>
+    internal bool IntersectsLava(Vector2 position, int width, int height)
+    {
+        if (width <= 0 || height <= 0)
+            return false;
+
+        float right = position.X + width;
+        float bottom = position.Y + height;
+        int minX = Math.Max(MinX, (int)Math.Floor(position.X / 16f));
+        int maxX = Math.Min(MaxX, (int)Math.Floor((right - 0.001f) / 16f));
+        int minY = Math.Max(MinY, (int)Math.Floor(position.Y / 16f));
+        int maxY = Math.Min(MaxY, (int)Math.Floor((bottom - 0.001f) / 16f));
+
+        for (int x = minX; x <= maxX; x++)
+        {
+            for (int y = minY; y <= maxY; y++)
+            {
+                NavigationTile tile = Get(x, y);
+                if (!tile.IsLava)
+                    continue;
+
+                float liquidTop = y * 16f + 16f * (255 - tile.Liquid) / 255f;
+                float tileLeft = x * 16f;
+                float tileRight = tileLeft + 16f;
+                if (right > tileLeft && position.X < tileRight &&
+                    bottom > liquidTop && position.Y < y * 16f + 16f)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Checks for a solid shape crossing a short foot probe, or a one-way
     /// solid-top surface whose top edge lies inside that probe.
     /// </summary>
