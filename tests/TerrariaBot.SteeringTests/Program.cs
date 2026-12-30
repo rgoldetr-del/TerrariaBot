@@ -18,6 +18,7 @@ internal static class Program
             ("run-up overshoot correction", TestRunUpOvershootCorrection),
             ("velocity-aware braking", TestVelocityAwareBraking),
             ("stalled waypoint recovery", TestStalledWaypointRecovery),
+            ("jump landing preserves horizontal approach", TestJumpLandingApproach),
             ("rope contact approach envelope", TestRopeContactApproach),
             ("route terminal waypoint arrival envelope", TestRouteTerminalRange),
             ("waypoint distance progress detection", TestWaypointDistanceProgress),
@@ -187,6 +188,32 @@ internal static class Program
         Require(moving == GenuineClientSteering.GetBrakingStopDistance(18f, 30f, 4f) &&
                 moving > 30f,
             "momentum-based braking must remain active while moving toward the waypoint");
+    }
+
+    private static void TestJumpLandingApproach()
+    {
+        float stopDistance = GenuineClientSteering.GetWaypointSteeringStopDistance(
+            baseStopDistance: 16f,
+            deltaX: 14f,
+            horizontalVelocity: 0f,
+            arrivalTolerance: GenuineClientSteering.WaypointHorizontalArrivalTolerance,
+            landingPending: true);
+        Require(stopDistance == 0f,
+            "a jump must keep horizontal steering active until the landing-height envelope is reached");
+
+        GenuineSteeringPlan approach = GenuineClientSteering.Compute(
+            100f, 114f, 0f, stopDistance, grounded: true,
+            Epoch, EmptyMemory, jumpRequested: true);
+        Require(approach.Input.Right && approach.Input.Jump,
+            "a planned jump must keep moving toward a nearby landing point instead of pogoing in place");
+
+        float landedStopDistance = GenuineClientSteering.GetWaypointSteeringStopDistance(
+            16f, 14f, 0f,
+            GenuineClientSteering.WaypointHorizontalArrivalTolerance,
+            landingPending: false);
+        Require(landedStopDistance == GenuineClientSteering.GetWaypointBrakingStopDistance(
+                16f, 14f, 0f, GenuineClientSteering.WaypointHorizontalArrivalTolerance),
+            "normal momentum-aware braking must resume inside the landing-height envelope");
     }
 
     private static void TestRopeContactApproach()
