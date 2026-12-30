@@ -13,6 +13,7 @@ internal static class Program
         {
             ("walk direction and arrival stop", TestWalkDirectionAndStop),
             ("jump requires a planned edge and releases at apex", TestJumpLifecycle),
+            ("jump may launch from verified rope contact", TestRopeJumpEligibility),
             ("jump safety timeout", TestJumpSafetyTimeout),
             ("run-up launch window", TestRunUpLaunchWindow),
             ("run-up overshoot correction", TestRunUpOvershootCorrection),
@@ -116,6 +117,22 @@ internal static class Program
             Epoch.AddMilliseconds(700), airborne.Memory, jumpRequested: true);
         Require(landed.Input.Jump && landed.Memory.JumpHeld,
             "a new planned jump may begin after grounded input and the retry delay");
+    }
+
+    private static void TestRopeJumpEligibility()
+    {
+        GenuineSteeringPlan unsupportedAirborne = GenuineClientSteering.Compute(
+            100f, 140f, -1f, 0f, grounded: false,
+            Epoch, EmptyMemory, jumpRequested: true);
+        Require(!unsupportedAirborne.Input.Jump,
+            "an ordinary airborne player must not start a second jump");
+
+        GenuineSteeringPlan ropeLaunch = GenuineClientSteering.Compute(
+            100f, 140f, 0f, 0f, grounded: false,
+            Epoch, EmptyMemory, jumpRequested: true, jumpEligible: true);
+        Require(ropeLaunch.Input.Right && ropeLaunch.Input.Jump &&
+                ropeLaunch.Memory.JumpHeld,
+            "a validated rope contact may initiate a planned jump without ground support");
     }
 
     private static void TestJumpSafetyTimeout()
