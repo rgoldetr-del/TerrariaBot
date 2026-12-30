@@ -406,11 +406,14 @@ internal static class Program
         var gapPlayer = PlayerOnFloor(10, 40);
         var gapRoute = SurfaceNavigator.FindRoute(
             gapPlayer, gapPlayer.position.X, gapPlayer.position.Y, 0f, 0f,
-            37 * 16f + 8f, 40 * 16f - 21f, 12f, 16f);
+            37 * 16f + 8f, 40 * 16f - 21f, 12f, 16f,
+            out string gapDiagnostic);
         Require(gapRoute != null &&
                 gapRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.RunUp) &&
                 gapRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
-            "long jump across a gap must include an explicit collision-checked run-up waypoint");
+            "long jump across a gap must include an explicit collision-checked run-up waypoint; " +
+            gapDiagnostic + (gapRoute == null ? string.Empty : " route=[" +
+                string.Join(";", gapRoute.Waypoints) + "]"));
 
         // The bare character reaches 98.07px (6.12 tiles), not seven full
         // tiles. A one-way platform at row 34 is a valid six-tile landing.
