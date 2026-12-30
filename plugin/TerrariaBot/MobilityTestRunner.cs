@@ -36,7 +36,8 @@ internal static class MobilityTestRunner
         Action<int, int> Build,
         float StartCenterOffset = 2.5f,
         int StartFloorDelta = 0,
-        int TargetFloorDelta = 0);
+        int TargetFloorDelta = 0,
+        float StartVelocityX = 0f);
 
     private sealed record TileBackup(
         Tile Target,
