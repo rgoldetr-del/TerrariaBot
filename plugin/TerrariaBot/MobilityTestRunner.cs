@@ -361,23 +361,16 @@ internal static class MobilityTestRunner
         if (slot < 0)
             return "no unused Terraria player slot is available";
 
-        int originX = Math.Clamp(Main.maxTilesX / 2 - ArenaWidth / 2, 20, Main.maxTilesX - ArenaWidth - 20);
+        int preferredOriginX = Math.Clamp(
+            Main.maxTilesX / 2 - ArenaWidth / 2,
+            20,
+            Main.maxTilesX - ArenaWidth - 20);
         int floorY = Math.Clamp(
             (int)Main.worldSurface + 80,
             ArenaAboveTiles + 10,
             Main.maxTilesY - ArenaBelowTiles - 10);
-        if (!WorldGen.InWorld(originX, floorY - ArenaAboveTiles, 10) ||
-            !WorldGen.InWorld(originX + ArenaWidth - 1, floorY + ArenaBelowTiles, 10))
-            return "could not reserve a safe in-world test arena";
-
-        Rectangle arenaBounds = GetArenaBounds(originX, floorY);
-        string? existingEntity = FindActiveEntityInArena(arenaBounds);
-        if (existingEntity != null)
-            return $"refusing to start because {existingEntity} is already inside the reserved arena";
-
-        string? unsafeTile = FindUnsafeTileInArena(originX, floorY);
-        if (unsafeTile != null)
-            return "refusing to overwrite the selected test arena: " + unsafeTile;
+        if (!TryFindSafeArena(preferredOriginX, floorY, out int originX, out string arenaFailure))
+            return "refusing to overwrite the test world: " + arenaFailure;
 
         Player? originalPlayer = Main.player[slot];
         Player player = CreateBarePlayer(slot);
@@ -930,6 +923,85 @@ internal static class MobilityTestRunner
             (floorY - ArenaAboveTiles) * 16,
             ArenaWidth * 16,
             ArenaHeight * 16);
+
+    private static bool TryFindSafeArena(
+        int preferredOriginX,
+        int floorY,
+        out int selectedOriginX,
+        out string failure)
+    {
+        int minOriginX = 20;
+        int maxOriginX = Main.maxTilesX - ArenaWidth - 20;
+        selectedOriginX = preferredOriginX;
+        failure = "could not reserve a safe in-world test arena";
+
+        if (maxOriginX < minOriginX)
+            return false;
+
+        preferredOriginX = Math.Clamp(preferredOriginX, minOriginX, maxOriginX);
+        int maxOffset = Math.Max(preferredOriginX - minOriginX, maxOriginX - preferredOriginX);
+        int stride = Math.Max(1, ArenaWidth / 2);
+        var candidates = new List<int>();
+
+        void AddCandidate(int originX)
+        {
+            if (originX >= minOriginX &&
+                originX <= maxOriginX &&
+                !candidates.Contains(originX))
+            {
+                candidates.Add(originX);
+            }
+        }
+
+        // Try the familiar world-center location first, then search outward in
+        // overlapping arena-width steps. No tile is changed during this scan.
+        for (int offset = 0; offset <= maxOffset; offset += stride)
+        {
+            AddCandidate(preferredOriginX - offset);
+            if (offset > 0)
+                AddCandidate(preferredOriginX + offset);
+        }
+        AddCandidate(minOriginX);
+        AddCandidate(maxOriginX);
+
+        string? firstBlockedReason = null;
+        int firstBlockedOrigin = -1;
+        foreach (int originX in candidates)
+        {
+            if (!WorldGen.InWorld(originX, floorY - ArenaAboveTiles, 10) ||
+                !WorldGen.InWorld(originX + ArenaWidth - 1, floorY + ArenaBelowTiles, 10))
+            {
+                continue;
+            }
+
+            string? activeEntity = FindActiveEntityInArena(GetArenaBounds(originX, floorY));
+            if (activeEntity != null)
+            {
+                firstBlockedReason ??= activeEntity;
+                if (firstBlockedOrigin < 0)
+                    firstBlockedOrigin = originX;
+                continue;
+            }
+
+            string? unsafeTile = FindUnsafeTileInArena(originX, floorY);
+            if (unsafeTile != null)
+            {
+                firstBlockedReason ??= unsafeTile;
+                if (firstBlockedOrigin < 0)
+                    firstBlockedOrigin = originX;
+                continue;
+            }
+
+            selectedOriginX = originX;
+            failure = string.Empty;
+            return true;
+        }
+
+        failure = $"no safe {ArenaWidth}-tile-wide arena found at floorY={floorY} after checking {candidates.Count} horizontal positions";
+        if (firstBlockedOrigin >= 0 && firstBlockedReason != null)
+            failure += $"; first blocked candidate x={firstBlockedOrigin}: {firstBlockedReason}";
+        return false;
+    }
 
     private static string? FindUnsafeTileInArena(int originX, int floorY)
     {
