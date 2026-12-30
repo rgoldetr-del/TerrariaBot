@@ -166,6 +166,7 @@ namespace TerrariaBot.ClientAdapter
         private readonly PropertyInfo _playerFileDataPlayerProperty;
         private readonly ConstructorInfo _uiCharacterCreationConstructor;
         private readonly MethodInfo _uiFinishCreatingCharacter;
+        private readonly MethodInfo _uiSetupPlayerStatsAndInventory;
 
         // Client-side chat command API used for TShock account login.
         private readonly ConstructorInfo _chatMessageConstructor;
@@ -293,6 +294,11 @@ namespace TerrariaBot.ClientAdapter
                 ? null
                 : characterCreationType.GetMethod(
                     "FinishCreatingCharacter",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+            _uiSetupPlayerStatsAndInventory = characterCreationType == null
+                ? null
+                : characterCreationType.GetMethod(
+                    "SetupPlayerStatsAndInventoryBasedOnDifficulty",
                     BindingFlags.Instance | BindingFlags.NonPublic);
 
             // Optional, late-bound API: a failure here must not prevent the genuine
@@ -645,28 +651,54 @@ namespace TerrariaBot.ClientAdapter
             _playerName.SetValue(player, characterName);
             object creationScreen = _uiCharacterCreationConstructor.Invoke(new[] { player });
             _uiFinishCreatingCharacter.Invoke(creationScreen, null);
-            _mainLoadPlayers.Invoke(null, null);
 
+            // Character creation must run after Terraria's content/menu bootstrap. If the
+            // vanilla finish callback leaves the in-memory player without its starter kit,
+            // invoke the same vanilla setup routine explicitly and persist through the
+            // game's PlayerFileData API. This is not a custom item grant or simulated player.
+            bool nativeInventoryRepairApplied = false;
+            if (!HasStartingInventory(player) && _uiSetupPlayerStatsAndInventory != null)
+            {
+                _uiSetupPlayerStatsAndInventory.Invoke(creationScreen, null);
+                _playerFileDataCreateAndSave.Invoke(null, new[] { player });
+                nativeInventoryRepairApplied = true;
+            }
+
+            string liveInventory = DescribeInventory(player);
+            if (!HasStartingInventory(player))
+            {
+                details = "vanilla_creation_saved_but_starting_inventory_is_empty liveInventory=[" +
+                          liveInventory + "] nativeInventoryRepairApplied=" +
+                          nativeInventoryRepairApplied + " backup=" + (backupDirectory ?? "none");
+                return false;
+            }
+
+            _mainLoadPlayers.Invoke(null, null);
             object createdFile = FindCharacter(characterName);
             if (createdFile == null)
             {
-                details = "vanilla_character_creation_returned_without_saved_player";
+                details = "vanilla_character_creation_returned_without_saved_player liveInventory=[" +
+                          liveInventory + "]";
                 return false;
             }
 
             object savedPlayer = _playerFileDataPlayerProperty == null
                 ? player
                 : (_playerFileDataPlayerProperty.GetValue(createdFile, null) ?? player);
-            string inventory = DescribeInventory(savedPlayer);
+            string savedInventory = DescribeInventory(savedPlayer);
             if (!HasStartingInventory(savedPlayer))
             {
-                details = "vanilla_creation_saved_but_first_three_inventory_slots_are_empty inventory=[" +
-                          inventory + "] backup=" + (backupDirectory ?? "none");
+                details = "vanilla_creation_persisted_inventory_missing liveInventory=[" +
+                          liveInventory + "] savedInventory=[" + savedInventory +
+                          "] nativeInventoryRepairApplied=" + nativeInventoryRepairApplied +
+                          " backup=" + (backupDirectory ?? "none");
                 return false;
             }
 
-            details = "created_with_vanilla_UI inventory=[" + inventory + "] backup=" +
-                      (backupDirectory ?? "none");
+            details = "created_with_vanilla_UI liveInventory=[" + liveInventory +
+                      "] savedInventory=[" + savedInventory +
+                      "] nativeInventoryRepairApplied=" + nativeInventoryRepairApplied +
+                      " backup=" + (backupDirectory ?? "none");
             return true;
         }
 
