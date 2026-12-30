@@ -36,6 +36,66 @@ foreach ($reportPath in $reports) {
         Write-Warning 'This report predates reverse call-site indexing. Rerun run-engine-api-probe.ps1.'
     }
 
+    $bodies = @($report.ImportantMethodBodies)
+
+    Write-Output ''
+    Write-Output '--- Main player-update loop IL ---'
+
+    $playerLoopBodies = @(
+        $bodies |
+            Where-Object { $_.Method -match 'Terraria.Main::(UpdateWorld_Players|mfwh_UpdateWorld_Players)\\(' }
+    )
+
+    foreach ($body in $playerLoopBodies) {
+        Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
+        foreach ($instruction in $body.Instructions) {
+            Write-Output ("  {0}" -f $instruction)
+        }
+    }
+
+    Write-Output ''
+    Write-Output '--- Main world-tick dispatch IL ---'
+
+    $worldTickBodies = @(
+        $bodies |
+            Where-Object { $_.Method -match 'Terraria.Main::(DoUpdateInWorld_Inner|mfwh_DoUpdateInWorld)\\(' }
+    )
+
+    foreach ($body in $worldTickBodies) {
+        Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
+        foreach ($instruction in $body.Instructions) {
+            if ($instruction -match 'UpdateWorld_Players|Update_NPC|UpdateNPC|UpdateProject|brtrue|brfalse|beq|bne|switch') {
+                Write-Output ("  {0}" -f $instruction)
+            }
+        }
+    }
+
+    Write-Output ''
+    Write-Output '--- Player.Update movement gates (nearby IL instructions) ---'
+
+    $playerUpdateBodies = @(
+        $bodies |
+            Where-Object { $_.Method -match 'Terraria.Player::Update\\(' }
+    )
+
+    foreach ($body in $playerUpdateBodies) {
+        Write-Output ("IL {0} (code size: {1})" -f $body.Method, $body.CodeSize)
+        $instructions = @($body.Instructions)
+
+        for ($index = 0; $index -lt $instructions.Length; $index++) {
+            if ($instructions[$index] -match 'HorizontalMovement|JumpMovement|DryCollision|WetCollision|GrappleMovement|WingMovement|Update_NPCCollision|UpdateTouchingTiles|SlopingCollision') {
+                $start = [Math]::Max(0, $index - 3)
+                $end = [Math]::Min($instructions.Length - 1, $index + 3)
+
+                for ($near = $start; $near -le $end; $near++) {
+                    Write-Output ("  {0}" -f $instructions[$near])
+                }
+
+                Write-Output '  ...'
+            }
+        }
+    }
+
     $typeNames = @('Terraria.Main', 'Terraria.Player')
 
     foreach ($typeName in $typeNames) {
