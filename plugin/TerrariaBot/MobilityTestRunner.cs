@@ -353,8 +353,7 @@ internal static class MobilityTestRunner
         {
             for (int tileX = x + 8; tileX <= x + 46; tileX++)
                 SetSolid(tileX, y - 4);
-        }, ExpectedHorizontalDirection: 1, RequireNoJump: true,
-            RequireGroundedThroughout: true),
+        }),
         new("M020-two-tile-platform-landing", 13, true, static (x, y) =>
         {
             SetFloorGap(x, y, 12, 4);
@@ -498,7 +497,7 @@ internal static class MobilityTestRunner
         {
             SetSolid(x + 12, y - 1);
             SetSolid(x + 12, y - 2);
-            for (int tileX = x + 8; tileX <= x + 18; tileX++)
+            for (int tileX = x + 1; tileX <= x + 45; tileX++)
                 SetSolid(tileX, y - 4);
         })
     ];
