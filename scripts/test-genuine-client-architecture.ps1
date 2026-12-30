@@ -185,7 +185,7 @@ try {
         'GravityEnvelope = 0\.4f',
         'JumpPhaseTwoStartSpeed = BaseJumpSpeed - GravityEnvelope \* 2f',
         'for \(float upwardSpeed = JumpPhaseTwoStartSpeed',
-        'RunSpeedEnvelope = 2.5f',
+        'RunSpeedEnvelope = GenuineClientSteering\.MinimumRunUpLaunchSpeed',
         'MaxFallSpeed = 10f',
         'MaxFallFrames = 90f',
         'MaxSafeDrop = 320f',
