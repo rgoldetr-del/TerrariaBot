@@ -231,7 +231,10 @@ internal static class SurfaceNavigator
                         dy > MaxSafeDrop + 1f)
                         continue;
 
-                    if (!TryTransition(player, map, current, next, velocityX,
+                    float edgeVelocityX = currentIndex == 0 ? velocityX : 0f;
+                    float edgeVelocityY = currentIndex == 0 ? velocityY : 0f;
+                    if (!TryTransition(player, map, current, next,
+                        edgeVelocityX, edgeVelocityY,
                         out SurfaceMoveKind move, out float moveCost, out string transitionRejection))
                     {
                         if (transitionRejection.StartsWith("fall:", StringComparison.Ordinal))
@@ -409,6 +412,7 @@ internal static class SurfaceNavigator
         Node from,
         Node to,
         float liveVelocityX,
+        float liveVelocityY,
         out SurfaceMoveKind move,
         out float cost,
         out string rejection)
@@ -455,7 +459,7 @@ internal static class SurfaceNavigator
 
         if (dy > 8f && dy <= MaxSafeDrop)
         {
-            if (CanFall(player, map, from, to, out string fallRejection))
+            if (CanFall(player, map, from, to, liveVelocityY, out string fallRejection))
             {
                 move = from.Platform ? SurfaceMoveKind.DropThrough : SurfaceMoveKind.Fall;
                 cost = 10f + dy / 16f + Math.Abs(dx) / 12f;
@@ -617,7 +621,13 @@ internal static class SurfaceNavigator
                PoseClear(player, map, to.X, to.FootY, to.SupportX, to.SupportY);
     }
 
-    private static bool CanFall(Player player, NavigationMap map, Node from, Node to, out string rejection)
+    private static bool CanFall(
+        Player player,
+        NavigationMap map,
+        Node from,
+        Node to,
+        float initialVerticalVelocity,
+        out string rejection)
     {
         rejection = string.Empty;
         // Landing on a rope is not a physical landing. Rope access is modeled by
@@ -630,11 +640,18 @@ internal static class SurfaceNavigator
 
         float drop = to.FootY - from.FootY;
         float dx = to.X - from.X;
-        float accelerationTime = MaxFallSpeed / GravityEnvelope;
-        float accelerationDistance = 0.5f * GravityEnvelope *
-                                    accelerationTime * accelerationTime;
-        float frames = drop <= accelerationDistance
-            ? (float)Math.Sqrt(2f * drop / GravityEnvelope)
+        float initialFallSpeed = Math.Clamp(
+            initialVerticalVelocity, -MaxFallSpeed, MaxFallSpeed);
+        float accelerationTime = (MaxFallSpeed - initialFallSpeed) / GravityEnvelope;
+        float accelerationDistance =
+            initialFallSpeed * accelerationTime +
+            0.5f * GravityEnvelope * accelerationTime * accelerationTime;
+        float timeToTarget = (
+            -initialFallSpeed +
+            (float)Math.Sqrt(initialFallSpeed * initialFallSpeed + 2f * GravityEnvelope * drop)) /
+            GravityEnvelope;
+        float frames = timeToTarget <= accelerationTime
+            ? timeToTarget
             : accelerationTime + (drop - accelerationDistance) / MaxFallSpeed;
         if (frames <= 0f || frames > 48f || Math.Abs(dx) > RunSpeedEnvelope * frames + 12f)
         {
@@ -650,7 +667,7 @@ internal static class SurfaceNavigator
             float time = frames * u;
             float x = Lerp(from.X, to.X, u);
             float fallDistance = time <= accelerationTime
-                ? 0.5f * GravityEnvelope * time * time
+                ? initialFallSpeed * time + 0.5f * GravityEnvelope * time * time
                 : accelerationDistance + MaxFallSpeed * (time - accelerationTime);
             float footY = from.FootY + fallDistance;
             if (CrossesOneWayPlatform(
