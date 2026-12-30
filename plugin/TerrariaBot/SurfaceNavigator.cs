@@ -577,6 +577,7 @@ internal static class SurfaceNavigator
         float totalDx = to.X - from.X;
         int runUpDirection = Math.Sign(totalDx);
         float runUp = CalculateRunUpDistance(from, to);
+        float runUpMarkerX = from.X + runUpDirection * runUp;
         float initialHorizontalSpeed = Math.Min(
             Math.Max(0f, liveVelocityX * runUpDirection),
             RunSpeedEnvelope);
