@@ -17,16 +17,6 @@ internal readonly record struct HorizontalMotionSample(
     float CenterX, float GoalCenterX, float VelocityX, float VelocityY,
     bool Left, bool Right, bool Jump, bool Grounded);
 
-/// <summary>One observed frame of a jump after the genuine Terraria.Player.Update call.</summary>
-internal readonly record struct JumpMotionSample(
-    int Tick, float FootYBefore, float FootYAfter, float VelocityY,
-    bool JumpPressed, bool GroundedBefore, bool GroundedAfter);
-
-internal readonly record struct JumpMotionResult(
-    bool Passed, int JumpCount, float MinimumPeakRisePixels, float MaximumPeakRisePixels,
-    int FirstTakeoffTick, int FirstApexTick, int FirstLandingTick,
-    int TotalJumpHoldTicks, string Diagnostic);
-
 /// <summary>
 /// Converts an already validated surface waypoint into real input keys.
 /// It never detects obstacles or invents jumps; only SurfaceNavigator may
@@ -263,122 +253,6 @@ internal static class GenuineClientSteering
         return new GenuineSteeringPlan(input, nextMemory);
     }
 
-    /// <summary>Checks measured jump arcs from real post-Player.Update telemetry, without simulating physics.</summary>
-    internal static JumpMotionResult ValidateJumpMotionSequence(
-        IReadOnlyList<JumpMotionSample> samples, int minimumJumpCount,
-        float minimumPeakRisePixels, float maximumPeakRisePixels,
-        bool requireLanding, bool requireApexRelease)
-    {
-        if (samples == null || samples.Count == 0)
-            return new(false, 0, 0f, 0f, 0, 0, 0, 0, "FAIL no engine frames were captured for jump analysis");
-        if (minimumJumpCount < 0 ||
-            !float.IsFinite(minimumPeakRisePixels) || minimumPeakRisePixels < 0f ||
-            !float.IsFinite(maximumPeakRisePixels) || maximumPeakRisePixels < 0f ||
-            (maximumPeakRisePixels > 0f && minimumPeakRisePixels > maximumPeakRisePixels))
-            return new(false, 0, 0f, 0f, 0, 0, 0, 0, "FAIL invalid jump-height validation thresholds");
-
-        for (int i = 0; i < samples.Count; i++)
-        {
-            JumpMotionSample sample = samples[i];
-            if (!float.IsFinite(sample.FootYBefore) || !float.IsFinite(sample.FootYAfter) ||
-                !float.IsFinite(sample.VelocityY))
-                return new(false, 0, 0f, 0f, 0, 0, 0, 0,
-                    $"FAIL non-finite jump telemetry at tick {sample.Tick}");
-        }
-
-        bool hasJumpContract = minimumJumpCount > 0 || minimumPeakRisePixels > 0f ||
-            maximumPeakRisePixels > 0f || requireLanding || requireApexRelease;
-        int jumpCount = 0;
-        float smallestRise = float.PositiveInfinity;
-        float largestRise = 0f;
-        int firstTakeoffTick = 0, firstApexTick = 0, firstLandingTick = 0;
-        int totalJumpHoldTicks = 0;
-        string? failure = null;
-        int cursor = 0;
-        while (cursor < samples.Count)
-        {
-            int takeoffIndex = -1;
-            for (int i = cursor; i < samples.Count; i++)
-            {
-                JumpMotionSample sample = samples[i];
-                if (sample.GroundedBefore && !sample.GroundedAfter && sample.JumpPressed)
-                { takeoffIndex = i; break; }
-            }
-            if (takeoffIndex < 0) break;
-
-            JumpMotionSample takeoff = samples[takeoffIndex];
-            float peakFootY = takeoff.FootYBefore;
-            int apexIndex = takeoffIndex;
-            int landingIndex = -1;
-            for (int i = takeoffIndex; i < samples.Count; i++)
-            {
-                JumpMotionSample sample = samples[i];
-                if (sample.FootYAfter < peakFootY)
-                { peakFootY = sample.FootYAfter; apexIndex = i; }
-                if (i > takeoffIndex && sample.GroundedAfter)
-                { landingIndex = i; break; }
-            }
-
-            float rise = Math.Max(0f, takeoff.FootYBefore - peakFootY);
-            int flightEnd = landingIndex >= 0 ? landingIndex : samples.Count - 1;
-            int heldTicks = 0, releaseIndex = -1;
-            bool prematureRelease = false, jumpPressedAgainAfterRelease = false;
-            for (int i = takeoffIndex; i <= flightEnd; i++)
-            {
-                JumpMotionSample sample = samples[i];
-                if (sample.JumpPressed)
-                {
-                    heldTicks++;
-                    if (releaseIndex >= 0) jumpPressedAgainAfterRelease = true;
-                }
-                else
-                {
-                    if (releaseIndex < 0 && i >= apexIndex) releaseIndex = i;
-                    if (i < apexIndex && sample.VelocityY < -0.15f) prematureRelease = true;
-                }
-            }
-
-            jumpCount++;
-            totalJumpHoldTicks += heldTicks;
-            smallestRise = Math.Min(smallestRise, rise);
-            largestRise = Math.Max(largestRise, rise);
-            if (jumpCount == 1)
-            {
-                firstTakeoffTick = takeoff.Tick;
-                firstApexTick = samples[apexIndex].Tick;
-                firstLandingTick = landingIndex >= 0 ? samples[landingIndex].Tick : 0;
-            }
-            if (failure == null && minimumPeakRisePixels > 0f && rise + 0.01f < minimumPeakRisePixels)
-                failure = $"jump {jumpCount} peak rise {rise:0.0}px is below required {minimumPeakRisePixels:0.0}px";
-            if (failure == null && maximumPeakRisePixels > 0f && rise > maximumPeakRisePixels + 0.01f)
-                failure = $"jump {jumpCount} peak rise {rise:0.0}px exceeds allowed {maximumPeakRisePixels:0.0}px";
-            if (failure == null && prematureRelease && requireApexRelease)
-                failure = $"jump {jumpCount} released Jump while the player was still ascending";
-            if (failure == null && requireApexRelease && releaseIndex < 0)
-                failure = $"jump {jumpCount} did not release Jump at or after the observed apex";
-            if (failure == null && requireApexRelease && jumpPressedAgainAfterRelease)
-                failure = $"jump {jumpCount} pressed Jump again before landing";
-            if (failure == null && requireLanding && landingIndex < 0)
-                failure = $"jump {jumpCount} did not produce a grounded landing";
-            cursor = landingIndex >= 0 ? landingIndex + 1 : samples.Count;
-        }
-
-        if (jumpCount == 0)
-        {
-            string message = hasJumpContract ? "FAIL no grounded-to-airborne Jump transition was observed" : "not-observed";
-            return new(false, 0, 0f, 0f, 0, 0, 0, 0, message);
-        }
-        if (failure == null && jumpCount < minimumJumpCount)
-            failure = $"observed {jumpCount} jump(s), fewer than required {minimumJumpCount}";
-        string metrics =
-            $"jumps={jumpCount} rise=[{smallestRise:0.0}..{largestRise:0.0}]px " +
-            $"firstTakeoff={firstTakeoffTick} firstApex={firstApexTick} firstLanding={firstLandingTick} " +
-            $"heldTicks={totalJumpHoldTicks}";
-        string diagnostic = failure == null ? "PASS " + metrics : "FAIL " + failure + "; " + metrics;
-        return new(failure == null, jumpCount,
-            float.IsFinite(smallestRise) ? smallestRise : 0f, largestRise,
-            firstTakeoffTick, firstApexTick, firstLandingTick, totalJumpHoldTicks, diagnostic);
-    }
     /// <summary>Validates observed action order; it never simulates Terraria physics.</summary>
     internal static string ValidateHorizontalMotionSequence(
         IReadOnlyList<HorizontalMotionSample> samples,

@@ -606,7 +606,7 @@ function Invoke-VanillaMobilityTestsThroughPanel {
         Write-Host "Scenarios: $($results.Count), PASS: $($results.Count - $failed.Count), FAIL: $($failed.Count)"
 
         if ($results.Count -ne 54) {
-            throw "Ожидалось 45 сценариев в отчёте, найдено $($results.Count). Report: $($completedReport.FullName)"
+            throw "Ожидалось 54 сценария в отчёте, найдено $($results.Count). Report: $($completedReport.FullName)"
         }
         if ($failed.Count -gt 0) {
             foreach ($item in $failed) {

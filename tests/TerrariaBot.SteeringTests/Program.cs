@@ -244,10 +244,22 @@ internal static class Program
             "releasing Jump while upward velocity remains must fail");
 
         JumpMotionSample[] shortJump = fullHeight.ToArray();
-        shortJump[6] = shortJump[6] with { FootYAfter = 760f };
+        shortJump[4] = shortJump[4] with { FootYAfter = 755f };
+        shortJump[5] = shortJump[5] with { FootYAfter = 760f };
+        shortJump[6] = shortJump[6] with { FootYAfter = 762f };
+        shortJump[7] = shortJump[7] with { FootYAfter = 770f };
+        shortJump[8] = shortJump[8] with { FootYAfter = 785f };
         JumpMotionResult tooLow = GenuineClientSteering.ValidateJumpMotionSequence(shortJump, 1, 95f, 110f, true, true);
         Require(!tooLow.Passed && tooLow.Diagnostic.Contains("below required", StringComparison.Ordinal),
-            "a 40px jump must fail a 95px minimum-height contract");
+            "a 49px jump must fail a 95px minimum-height contract");
+
+        JumpMotionSample[] excessiveJump = fullHeight.ToArray();
+        excessiveJump[6] = excessiveJump[6] with { FootYAfter = 675f };
+        excessiveJump[7] = excessiveJump[7] with { FootYAfter = 680f };
+        excessiveJump[8] = excessiveJump[8] with { FootYAfter = 720f };
+        JumpMotionResult tooHigh = GenuineClientSteering.ValidateJumpMotionSequence(excessiveJump, 1, 95f, 110f, true, true);
+        Require(!tooHigh.Passed && tooHigh.Diagnostic.Contains("exceeds allowed", StringComparison.Ordinal),
+            "a 125px jump must fail a 110px maximum-height contract");
 
         JumpMotionResult noLanding = GenuineClientSteering.ValidateJumpMotionSequence(fullHeight[..^1], 1, 95f, 110f, true, true);
         Require(!noLanding.Passed && noLanding.Diagnostic.Contains("did not produce a grounded landing", StringComparison.Ordinal),
