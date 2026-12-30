@@ -29,43 +29,10 @@ for ($index = 0; $index -lt $headers.Count; $index++) {
         continue
     }
 
+    $prefix = $raw.Substring(0, $header.Index)
     $assemblyMatches = [regex]::Matches(
-        $raw.Substring(0, $header.Index),
-        '(?m)^========== (?<name>.+?) ==========?=\r?    $sectionEnd = if ($index + 1 -lt $headers.Count) {
-        $headers[$index + 1].Index
-    }
-    else {
-        $raw.Length
-    }
-
-    [void]$builder.Append($raw.Substring($sectionStart, $sectionEnd - $sectionStart))
-    [void]$builder.AppendLine()
-    $included++
-}
-
-if ($included -eq 0) {
-    throw 'No input-lifecycle sections were found. Rerun tests\inspect-engine-api.ps1 with the latest repository version.'
-}
-
-$bridgeHeader = '--- Trigger / Player.control* field access bridge ---'
-if ($raw.Contains($bridgeHeader) -and -not $builder.ToString().Contains($bridgeHeader)) {
-    throw 'The trigger-to-Player.control* bridge section exists in the inspection report but was not extracted.'
-}
-
-$outputDirectory = Split-Path -Parent $OutputPath
-if (-not [string]::IsNullOrWhiteSpace($outputDirectory)) {
-    New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null
-}
-[System.IO.File]::WriteAllText(
-    [System.IO.Path]::GetFullPath($OutputPath),
-    $builder.ToString(),
-    [System.Text.UTF8Encoding]::new($false)
-)
-
-$lineCount = ($builder.ToString() -split "\r?\n").Length
-$fileInfo = Get-Item -LiteralPath $OutputPath
-Write-Host ("Input lifecycle report saved: {0} ({1} lines, {2} bytes, {3} sections)" -f $fileInfo.FullName, $lineCount, $fileInfo.Length, $included)
-
+        $prefix,
+        '(?m)^========== (?<name>.+?) ==========\r?$'
     )
     $assemblyName = if ($assemblyMatches.Count -gt 0) {
         $assemblyMatches[$assemblyMatches.Count - 1].Groups['name'].Value
@@ -73,6 +40,7 @@ Write-Host ("Input lifecycle report saved: {0} ({1} lines, {2} bytes, {3} sectio
     else {
         'Unknown assembly'
     }
+
     if ($assemblyName -ne $lastAssemblyName) {
         [void]$builder.AppendLine(("========== {0} ==========" -f $assemblyName))
         [void]$builder.AppendLine()
@@ -97,7 +65,8 @@ if ($included -eq 0) {
 }
 
 $bridgeHeader = '--- Trigger / Player.control* field access bridge ---'
-if ($raw.Contains($bridgeHeader) -and -not $builder.ToString().Contains($bridgeHeader)) {
+$extracted = $builder.ToString()
+if ($raw.Contains($bridgeHeader) -and -not $extracted.Contains($bridgeHeader)) {
     throw 'The trigger-to-Player.control* bridge section exists in the inspection report but was not extracted.'
 }
 
@@ -107,10 +76,10 @@ if (-not [string]::IsNullOrWhiteSpace($outputDirectory)) {
 }
 [System.IO.File]::WriteAllText(
     [System.IO.Path]::GetFullPath($OutputPath),
-    $builder.ToString(),
+    $extracted,
     [System.Text.UTF8Encoding]::new($false)
 )
 
-$lineCount = ($builder.ToString() -split "\r?\n").Length
+$lineCount = ($extracted -split "\r?\n").Length
 $fileInfo = Get-Item -LiteralPath $OutputPath
 Write-Host ("Input lifecycle report saved: {0} ({1} lines, {2} bytes, {3} sections)" -f $fileInfo.FullName, $lineCount, $fileInfo.Length, $included)
