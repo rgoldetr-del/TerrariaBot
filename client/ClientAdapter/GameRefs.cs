@@ -30,6 +30,9 @@ namespace TerrariaBot.ClientAdapter
         public bool MouseInterface;
         public int InputMode;
         public bool CursorIsBusy;
+        public bool TriggerLeft;
+        public bool TriggerRight;
+        public bool TriggerJump;
         public string PlayerName;
         public float X;
         public float Y;
@@ -384,6 +387,10 @@ namespace TerrariaBot.ClientAdapter
             snap.PlayerInventory = (bool)_mainPlayerInventory.GetValue(null);
             snap.InputMode = Convert.ToInt32(_playerInputMode.GetValue(null));
             snap.CursorIsBusy = (bool)_playerInputCursorIsBusy.Invoke(null, null);
+            IDictionary triggerStatus = GetKeyStatus();
+            snap.TriggerLeft = ReadTriggerValue(triggerStatus, "Left");
+            snap.TriggerRight = ReadTriggerValue(triggerStatus, "Right");
+            snap.TriggerJump = ReadTriggerValue(triggerStatus, "Jump");
 
             int myPlayer = (int)_mainMyPlayer.GetValue(null);
             Array players = _mainPlayerArray.GetValue(null) as Array;
@@ -1002,6 +1009,14 @@ namespace TerrariaBot.ClientAdapter
             object pack = _playerInputTriggers.GetValue(null);
             object current = _triggersPackCurrent.GetValue(pack);
             return (IDictionary)_triggersSetKeyStatus.GetValue(current);
+        }
+
+        private static bool ReadTriggerValue(IDictionary keyStatus, string key)
+        {
+            return keyStatus != null &&
+                   keyStatus.Contains(key) &&
+                   keyStatus[key] is bool value &&
+                   value;
         }
 
         private static Type RequireType(Assembly assembly, string fullName)
