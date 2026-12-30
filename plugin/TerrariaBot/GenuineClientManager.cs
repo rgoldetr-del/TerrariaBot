@@ -409,6 +409,9 @@ internal static class GenuineClientManager
         string adapterBlockReason;
         string adapterAppliedKeys;
         string adapterInputBlockers;
+        string adapterMouseBlockers;
+        int adapterInputMode;
+        bool adapterCursorIsBusy;
         bool adapterControlLeft;
         bool adapterControlRight;
         bool adapterControlJump;
@@ -434,6 +437,9 @@ internal static class GenuineClientManager
             adapterBlockReason = ReadString(root, "blockReason");
             adapterAppliedKeys = ReadString(root, "appliedKeys");
             adapterInputBlockers = DescribeInputBlockers(root);
+            adapterMouseBlockers = DescribeMouseBlockers(root);
+            adapterInputMode = ReadInt(root, "inputMode");
+            adapterCursorIsBusy = ReadBool(root, "cursorIsBusy");
             adapterControlLeft = ReadBool(root, "controlLeft");
             adapterControlRight = ReadBool(root, "controlRight");
             adapterControlJump = ReadBool(root, "controlJump");
@@ -642,6 +648,7 @@ internal static class GenuineClientManager
             entry, order, input, body,
             clientX, clientY, clientVelocityX, clientVelocityY,
             adapterStatus, adapterBlockReason, adapterAppliedKeys, adapterInputBlockers,
+            adapterMouseBlockers, adapterInputMode, adapterCursorIsBusy,
             adapterControlLeft, adapterControlRight, adapterControlJump, now);
 
         if (QueueInput(entry, pipe, input, hotbar, aimX, aimY, now) && hotbar > 0)
@@ -1018,6 +1025,13 @@ internal static class GenuineClientManager
             ? value.GetString() ?? ""
             : "";
 
+    private static int ReadInt(JsonElement root, string name)
+        => root.TryGetProperty(name, out JsonElement value) &&
+           value.ValueKind == JsonValueKind.Number &&
+           value.TryGetInt32(out int number)
+            ? number
+            : 0;
+
     private static void LogDriveDiagnostics(
         RuntimeEntry entry,
         BrainOrderEnvelope order,
@@ -1031,6 +1045,9 @@ internal static class GenuineClientManager
         string adapterBlockReason,
         string adapterAppliedKeys,
         string adapterInputBlockers,
+        string adapterMouseBlockers,
+        int adapterInputMode,
+        bool adapterCursorIsBusy,
         bool adapterControlLeft,
         bool adapterControlRight,
         bool adapterControlJump,
@@ -1057,7 +1074,7 @@ internal static class GenuineClientManager
         if (desired.Length == 0)
             desired = "none";
 
-        string key = $"{order.Kind}|{entry.RouteIndex}|{waypoint}|{desired}|{adapterStatus}|{adapterBlockReason}|{adapterAppliedKeys}|{adapterInputBlockers}|{adapterControlLeft}|{adapterControlRight}|{adapterControlJump}";
+        string key = $"{order.Kind}|{entry.RouteIndex}|{waypoint}|{desired}|{adapterStatus}|{adapterBlockReason}|{adapterAppliedKeys}|{adapterInputBlockers}|{adapterMouseBlockers}|{adapterInputMode}|{adapterCursorIsBusy}|{adapterControlLeft}|{adapterControlRight}|{adapterControlJump}";
         bool changed = !string.Equals(key, entry.LastDriveDiagnosticKey, StringComparison.Ordinal);
         if (!changed &&
             now.Ticks - entry.LastDriveDiagnosticUtcTicks < TimeSpan.FromMilliseconds(600).Ticks)
@@ -1069,7 +1086,9 @@ internal static class GenuineClientManager
             $"[genuine-client] drive name='{entry.Name}' order={order.Kind} route={entry.RouteIndex}/{entry.Route?.Count ?? 0} waypoint={waypoint} " +
             $"want={desired} client=({clientX:0.0},{clientY:0.0}) vel=({clientVelocityX:0.00},{clientVelocityY:0.00}) " +
             $"server=({serverPlayer.position.X:0.0},{serverPlayer.position.Y:0.0}) serverVel=({serverPlayer.velocity.X:0.00},{serverPlayer.velocity.Y:0.00}) " +
-            $"adapter={adapterStatus} block='{adapterBlockReason}' applied='{adapterAppliedKeys}' inputBlockers='{adapterInputBlockers}' " +
+            $"adapter={adapterStatus} block='{adapterBlockReason}' applied='{adapterAppliedKeys}' " +
+            $"inputBlockers='{adapterInputBlockers}' mouseBlockers='{adapterMouseBlockers}' " +
+            $"inputMode={adapterInputMode} cursorBusy={adapterCursorIsBusy} " +
             $"control=(L:{adapterControlLeft},R:{adapterControlRight},J:{adapterControlJump})");
     }
 
@@ -1081,6 +1100,14 @@ internal static class GenuineClientManager
         if (ReadBool(root, "drawingPlayerChat")) blockers.Add("drawingPlayerChat");
         if (ReadBool(root, "editSign")) blockers.Add("editSign");
         if (ReadBool(root, "editChest")) blockers.Add("editChest");
+        if (ReadInt(root, "inputMode") == 4) blockers.Add("inputMode4");
+        if (ReadBool(root, "cursorIsBusy")) blockers.Add("cursorIsBusy");
+        return blockers.Count == 0 ? "none" : string.Join(",", blockers);
+    }
+
+    private static string DescribeMouseBlockers(JsonElement root)
+    {
+        var blockers = new List<string>();
         if (ReadBool(root, "mouseInterface")) blockers.Add("mouseInterface");
         if (ReadBool(root, "blockMouse")) blockers.Add("blockMouse");
         return blockers.Count == 0 ? "none" : string.Join(",", blockers);
