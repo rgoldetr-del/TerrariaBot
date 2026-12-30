@@ -18,6 +18,7 @@ internal static class Program
     [
         "update", "movement", "jump", "collision", "tilecollision",
         "solidcollision", "slope", "stepup", "walkdown", "hurt",
+        "getdata", "senddata", "playercontrols", "syncplayer", "readplayer", "writeplayer",
         "itemcheck", "useitem", "checkmana", "newprojectile",
         "projectile", "strike", "checkdead", "ai", "spawn",
         "inworld", "placetile", "killtile", "initialize",
@@ -28,6 +29,7 @@ internal static class Program
     private static readonly string[] LifecycleMethodFragments =
     [
         "update", "updateplayer", "updatemovement", "updatephysics",
+        "getdata", "senddata", "playercontrols", "syncplayer",
         "itemcheck", "updateplayervisuals", "updatenpc", "ai",
         "tilecollision", "solidcollision", "newprojectile"
     ];
@@ -41,6 +43,10 @@ internal static class Program
         new("Terraria.NPC", "NPC state and AI"),
         new("Terraria.Projectile", "projectile state and AI"),
         new("Terraria.Item", "item defaults and item behaviour"),
+        new("Terraria.MessageBuffer", "incoming packet decoding and player-control handling"),
+        new("Terraria.NetMessage", "outgoing packet encoding and player synchronization"),
+        new("Terraria.RemoteClient", "server-side remote player connection state"),
+        new("Terraria.ID.MessageID", "network packet identifiers"),
         new("Terraria.GameInput.PlayerInput", "client input sampling"),
         new("Terraria.GameInput.Triggers", "client control trigger state"),
         new("Terraria.ID.ItemID", "item identifiers"),
@@ -221,12 +227,14 @@ internal static class Program
 
         if (method.HasBody && IsLifecycleMethod(method.Name))
         {
+            int referenceLimit = method.Name.Equals("GetData", StringComparison.OrdinalIgnoreCase) ||
+                method.Name.Equals("SendData", StringComparison.OrdinalIgnoreCase) ? 600 : 120;
             calls = method.Body.Instructions
                 .Select(instruction => instruction.Operand)
                 .OfType<MethodReference>()
                 .Select(reference => reference.FullName)
                 .Distinct(StringComparer.Ordinal)
-                .Take(120)
+                .Take(referenceLimit)
                 .ToArray();
 
             fields = method.Body.Instructions
@@ -234,7 +242,7 @@ internal static class Program
                 .OfType<FieldReference>()
                 .Select(reference => reference.FullName)
                 .Distinct(StringComparer.Ordinal)
-                .Take(120)
+                .Take(referenceLimit)
                 .ToArray();
         }
 
