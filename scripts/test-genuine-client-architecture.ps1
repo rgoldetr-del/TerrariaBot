@@ -145,8 +145,10 @@ try {
     $needs = Get-Content 'plugin/TerrariaBot/NeedsDriver.cs' -Raw
     if ($needs -notmatch 'FindSurfaceRouteToTile' -or
         $needs -notmatch 'SurfaceNavigator\.FindRoute' -or
-        $needs -match 'PathFinder\.') {
-        throw 'Autonomous exploration, retreat and resource selection must use the same surface graph as live movement.'
+        $needs -match 'PathFinder\.' -or
+        $needs -notmatch 'scanStep = tileType == TileID\.Trees \? 1 : 4' -or
+        $needs -notmatch 'GroupBy\(candidate => candidate\.X\)') {
+        throw 'Autonomous exploration, retreat and resource selection must use the same surface graph, and tree scans must not skip one-tile trunks or retest the same trunk repeatedly.'
     }
 
     $navigationMap = Get-Content 'plugin/TerrariaBot/NavigationMap.cs' -Raw

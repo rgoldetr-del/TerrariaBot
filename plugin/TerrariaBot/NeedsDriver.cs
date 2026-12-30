@@ -528,9 +528,12 @@ internal static class NeedsDriver
         tx = cx; ty = cy;
 
         var candidates = new List<(int X, int Y, int DistanceSquared)>();
-        for (int dy = -60; dy <= 60; dy += 4)
+        // Tree trunks are one tile wide; a four-tile sample step can skip an
+        // otherwise reachable tree entirely. Keep the cheaper coarse scan for stone.
+        int scanStep = tileType == TileID.Trees ? 1 : 4;
+        for (int dy = -60; dy <= 60; dy += scanStep)
         {
-            for (int dx = -60; dx <= 60; dx += 4)
+            for (int dx = -60; dx <= 60; dx += scanStep)
             {
                 int x = cx + dx;
                 int y = cy + dy;
@@ -548,9 +551,22 @@ internal static class NeedsDriver
         // One expensive surface-graph check per candidate, capped so a dense ore
         // field cannot stall the server update. A blocked nearest resource no
         // longer traps the gather order when another nearby target is reachable.
-        foreach (var candidate in candidates
-                     .OrderBy(candidate => candidate.DistanceSquared)
-                     .Take(8))
+        IEnumerable<(int X, int Y, int DistanceSquared)> orderedCandidates = candidates
+            .OrderBy(candidate => candidate.DistanceSquared);
+        if (tileType == TileID.Trees)
+        {
+            // A trunk contains many consecutive Tree tiles. Test one representative
+            // per X column, closest to the player's height, before trying another tree.
+            orderedCandidates = candidates
+                .GroupBy(candidate => candidate.X)
+                .Select(group => group
+                    .OrderBy(candidate => Math.Abs(candidate.Y - cy))
+                    .ThenBy(candidate => candidate.DistanceSquared)
+                    .First())
+                .OrderBy(candidate => candidate.DistanceSquared);
+        }
+
+        foreach (var candidate in orderedCandidates.Take(8))
         {
             if (!IsResourceReachableFromCurrentPosition(plr, candidate.X, candidate.Y))
                 continue;
