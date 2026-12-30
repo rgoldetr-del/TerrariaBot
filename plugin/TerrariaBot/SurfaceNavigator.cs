@@ -94,33 +94,22 @@ internal static class SurfaceNavigator
         if (!float.IsFinite(initialSpeed) || !float.IsFinite(frames) || frames <= 0f)
             return 0f;
 
-        // HorizontalMovement applies the vanilla runAcceleration once per tick
-        // while a direction is held. Cap at the conservative launch-speed
-        // envelope; this deliberately does not rely on later top-speed gains.
-        float speed = Math.Clamp(initialSpeed, 0f, RunSpeedEnvelope);
-        int fullFrames = (int)Math.Floor(frames);
-        float distance = 0f;
-        for (int frame = 0; frame < fullFrames; frame++)
-        {
-            speed = Math.Min(RunSpeedEnvelope, speed + BaseRunAcceleration);
-            distance += speed;
-        }
-
-        float partialFrame = frames - fullFrames;
-        if (partialFrame > 0f)
-        {
-            speed = Math.Min(RunSpeedEnvelope, speed + BaseRunAcceleration);
-            distance += speed * partialFrame;
-        }
-        return distance;
+        // The client reaches its bare-character run cap after a real run-up.
+        // The minimum launch speed is a gate, not the horizontal speed cap
+        // during the jump: Terraria continues accelerating in the air.
+        return GenuineClientSteering.CalculateRunDistance(
+            initialSpeed, frames, BaseRunAcceleration, RunSpeedEnvelope);
     }
     private const float MaxJumpHorizontal = 176f;
     private const float JumpLandingBacktrackProbePixels = 8f;
     private const float MaxSafeDrop = 320f;
     private const float WalkHeightDelta = 18f;
-    // The route model uses the same conservative minimum speed that the live
-    // controller requires before releasing a run-up waypoint into a jump.
-    private const float RunSpeedEnvelope = GenuineClientSteering.MinimumRunUpLaunchSpeed;
+    private const float MaximumRunUpDistance = 48f;
+    // Base naked-client run cap observed by the genuine 1.4.6.2 adapter.
+    // Keep the minimum launch gate separate: air control continues accelerating
+    // from 2.5 px/tick toward the 3.0 px/tick run cap.
+    private const float RunSpeedEnvelope = 3f;
+    private const float MinimumRunUpLaunchSpeed = GenuineClientSteering.MinimumRunUpLaunchSpeed;
     private const float MaxFallSpeed = 10f;
     private const float MaxFallFrames = 90f;
     private readonly record struct Node(
@@ -295,7 +284,7 @@ internal static class SurfaceNavigator
                     float dx = next.X - current.X;
                     float dy = next.FootY - current.FootY;
                     if (Math.Abs(dx) > MaxJumpHorizontal + 1f ||
-                        dy < -MaxJumpHeight - 1f ||
+                        dy < -MaxJumpHeight - MaximumRunUpDistance - 1f ||
                         dy > MaxSafeDrop + 1f)
                         continue;
 
@@ -354,7 +343,7 @@ internal static class SurfaceNavigator
             return null;
         }
 
-        List<SurfaceWaypoint> route = Reconstruct(nodes, parents, parentMoves, goalIndex);
+        List<SurfaceWaypoint> route = Reconstruct(player, map, nodes, parents, parentMoves, goalIndex, velocityX);
         var pathTrace = new List<string>();
         int traceIndex = goalIndex;
         while (traceIndex > 0)
@@ -598,7 +587,7 @@ internal static class SurfaceNavigator
 
         // Jump edges may land higher, level with, or slightly below the launch
         // surface. Same-height jumps are essential for crossing gaps and blocks.
-        if (dy <= 8f && dy >= -MaxJumpHeight &&
+        if (dy <= 8f && dy >= -MaxJumpHeight - MaximumRunUpDistance &&
             Math.Abs(dx) <= MaxJumpHorizontal &&
             !from.Rope && HasStableSupport(player, map, from))
         {
@@ -685,59 +674,45 @@ internal static class SurfaceNavigator
             return false;
         }
 
-        float up = Math.Max(0f, from.FootY - to.FootY);
-        if (up > MaxJumpHeight)
-        {
-            rejection = $"vertical rise {up:0.0}px exceeds {MaxJumpHeight:0.0}px";
-            return false;
-        }
-
         float totalDx = to.X - from.X;
         int runUpDirection = Math.Sign(totalDx);
         float runUp = from.Rope ? 0f : CalculateRunUpDistance(from, to);
-        float runUpMarkerX = from.X + runUpDirection * runUp;
-        float initialHorizontalSpeed = Math.Min(
+        Node launch = from;
+        float initialHorizontalSpeed = Math.Clamp(
             Math.Max(0f, liveVelocityX * runUpDirection),
-            RunSpeedEnvelope);
-        float runUpLaunchOffset = runUp > 0f
-            ? CalculateEarliestRunUpLaunchOffset(runUp, initialHorizontalSpeed)
-            : 0f;
-        float launchX = from.X + runUpDirection * runUpLaunchOffset;
-        Node launch = new Node(launchX, from.FootY, from.SupportX, from.SupportY, from.Platform, from.Rope, from.Slope);
+            0f, RunSpeedEnvelope);
+
         if (runUp > 0f)
         {
-            // The controller consumes RunUp as soon as both conditions hold:
-            // sufficient measured speed and position within the launch window.
-            // From rest, acceleration may require more than marker - tolerance;
-            // at an already-ready speed, the window boundary is the earliest launch.
-            if (from.Rope || from.Slope)
+            // Sloped surfaces are valid run-up corridors. Follow their actual
+            // support contour instead of pretending the launch stays at the
+            // source foot height; the old flat CanWalk probe rejected these.
+            float launchOffset = CalculateEarliestRunUpLaunchOffset(
+                runUp, initialHorizontalSpeed);
+            if (!TryBuildSupportedRunUpPose(
+                player, map, from, runUpDirection, launchOffset,
+                out launch, out string runUpRejection))
             {
-                rejection = "run-up cannot start from rope or slope";
+                float markerX = from.X + runUpDirection * runUp;
+                rejection = $"no supported run-up corridor to launch x={launch.X:0.0} marker={markerX:0.0}: {runUpRejection}";
                 return false;
             }
-            if (!CanWalk(player, map, from, launch))
-            {
-                rejection = $"no supported run-up corridor to launch x={launchX:0.0} marker={runUpMarkerX:0.0}";
-                return false;
-            }
-            if (!HasStableSupport(player, map, launch))
-            {
-                rejection = $"earliest launch x={launchX:0.0} has no stable support";
-                return false;
-            }
+
+            // The steering layer launches at >=2.5 px/tick. Model the same
+            // launch speed, then allow vanilla air-control acceleration to 3.
+            initialHorizontalSpeed = Math.Max(
+                MinimumRunUpLaunchSpeed, initialHorizontalSpeed);
         }
 
-        float flightDx = to.X - launchX;
+        float flightDx = to.X - launch.X;
         float flightDistance = Math.Abs(flightDx);
         float direction = Math.Sign(flightDx);
-        // Run-up launch speed is validated by the executor. Without RunUp,
-        // model acceleration from live directional velocity or from rest.
-        if (runUp <= 0f)
-            initialHorizontalSpeed = Math.Min(
-                Math.Max(0f, liveVelocityX * direction),
-                RunSpeedEnvelope);
-        else
-            initialHorizontalSpeed = RunSpeedEnvelope;
+        float up = Math.Max(0f, launch.FootY - to.FootY);
+        if (up > MaxJumpHeight)
+        {
+            rejection = $"vertical rise {up:0.0}px exceeds {MaxJumpHeight:0.0}px after run-up";
+            return false;
+        }
 
         float requiredRise = Math.Max(0f, from.FootY - to.FootY);
         if (requiredRise > MaxJumpHeight + 0.01f)
@@ -748,7 +723,7 @@ internal static class SurfaceNavigator
         // At each sample we evaluate that exact two-phase discrete profile; after
         // the apex, normal gravity carries the player toward the landing surface.
         // Horizontal reach is acceleration-limited when no RunUp waypoint exists.
-        float dropAfterApex = MaxJumpHeight + (to.FootY - from.FootY);
+        float dropAfterApex = MaxJumpHeight + (to.FootY - launch.FootY);
         if (dropAfterApex < -0.01f)
             return false;
         float landingTime = JumpApexTime +
@@ -798,7 +773,7 @@ internal static class SurfaceNavigator
             // lower landing through an intermediate one-way platform.
             if (CrossesOneWayPlatform(
                 map, x, player.width, previousFootY, footY,
-                from.FootY, to.FootY))
+                launch.FootY, to.FootY))
             {
                 rejection = $"arc crosses intermediate one-way platform at sample={i}/{samples} x={x:0.0}";
                 arcClear = false;
@@ -1462,25 +1437,17 @@ internal static class SurfaceNavigator
     internal static float CalculateEarliestRunUpLaunchOffset(
         float runUpDistance,
         float initialHorizontalSpeed)
-    {
-        if (!float.IsFinite(runUpDistance) || runUpDistance <= 0f)
-            return 0f;
-
-        float windowEntryDistance = Math.Max(
-            0f, runUpDistance - GenuineClientSteering.RunUpLaunchTolerancePixels);
-        float speed = Math.Clamp(
-            float.IsFinite(initialHorizontalSpeed) ? initialHorizontalSpeed : 0f,
-            0f, RunSpeedEnvelope);
-        int ticksToLaunchSpeed = (int)Math.Ceiling(
-            Math.Max(0f, RunSpeedEnvelope - speed) / BaseRunAcceleration);
-        float accelerationDistance = CalculateBaseJumpHorizontalDistance(
-            speed, ticksToLaunchSpeed);
-        return Math.Max(windowEntryDistance, accelerationDistance);
-    }
+        => GenuineClientSteering.CalculateRunUpLaunchOffset(
+            runUpDistance,
+            initialHorizontalSpeed,
+            BaseRunAcceleration,
+            RunSpeedEnvelope,
+            MinimumRunUpLaunchSpeed,
+            GenuineClientSteering.RunUpLaunchTolerancePixels);
 
     private static float CalculateRunUpDistance(Node from, Node to)
     {
-        if (from.Rope || from.Slope)
+        if (from.Rope)
             return 0f;
 
         float horizontal = Math.Abs(to.X - from.X);
@@ -1488,33 +1455,90 @@ internal static class SurfaceNavigator
         if (horizontal < 72f && rise < 64f)
             return 0f;
 
-        // A naked character needs a real acceleration corridor. Small markers
-        // can be reached before the client reaches launch speed, so long jumps
-        // use a full 48px run-up; short/high jumps may still launch from rest.
-        return horizontal >= 72f ? 48f : 0f;
+        // Slope support is a valid runway when its contour remains clear and
+        // supported for the complete acceleration segment.
+        return horizontal >= 72f ? MaximumRunUpDistance : 0f;
+    }
+
+    private static bool TryBuildSupportedRunUpPose(
+        Player player,
+        NavigationMap map,
+        Node from,
+        float direction,
+        float distance,
+        out Node launch,
+        out string rejection)
+    {
+        launch = from;
+        rejection = string.Empty;
+        if (distance <= 0.01f)
+            return true;
+        if (from.Rope || direction == 0f)
+        {
+            rejection = "run-up requires a grounded non-rope surface";
+            return false;
+        }
+
+        int samples = Math.Max(1, (int)Math.Ceiling(distance / 4f));
+        float previousFootY = from.FootY;
+        for (int i = 1; i <= samples; i++)
+        {
+            float x = from.X + direction * distance * (i / (float)samples);
+            float footY = HighestSurfaceUnderHitbox(
+                map, x, player.width, previousFootY);
+            if (!float.IsFinite(footY) ||
+                Math.Abs(footY - previousFootY) > WalkHeightDelta + 4f)
+            {
+                rejection = $"support contour discontinuity at x={x:0.0}";
+                return false;
+            }
+
+            FindSupportTile(
+                map, x, footY, player.width,
+                out int supportX, out int supportY,
+                out bool platform, out bool slope);
+            var candidate = new Node(
+                x, footY, supportX, supportY, platform, false, slope);
+            if (!PoseClear(
+                    player, map, candidate.X, candidate.FootY,
+                    candidate.SupportX, candidate.SupportY) ||
+                !HasStableSupport(player, map, candidate))
+            {
+                rejection = $"no stable support at x={x:0.0} foot={footY:0.0}";
+                return false;
+            }
+
+            launch = candidate;
+            previousFootY = footY;
+        }
+
+        return true;
     }
 
     private static List<SurfaceWaypoint> Reconstruct(
+        Player player,
+        NavigationMap map,
         List<Node> nodes,
         int[] parents,
         SurfaceMoveKind[] parentMoves,
-        int goalIndex)
+        int goalIndex,
+        float initialVelocityX)
     {
-        var reversed = new List<(Node node, Node source, SurfaceMoveKind move)>();
+        var reversed = new List<(Node node, Node source, int sourceIndex, SurfaceMoveKind move)>();
         int index = goalIndex;
         while (index > 0)
         {
             int parent = parents[index];
             if (parent < 0)
                 return new List<SurfaceWaypoint>();
-            reversed.Add((nodes[index], nodes[parent], parentMoves[index]));
+            reversed.Add((nodes[index], nodes[parent], parent, parentMoves[index]));
             index = parent;
         }
         reversed.Reverse();
 
         // Collapse straight walking runs but preserve every physically distinct
-        // transition. Long jumps gain an explicit run-up target so the controller
-        // accelerates with the vanilla client before requesting the jump key.
+        // transition. Each jump keeps the exact supported launch pose validated
+        // by the graph, including the actual foot contour on a slope.
         var result = new List<SurfaceWaypoint>();
         for (int i = 0; i < reversed.Count; i++)
         {
@@ -1530,9 +1554,16 @@ internal static class SurfaceNavigator
                 float runUp = CalculateRunUpDistance(current.source, current.node);
                 if (runUp > 0f)
                 {
-                    float launchX = current.source.X +
-                        Math.Sign(current.node.X - current.source.X) * runUp;
-                    result.Add(new SurfaceWaypoint(launchX, current.source.FootY, SurfaceMoveKind.RunUp));
+                    int direction = Math.Sign(current.node.X - current.source.X);
+                    float liveSpeed = current.sourceIndex == 0
+                        ? Math.Clamp(Math.Max(0f, initialVelocityX * direction), 0f, RunSpeedEnvelope)
+                        : 0f;
+                    float launchOffset = CalculateEarliestRunUpLaunchOffset(runUp, liveSpeed);
+                    if (TryBuildSupportedRunUpPose(
+                        player, map, current.source, direction, launchOffset,
+                        out Node launch, out _))
+                        result.Add(new SurfaceWaypoint(
+                            launch.X, launch.FootY, SurfaceMoveKind.RunUp));
                 }
                 result.Add(new SurfaceWaypoint(current.node.X, current.node.FootY, SurfaceMoveKind.Jump));
             }
