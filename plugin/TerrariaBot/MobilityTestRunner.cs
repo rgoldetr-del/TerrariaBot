@@ -872,15 +872,23 @@ internal static class MobilityTestRunner
             centerX,
             centerY,
             grounded,
-            jumpRequested: next.MoveKind == SurfaceMoveKind.Jump);
+            jumpRequested: GenuineClientSteering.ShouldRequestWaypointJump(
+                next.MoveKind == SurfaceMoveKind.Jump,
+                grounded,
+                next.CenterX - centerX,
+                next.FootY - feetY));
 
         if (next.MoveKind == SurfaceMoveKind.Climb)
+        {
+            float climbTargetCenterY = GenuineClientSteering.GetClimbSteeringTargetCenterY(
+                next.FootY, player.height, next.CenterX - centerX);
             input = input with
             {
-                Up = next.FootY - player.height * 0.5f < centerY,
-                Down = next.FootY - player.height * 0.5f > centerY,
+                Up = climbTargetCenterY < centerY,
+                Down = climbTargetCenterY > centerY,
                 Jump = false
             };
+        }
 
         return input;
     }
@@ -901,12 +909,16 @@ internal static class MobilityTestRunner
         float arrivalTolerance = waypoint.MoveKind == SurfaceMoveKind.Climb
             ? GenuineClientSteering.ClimbHorizontalArrivalTolerance
             : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
-        float targetCenterY = waypoint.FootY - player.height * 0.5f;
+        float targetCenterY = waypoint.MoveKind == SurfaceMoveKind.Climb
+            ? GenuineClientSteering.GetClimbSteeringTargetCenterY(
+                waypoint.FootY, player.height, dx)
+            : waypoint.FootY - player.height * 0.5f;
         bool walkingOffEdge = waypoint.MoveKind == SurfaceMoveKind.Fall &&
             GenuineClientSteering.ShouldWalkOffEdgeForFall(
                 grounded, centerY, targetCenterY, dx);
         bool landingPending = waypoint.MoveKind == SurfaceMoveKind.Jump &&
-            Math.Abs(targetCenterY - centerY) > 12f;
+            GenuineClientSteering.IsJumpLandingPending(
+                targetCenterY - centerY, player.velocity.Y);
         float stopDistance = walkingOffEdge
             ? 0f
             : GenuineClientSteering.GetWaypointSteeringStopDistance(
