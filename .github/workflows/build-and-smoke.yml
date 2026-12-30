@@ -33,6 +33,7 @@ jobs:
             'scripts/start-terrariabot.ps1',
             'scripts/install-terrariabot-shortcut.ps1',
             'scripts/update-build-deploy.ps1',
+            'scripts/test-client-adapter.ps1',
             'tests/run-engine-api-probe.ps1',
             'tests/inspect-engine-api.ps1',
             'tests/extract-client-input-lifecycle.ps1',
@@ -46,6 +47,28 @@ jobs:
               $errors | Format-List *
               throw "PowerShell parser reported errors in $path"
             }
+          }
+
+          $orchestrator = Get-Content 'scripts/update-build-deploy.ps1' -Raw
+          foreach ($required in @(
+            'function Get-PanelManagedTShockProcess {',
+            'function Ensure-ControlPanelOpen {',
+            'function Invoke-PanelRestCommand {',
+            'function Invoke-VanillaMobilityTestsThroughPanel {',
+            'test-client-adapter.ps1',
+            'tests\\run-engine-api-probe.ps1',
+            'tests\\inspect-engine-api.ps1',
+            'AutoStart',
+            '/bot mobility start',
+            '/bot mobility stop',
+            'TerrariaBotTest.wld'
+          )) {
+            if (-not $orchestrator.Contains($required)) {
+              throw "Unified update/test script is missing required orchestration marker: $required"
+            }
+          }
+          if ($orchestrator -match 'Start-Process[^\r\n]*TShock\\Server|Start-CapturedProcess[^\r\n]*TShock\\Server') {
+            throw 'Unified script must not start TShock directly; server lifecycle belongs to the Control Panel.'
           }
 
           $panel = Get-Content 'scripts/terrariabot-control-panel.ps1' -Raw
