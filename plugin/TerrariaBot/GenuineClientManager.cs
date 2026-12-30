@@ -752,36 +752,52 @@ internal static class GenuineClientManager
             : $"[genuine-client] route planned name='{entry.Name}' kind='{kind}' points={path.Count} waypoints={compactedPath!.Count} from=({startX},{startY}) to=({target.X},{target.Y})");
     }
 
-    private static List<Microsoft.Xna.Framework.Point>? FindApproachPath(
+    internal static List<Microsoft.Xna.Framework.Point>? FindApproachPath(
         Player player,
         Microsoft.Xna.Framework.Point start,
         Microsoft.Xna.Framework.Point target)
     {
-        var candidates = new List<Microsoft.Xna.Framework.Point>(8)
-        {
-            new(target.X - 1, target.Y),
-            new(target.X + 1, target.Y),
-            new(target.X, target.Y - 1),
-            new(target.X, target.Y + 1),
-            new(target.X - 1, target.Y - 1),
-            new(target.X + 1, target.Y - 1),
-            new(target.X - 1, target.Y + 1),
-            new(target.X + 1, target.Y + 1)
-        };
-        candidates = candidates
-            .Where(p => WorldGen.InWorld(p.X, p.Y, 2))
-            .OrderBy(p => Math.Abs(p.X - start.X) + Math.Abs(p.Y - start.Y))
-            .ToList();
+        // The target is the resource tile, not a place where the player's body
+        // can stand. Search nearby grounded stances inside the tool's 7-tile reach.
+        // Horizontal offsets of at least two tiles keep the player hitbox clear
+        // of a full solid resource block; vertical offsets cover tree trunks,
+        // ore seams and resources above/below the current floor.
+        const int interactionReachTiles = 7;
+        const int minimumHorizontalOffset = 2;
+        const int maximumHorizontalOffset = 3;
 
-        List<Microsoft.Xna.Framework.Point>? best = null;
-        foreach (Microsoft.Xna.Framework.Point candidate in candidates)
+        var candidates = new List<Microsoft.Xna.Framework.Point>(4 * 15);
+        for (int dx = -maximumHorizontalOffset; dx <= maximumHorizontalOffset; dx++)
+        {
+            if (Math.Abs(dx) < minimumHorizontalOffset)
+                continue;
+
+            for (int dy = -interactionReachTiles; dy <= interactionReachTiles; dy++)
+            {
+                int x = target.X + dx;
+                int y = target.Y + dy;
+                if (!WorldGen.InWorld(x, y, 2))
+                    continue;
+
+                candidates.Add(new Microsoft.Xna.Framework.Point(x, y));
+            }
+        }
+
+        // Prefer a stance close to the client, with minimal vertical displacement.
+        // Try a bounded number of candidates so a blocked resource cannot cause
+        // dozens of expensive full A* searches on every retry.
+        foreach (Microsoft.Xna.Framework.Point candidate in candidates
+                     .OrderBy(p => Math.Abs(p.X - start.X) + Math.Abs(p.Y - start.Y))
+                     .ThenBy(p => Math.Abs(p.Y - start.Y))
+                     .Take(24))
         {
             List<Microsoft.Xna.Framework.Point>? path =
                 PathFinder.FindPath(player, start, candidate, allowDigging: false);
-            if (path != null && (best == null || path.Count < best.Count))
-                best = path;
+            if (path != null && path.Count > 0)
+                return path;
         }
-        return best;
+
+        return null;
     }
 
     private static AdapterInput SteerToward(
