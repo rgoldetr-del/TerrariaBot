@@ -8,6 +8,7 @@ internal static class Program
         {
             RunSelfTest();
             RunJumpPhysicsModelSelfTest();
+            RunJumpHorizontalReachSelfTest();
             RunNavigationGeometrySelfTest();
             RunGatherSurfaceApproachSelfTest();
             RunSurfaceNavigationSelfTest();
@@ -175,6 +176,43 @@ internal static class Program
     {
         Require(Math.Abs(SurfaceNavigator.BaseJumpHeightPixels - 98.07f) < 0.001f,
             "the discrete vanilla base-jump phases (16 held ticks, then 11 gravity ticks) must sum to 98.07px");
+    }
+
+    private static void RunJumpHorizontalReachSelfTest()
+    {
+        float fromRest = SurfaceNavigator.CalculateBaseJumpHorizontalDistance(0f, 31f);
+        float fromLaunchSpeed = SurfaceNavigator.CalculateBaseJumpHorizontalDistance(2.5f, 31f);
+        Require(Math.Abs(fromRest - 39.68f) < 0.001f,
+            "a jump without a run-up must use vanilla 0.08px/tick² acceleration from rest (39.68px in 31 frames)");
+        Require(Math.Abs(fromLaunchSpeed - 77.5f) < 0.001f,
+            "a validated 2.5px/tick run-up launch must retain the conservative constant-speed reach envelope");
+
+        // A bare character at rest cannot jump diagonally across this gap while
+        // rising almost six tiles: the vertical flight is only about 30 frames,
+        // and horizontal acceleration covers less than 40px. The previous
+        // dx/2.5 shortcut incorrectly admitted this 64px transition.
+        ResetSurfaceWorld();
+        Terraria.Main.tileSolidTop[2] = true;
+        for (int x = 0; x <= 19; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        for (int x = 24; x <= 30; x++)
+            Terraria.Main.tile[x, 34] = new Terraria.Tile { type = 2, HasTile = true };
+
+        var player = PlayerOnFloor(19, 40);
+        float targetCenterX = 23 * 16f + 8f;
+        float targetCenterY = 34 * 16f - player.height * 0.5f;
+        var fromRestRoute = SurfaceNavigator.FindRoute(
+            player, player.position.X, player.position.Y, 0f, 0f,
+            targetCenterX, targetCenterY, 12f, 16f);
+        Require(fromRestRoute == null,
+            "surface graph must reject a 64px near-maximum-rise jump from rest when vanilla air acceleration can cover only about 40px");
+
+        var launchedRoute = SurfaceNavigator.FindRoute(
+            player, player.position.X, player.position.Y, 2.5f, 0f,
+            targetCenterX, targetCenterY, 12f, 16f);
+        Require(launchedRoute != null &&
+                launchedRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
+            "the same short jump may be admitted when live telemetry confirms the required horizontal launch speed");
     }
 
     private static void RunGatherSurfaceApproachSelfTest()
