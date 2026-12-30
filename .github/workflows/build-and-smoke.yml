@@ -67,7 +67,7 @@ jobs:
             'function Acquire-TShockStartLease {',
             '[System.IO.FileShare]::None)',
             'function Test-TShockServerLogAvailable {',
-            "Join-Path $script:ServerRoot 'ServerLog.txt'",
+            "'ServerLog.txt'",
             'if (-not (Test-TShockServerLogAvailable)) {',
             'Release-TShockStartLease'
           )) {
