@@ -330,13 +330,15 @@ internal static class SurfaceNavigator
             return true;
         }
 
-        if (dy < -8f && -dy <= MaxJumpHeight &&
+        // Jump edges may land higher, level with, or slightly below the launch
+        // surface. Same-height jumps are essential for crossing gaps and blocks.
+        if (dy <= 8f && dy >= -MaxJumpHeight &&
             Math.Abs(dx) <= MaxJumpHorizontal &&
             CanJump(player, map, from, to, liveVelocityX))
         {
             move = SurfaceMoveKind.Jump;
             float launchPenalty = Math.Abs(liveVelocityX) < 1.5f && Math.Abs(dx) > 48f ? 12f : 0f;
-            cost = 24f + Math.Abs(dx) / 8f + (-dy) / 10f + launchPenalty;
+            cost = 24f + Math.Abs(dx) / 8f + Math.Max(0f, -dy) / 10f + launchPenalty;
             return true;
         }
 
