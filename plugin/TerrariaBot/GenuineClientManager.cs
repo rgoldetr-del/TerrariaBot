@@ -922,6 +922,16 @@ internal static class GenuineClientManager
             player.width, 4);
     }
 
+    private static bool TryReadFightTarget(string arg, out int npcSlot, out int npcType, out int weaponSlot)
+    {
+        npcSlot = npcType = weaponSlot = 0;
+        string[] parts = (arg ?? string.Empty).Split(',');
+        return parts.Length >= 11 &&
+               int.TryParse(parts[0], out npcSlot) &&
+               int.TryParse(parts[1], out npcType) &&
+               int.TryParse(parts[2], out weaponSlot) && weaponSlot is >= 0 and <= 9;
+    }
+
     private static bool TryReadGatherTool(string arg, out int toolSlot)
     {
         toolSlot = 0;
