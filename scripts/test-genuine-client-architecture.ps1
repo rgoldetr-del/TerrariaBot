@@ -225,6 +225,7 @@ try {
     }
 
     $needs = Get-Content 'plugin/TerrariaBot/NeedsDriver.cs' -Raw
+    $manualRoute = Get-Content 'plugin/TerrariaBot/ManualRouteRunner.cs' -Raw
     if ($needs -notmatch 'FindSurfaceRouteToTile' -or
         $needs -notmatch 'NavigationBlockedUntilTicks' -or
         $needs -notmatch 'NavigationBlockedBackoffTicks = 60 \* 60' -or
@@ -234,7 +235,9 @@ try {
         $needs -notmatch 'SurfaceNavigator\.FindRoute' -or
         $needs -match 'PathFinder\.' -or
         $needs -notmatch 'scanStep = tileType == TileID\.Trees \? 1 : 4' -or
-        $needs -notmatch 'GroupBy\(candidate => candidate\.X\)') {
+        $needs -notmatch 'GroupBy\(candidate => candidate\.X\)' -or
+        $needs -notmatch 'ManualRouteRunner\.ControlsBot\(name\)' -or
+        $manualRoute -notmatch 'internal static bool ControlsBot\(string name\)') {
         throw 'Autonomous exploration, retreat and resource selection must use the same surface graph, and tree scans must not skip one-tile trunks or retest the same trunk repeatedly.'
     }
 
@@ -255,11 +258,14 @@ try {
     $manager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
     if ($steering -notmatch 'RunUpLaunchTolerancePixels = 18f' -or
+        $steering -notmatch 'CalculateRunUpLaunchOffset' -or
+        $steering -notmatch 'ticksToLaunchSpeed' -or
+        $steering -notmatch 'CalculateRunDistance' -or
         $surfaceNavigator -notmatch 'CalculateEarliestRunUpLaunchOffset' -or
-        $surfaceNavigator -notmatch 'runUpLaunchOffset' -or
-        $surfaceNavigator -notmatch 'ticksToLaunchSpeed' -or
-        $surfaceNavigator -notmatch 'CanWalk\(player, map, from, launch\)') {
-        throw 'Run-up jump planning must account for both the launch window and acceleration distance, and validate support to the actual launch point.'
+        $surfaceNavigator -notmatch 'TryBuildSupportedRunUpPose' -or
+        $surfaceNavigator -notmatch 'HasStableSupport\(player, map, candidate\)' -or
+        $surfaceNavigator -notmatch 'MaximumRunUpDistance = 48f') {
+        throw 'Run-up jump planning must account for the launch window and acceleration distance, then validate the complete supported contour to the actual launch point.'
     }
     foreach ($required in @(
         'SurfaceMoveKind\.RunUp',
@@ -277,7 +283,8 @@ try {
         'BaseRunAcceleration = 0\.08f',
         'CalculateBaseJumpHorizontalDistance',
         'availableHorizontalDistance',
-        'RunSpeedEnvelope = GenuineClientSteering\.MinimumRunUpLaunchSpeed',
+        'RunSpeedEnvelope = 3f',
+        'MinimumRunUpLaunchSpeed = GenuineClientSteering\.MinimumRunUpLaunchSpeed',
         'MaxFallSpeed = 10f',
         'MaxFallFrames = 90f',
         'MaxSafeDrop = 320f',
