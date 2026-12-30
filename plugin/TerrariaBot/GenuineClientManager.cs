@@ -704,7 +704,9 @@ internal static class GenuineClientManager
             SurfaceWaypoint waypoint = entry.Route[entry.RouteIndex];
             float dx = waypoint.CenterX - clientCenterX;
             float dy = waypoint.FootY - clientFeetY;
-            float horizontalTolerance = waypoint.MoveKind == SurfaceMoveKind.RunUp ? 10f : 14f;
+            float horizontalTolerance = waypoint.MoveKind == SurfaceMoveKind.RunUp
+                ? 10f
+                : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
             float verticalTolerance = waypoint.MoveKind is SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough
                 ? 12f : 8f;
 
@@ -929,7 +931,7 @@ internal static class GenuineClientManager
         float dx = targetX - clientCenterX;
         float effectiveStopDistance = moveKind == SurfaceMoveKind.RunUp
             ? 0f
-            : GenuineClientSteering.GetBrakingStopDistance(
+            : GenuineClientSteering.GetWaypointBrakingStopDistance(
                 horizontalStopDistance, dx, clientVelocityX);
         int direction = Math.Abs(dx) <= effectiveStopDistance ? 0 : dx > 0f ? 1 : -1;
         // The surface graph has already classified this transition. A walk

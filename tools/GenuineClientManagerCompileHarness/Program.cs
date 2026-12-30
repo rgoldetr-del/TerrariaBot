@@ -106,6 +106,28 @@ internal static class Program
         Require(GenuineClientSteering.GetBrakingStopDistance(20f, 80f, 4f) < 80f,
             "braking margin must not stop the player too early on a long segment");
 
+        float stalledWaypointStop = GenuineClientSteering.GetWaypointBrakingStopDistance(
+            18f, 16.8f, 0f);
+        Require(stalledWaypointStop < 16.8f &&
+                stalledWaypointStop == GenuineClientSteering.WaypointHorizontalArrivalTolerance - 1f,
+            "a stopped player 16.8px from a waypoint must not sit inside an 18px braking dead zone outside the 14px arrival envelope");
+        GenuineSteeringPlan stalledWaypointRecovery = GenuineClientSteering.Compute(
+            100f, 116.8f, 0f, stalledWaypointStop,
+            grounded: true, now, empty);
+        Require(stalledWaypointRecovery.Input.Right,
+            "the controller must keep driving toward an unconsumed waypoint when horizontal progress has stopped");
+
+        float lowSpeedWaypointStop = GenuineClientSteering.GetWaypointBrakingStopDistance(
+            18f, 16.8f, 0.4f);
+        Require(lowSpeedWaypointStop < 16.8f,
+            "a nearly stationary player must also escape the waypoint dead zone");
+
+        float movingWaypointStop = GenuineClientSteering.GetWaypointBrakingStopDistance(
+            18f, 30f, 4f);
+        Require(movingWaypointStop == GenuineClientSteering.GetBrakingStopDistance(18f, 30f, 4f) &&
+                movingWaypointStop > 30f,
+            "momentum-based braking must remain enabled while the player is moving toward the waypoint");
+
         Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, 2.0f, 1, grounded: true),
             "a run-up must not launch before reaching the required horizontal speed");
         Require(GenuineClientSteering.IsRunUpReady(8f, 0f, 2.6f, 1, grounded: true),

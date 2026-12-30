@@ -24,6 +24,8 @@ internal static class GenuineClientSteering
     private const float MinimumRunUpLaunchSpeed = 2.5f;
     private const float RunUpLaunchTolerance = 18f;
     private const float RunUpOvershootTolerance = 6f;
+    internal const float WaypointHorizontalArrivalTolerance = 14f;
+    private const float MinimumTowardSpeedForBraking = 0.65f;
     internal const int MaxRoutePlanFailures = 3;
     internal const int MaxStuckRouteReplans = 4;
 
@@ -138,6 +140,29 @@ internal static class GenuineClientSteering
         float velocityTowardTarget = horizontalVelocity * Math.Sign(deltaX);
         float brakingMargin = Math.Min(28f, Math.Max(0f, velocityTowardTarget) * 4f);
         return baseStopDistance + brakingMargin;
+    }
+
+    internal static float GetWaypointBrakingStopDistance(
+        float baseStopDistance,
+        float deltaX,
+        float horizontalVelocity)
+    {
+        float brakingDistance = GetBrakingStopDistance(
+            baseStopDistance, deltaX, horizontalVelocity);
+        float velocityTowardTarget = horizontalVelocity * Math.Sign(deltaX);
+
+        // Preserve momentum-based braking while moving toward the waypoint. If
+        // horizontal progress has stalled outside its arrival envelope, however,
+        // the braking radius must shrink below that envelope so the controller
+        // cannot remain idle just short of consuming the waypoint.
+        if (Math.Abs(deltaX) > WaypointHorizontalArrivalTolerance &&
+            velocityTowardTarget <= MinimumTowardSpeedForBraking)
+        {
+            float recoverableStopDistance = WaypointHorizontalArrivalTolerance - 1f;
+            return Math.Min(brakingDistance, recoverableStopDistance);
+        }
+
+        return brakingDistance;
     }
 
     internal static bool ShouldSelectHotbar(
