@@ -35,6 +35,7 @@ namespace TerrariaBot.ClientAdapter
         private static int _loginEligibleTicks;
         private static bool _loginCommandHandled;
         private static bool _loginApiFailureLogged;
+        private static bool _loginWrongCharacterLogged;
         private const int AutoLoginDelayTicks = 90;
         // Give Terraria's menu/content initialization time to finish before using
         // UICharacterCreation and Item.SetDefaults through its native UI path.
@@ -633,9 +634,26 @@ namespace TerrariaBot.ClientAdapter
             {
                 _loginEligibleTicks = 0;
                 _loginCommandHandled = false;
+                _loginWrongCharacterLogged = false;
                 return;
             }
 
+            if (!string.Equals(
+                    snapshot.PlayerName,
+                    _config.CharacterName,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                _loginEligibleTicks = 0;
+                if (!_loginWrongCharacterLogged)
+                {
+                    Log.Write("autologin_wait reason=player_name_mismatch expected=" +
+                              _config.CharacterName + " actual=" + (snapshot.PlayerName ?? string.Empty));
+                    _loginWrongCharacterLogged = true;
+                }
+                return;
+            }
+
+            _loginWrongCharacterLogged = false;
             _loginEligibleTicks++;
             if (_loginEligibleTicks < AutoLoginDelayTicks)
                 return;
