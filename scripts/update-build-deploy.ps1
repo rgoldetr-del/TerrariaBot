@@ -10,12 +10,17 @@ param(
     [switch]$SkipBackup,
     [switch]$SkipMobilityTests,
     [switch]$MobilityOnly,
+    [switch]$PreviewMobilityFixtures,
     [ValidateRange(1, 60)]
     [int]$MobilityTimeoutMinutes = 15
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+
+if ($PreviewMobilityFixtures -and ($SkipMobilityTests -or $MobilityOnly)) {
+    throw "-PreviewMobilityFixtures cannot be combined with -SkipMobilityTests or -MobilityOnly."
+}
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $git = Get-Command git -ErrorAction Stop
@@ -417,7 +422,12 @@ function Invoke-VanillaMobilityTestsThroughPanel {
     Write-Host ''
     Write-Host 'В панели управления включи переключатель «TShock · 127.0.0.1:7777».' -ForegroundColor Yellow
     Write-Host 'Сервер будет запущен самой панелью на отдельном мире TerrariaBotTest.wld.'
-    Write-Host 'Не запускай обычного бота и не подключай игроков к тестовому серверу.' -ForegroundColor Yellow
+    if ($PreviewMobilityFixtures) {
+        Write-Host 'Витрина строится на пустом сервере; после подтверждения можно подключить игрока только для осмотра.' -ForegroundColor Yellow
+    }
+    else {
+        Write-Host 'Не запускай обычного бота и не подключай игроков к тестовому серверу.' -ForegroundColor Yellow
+    }
 
     $server = $null
     $startupDeadline = (Get-Date).AddMinutes(10)
@@ -460,6 +470,50 @@ function Invoke-VanillaMobilityTestsThroughPanel {
     }
     if (-not $serverReady) {
         throw "Панель запустила TShock PID=$($server.ProcessId), но в логе не появился маркер готовности [TerrariaBot] tick=1. См. $panelServerLog"
+    }
+
+    if ($PreviewMobilityFixtures) {
+        $previewResponse = Invoke-PanelRestCommand -Server $server -Command '/bot mobility preview'
+        if (-not $previewResponse.Success) {
+            throw "REST-команда построения mobility preview отклонена (HTTP $($previewResponse.StatusCode)): $($previewResponse.Body) $($previewResponse.Error)"
+        }
+
+        $previewDeadline = (Get-Date).AddSeconds(45)
+        $previewBuilt = $false
+        $previewResult = $null
+        while ((Get-Date) -lt $previewDeadline) {
+            if ($serverProcess.HasExited) {
+                throw "TShock PID=$($server.ProcessId) завершился при построении mobility preview."
+            }
+            if (Test-Path -LiteralPath $panelServerLog -PathType Leaf) {
+                $logText = [System.IO.File]::ReadAllText($panelServerLog)
+                $previewMatch = [regex]::Match(
+                    $logText,
+                    "\[mobility-test\]\s+command='preview'\s+result='(?<result>[^']*)'"
+                )
+                if ($previewMatch.Success) {
+                    $previewResult = $previewMatch.Groups['result'].Value
+                    if ($previewResult -notmatch '^visual preview built in TerrariaBotTest') {
+                        throw "Mobility preview refused: $previewResult"
+                    }
+                    $previewBuilt = $true
+                    break
+                }
+            }
+            Start-Sleep -Seconds 1
+        }
+
+        if (-not $previewBuilt) {
+            throw "Команда /bot mobility preview отправлена, но подтверждение плагина не появилось в логе $panelServerLog."
+        }
+
+        Write-Host ''
+        Write-Host 'Визуальная витрина M040/M041 построена; автоматическое движение не запускалось.' -ForegroundColor Green
+        Write-Host $previewResult -ForegroundColor Cyan
+        Write-Host 'Теперь можно подключиться к TerrariaBotTest и осмотреть обе трассы.' -ForegroundColor Green
+        Write-Host 'Для очистки отключи всех игроков и выполни /bot mobility preview clear в TShock REST/консоли.' -ForegroundColor Yellow
+        Write-Host 'TShock оставлен запущенным под управлением панели.' -ForegroundColor Green
+        return
     }
 
     $startResponse = Invoke-PanelRestCommand -Server $server -Command '/bot mobility start'
