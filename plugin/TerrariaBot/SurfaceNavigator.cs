@@ -475,12 +475,25 @@ internal static class SurfaceNavigator
 
             int samples = Math.Max(12, (int)Math.Ceiling(Math.Max(horizontalFrames, descendingTime)));
             bool clear = true;
+            float previousFootY = launch.FootY;
             for (int i = 1; i <= samples; i++)
             {
                 float u = i / (float)samples;
                 float x = Lerp(launch.X, to.X, u);
                 float footY = Lerp(launch.FootY, to.FootY, u) -
                               4f * arcExtra * u * (1f - u);
+
+                // Platforms can be passed while rising, but the first platform
+                // crossed while descending catches the player. Do not route to a
+                // lower landing through an intermediate one-way platform.
+                if (CrossesOneWayPlatform(
+                    map, x, player.width, previousFootY, footY,
+                    from.FootY, to.FootY))
+                {
+                    clear = false;
+                    break;
+                }
+
                 FindSupportTile(map, x, footY, player.width,
                     out int supportX, out int supportY, out _, out _);
                 if (i < samples * 0.18f)
@@ -499,6 +512,7 @@ internal static class SurfaceNavigator
                     clear = false;
                     break;
                 }
+                previousFootY = footY;
             }
 
             arcClear = clear;
@@ -525,11 +539,17 @@ internal static class SurfaceNavigator
             return false;
 
         int samples = Math.Max(8, (int)Math.Ceiling(frames));
+        float previousFootY = from.FootY;
         for (int i = 1; i <= samples; i++)
         {
             float u = i / (float)samples;
             float x = Lerp(from.X, to.X, u);
             float footY = from.FootY + drop * u * u;
+            if (CrossesOneWayPlatform(
+                map, x, player.width, previousFootY, footY,
+                from.FootY, to.FootY))
+                return false;
+
             FindSupportTile(map, x, footY, player.width,
                 out int supportX, out int supportY, out _, out _);
             if (i < samples * 0.12f)
@@ -545,9 +565,51 @@ internal static class SurfaceNavigator
 
             if (!PoseClear(player, map, x, footY, supportX, supportY))
                 return false;
+            previousFootY = footY;
         }
 
         return HasStableSupport(player, map, to);
+    }
+
+    private static bool CrossesOneWayPlatform(
+        NavigationMap map,
+        float centerX,
+        int playerWidth,
+        float previousFootY,
+        float currentFootY,
+        float allowedSourceY,
+        float allowedTargetY)
+    {
+        if (currentFootY <= previousFootY + 0.001f)
+            return false;
+
+        float left = centerX - playerWidth * 0.5f;
+        float right = centerX + playerWidth * 0.5f;
+        int minX = (int)Math.Floor(left / 16f);
+        int maxX = (int)Math.Floor((right - 0.001f) / 16f);
+        int minY = (int)Math.Floor((previousFootY + 0.001f) / 16f);
+        int maxY = (int)Math.Floor((currentFootY + 0.001f) / 16f);
+
+        for (int x = minX; x <= maxX; x++)
+        {
+            for (int y = minY; y <= maxY; y++)
+            {
+                NavigationTile tile = map.Get(x, y);
+                if (!tile.IsPlatform)
+                    continue;
+
+                float surfaceY = y * 16f;
+                if (Math.Abs(surfaceY - allowedSourceY) <= 2f ||
+                    Math.Abs(surfaceY - allowedTargetY) <= 2f)
+                    continue;
+
+                float tileLeft = x * 16f;
+                if (right > tileLeft && left < tileLeft + 16f)
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool CanClimb(NavigationMap map, Node from, Node to)
