@@ -50,6 +50,7 @@ internal static class Program
         new("Terraria.ID.MessageID", "network packet identifiers"),
         new("Terraria.GameInput.PlayerInput", "client input sampling"),
         new("Terraria.GameInput.Triggers", "client control trigger state"),
+        new("Terraria.GameInput.TriggersPack", "trigger collection reset and key state"),
         new("Terraria.ID.ItemID", "item identifiers"),
         new("Terraria.ID.NPCID", "NPC identifiers")
     ];
@@ -282,6 +283,17 @@ internal static class Program
         var targets = new HashSet<string>(StringComparer.Ordinal)
         {
             "Terraria.Main::DoUpdate",
+            "Terraria.Main::DoUpdate_HandleInput",
+            "Terraria.Main::mfwh_DoUpdate_HandleInput",
+            "Terraria.Main::.cctor",
+            "Terraria.Main::.ctor",
+            "Terraria.Player::.ctor",
+            "Terraria.NPC::.ctor",
+            "Terraria.Projectile::.ctor",
+            "Terraria.Item::.ctor",
+            "Terraria.GameInput.PlayerInput::.cctor",
+            "Terraria.GameInput.TriggersPack::Reset",
+            "Terraria.GameInput.TriggersPack::.cctor",
             "Terraria.Main::DoUpdateInWorld",
             "Terraria.Main::DoUpdateInWorld_Inner",
             "Terraria.Main::UpdateWorld_Players",
@@ -307,7 +319,30 @@ internal static class Program
                 bool isPlayerInputUpdate =
                     type.FullName == "Terraria.GameInput.PlayerInput" &&
                     method.Name.Contains("Update", StringComparison.OrdinalIgnoreCase);
-                if ((!targets.Contains(key) && !isPlayerInputUpdate) || !method.HasBody)
+                bool isMainUpdatePipeline =
+                    type.FullName == "Terraria.Main" &&
+                    (method.Name.StartsWith("DoUpdate", StringComparison.OrdinalIgnoreCase) ||
+                     method.Name.StartsWith("mfwh_DoUpdate", StringComparison.OrdinalIgnoreCase));
+                bool isMainTickHookInvoker =
+                    type.FullName == "Terraria.Main" &&
+                    method.HasBody &&
+                    method.Body.Instructions.Any(instruction =>
+                        instruction.Operand is FieldReference field &&
+                        (field.Name.Contains("OnTickForInternalCodeOnly", StringComparison.Ordinal) ||
+                         field.Name.Contains("OnTickForThirdPartySoftwareOnly", StringComparison.Ordinal)));
+                bool isGameTypeInitializer =
+                    method.Name == ".cctor" &&
+                    (type.FullName == "Terraria.Main" ||
+                     type.FullName == "Terraria.Player" ||
+                     type.FullName == "Terraria.NPC" ||
+                     type.FullName == "Terraria.Projectile" ||
+                     type.FullName == "Terraria.Item" ||
+                     type.FullName == "Terraria.GameInput.PlayerInput" ||
+                     type.FullName == "Terraria.GameInput.TriggersPack");
+
+                if ((!targets.Contains(key) && !isPlayerInputUpdate &&
+                     !isMainUpdatePipeline && !isMainTickHookInvoker && !isGameTypeInitializer) ||
+                    !method.HasBody)
                     continue;
 
                 string[] instructions = method.Body.Instructions
