@@ -1151,7 +1151,7 @@ internal static class GenuineClientManager
             $"inputMode={adapterInputMode} cursorBusy={adapterCursorIsBusy} " +
             $"trigger=(L:{adapterTriggerLeft},R:{adapterTriggerRight},J:{adapterTriggerJump}) " +
             $"control=(L:{adapterControlLeft},R:{adapterControlRight},J:{adapterControlJump}) " +
-            $"motion=(g:{adapterGravity:0.00},runAcc:{adapterRunAcceleration:0.00},runSlow:{adapterRunSlowdown:0.00},runMax:{adapterMaxRunSpeed:0.00},accMax:{adapterAccRunSpeed:0.00},jumpSpeed:{adapterJumpSpeed:0.00},jumpHeight:{adapterJumpHeight},jumpCounter:{adapterJumpCounter},releaseJump:{adapterReleaseJump},wrongGround:{adapterOnWrongGround},sliding:{adapterSliding}) " +
+            $"motion=(g:{adapterGravity:0.00},runAcc:{adapterRunAcceleration:0.00},runSlow:{adapterRunSlowdown:0.00},runMax:{adapterMaxRunSpeed:0.00},accMax:{adapterAccRunSpeed:0.00},sharedJump=(speed:{adapterJumpSpeed:0.00},height:{adapterJumpHeight}),jumpCounter:{adapterJumpCounter},releaseJump:{adapterReleaseJump},wrongGround:{adapterOnWrongGround},sliding:{adapterSliding}) " +
             $"environment=(wet:{adapterWet},honey:{adapterHoneyWet},lava:{adapterLavaWet},gravDir:{adapterGravDir:0.00})");
     }
 
