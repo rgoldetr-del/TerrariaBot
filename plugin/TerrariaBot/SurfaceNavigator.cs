@@ -1064,7 +1064,13 @@ internal static class SurfaceNavigator
 
     private static bool CanClimb(Player player, NavigationMap map, Node from, Node to)
     {
-        if (Math.Abs(to.X - from.X) > 16f ||
+        // Rope-to-rope edges stay inside one column. Entering or exiting a rope
+        // may need a wider horizontal sweep so the complete player hitbox clears
+        // the side of a one-way platform instead of climbing straight into its
+        // underside. The swept corridor and actual support endpoint remain
+        // mandatory, so this does not permit an unsupported horizontal transfer.
+        float maxHorizontal = from.Rope && to.Rope ? 16f : 40f;
+        if (Math.Abs(to.X - from.X) > maxHorizontal ||
             Math.Abs(to.FootY - from.FootY) > 40f)
             return false;
 
