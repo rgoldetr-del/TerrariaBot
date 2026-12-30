@@ -127,7 +127,7 @@ foreach ($reportPath in $reports) {
     foreach ($body in $initializationBodies) {
         Write-Output ("INIT {0} (code size: {1})" -f $body.Method, $body.CodeSize)
         foreach ($instruction in $body.Instructions) {
-            if ($instruction -match 'call |newobj|ldsfld|stsfld|Texture|Asset|Graphics|Content|Tile|WorldGen|Main::|Player::') {
+            if ($instruction -match 'call |newobj|ldsfld|stsfld|ldc\.r[48]|ldc\.i4|Texture|Asset|Graphics|Content|Tile|WorldGen|Main::|Player::') {
                 Write-Output ("  {0}" -f $instruction)
             }
         }
