@@ -59,6 +59,8 @@ jobs:
             'function Get-ExternalTShockInstanceKey {',
             'if ($script:RetiredExternalServerInstances.ContainsKey($instanceKey)) { continue }',
             'if (-not (Test-ProcessRunning $candidateProcess)) {',
+            'Name=''dotnet.exe''',
+            'TShock\.Server\.dll',
             '$script:RetiredExternalServerInstances[$script:ExternalServerInstanceKey] = $true'
           )) {
             if (-not $panel.Contains($required)) { throw "Control panel is missing exited-process discovery guard: $required" }
