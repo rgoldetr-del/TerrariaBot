@@ -116,6 +116,8 @@ internal static class MobilityTestRunner
         internal int RecoveryReplans;
         internal int WaypointIndex;
         internal int LastProgressTick;
+        internal int LastProgressWaypointIndex = -1;
+        internal float LastBestWaypointDistance = float.PositiveInfinity;
         internal int LastRoutePlanTick;
         internal float LastProgressX;
         internal float LastProgressY;
@@ -573,6 +575,10 @@ internal static class MobilityTestRunner
         session.ExpandedNodes = route?.ExpandedNodes ?? 0;
         session.Waypoints = route?.Waypoints.ToList() ?? [];
         session.RouteIntermediateSegment = route?.IsIntermediateSegment ?? false;
+        session.LastProgressWaypointIndex = 0;
+        session.LastBestWaypointDistance = route != null && session.Waypoints.Count > 0
+            ? GetActiveWaypointDistance(session, player)
+            : float.PositiveInfinity;
 
         if (!scenario.ExpectRoute)
         {
@@ -660,10 +666,13 @@ internal static class MobilityTestRunner
             return;
         }
 
-        float dx = centerX - session.LastProgressX;
-        float dy = feetY - session.LastProgressY;
-        if (dx * dx + dy * dy >= 8f * 8f)
+        float currentWaypointDistance = GetActiveWaypointDistance(session, player);
+        if (session.WaypointIndex != session.LastProgressWaypointIndex ||
+            GenuineClientSteering.IsMeaningfulWaypointProgress(
+                session.LastBestWaypointDistance, currentWaypointDistance))
         {
+            session.LastProgressWaypointIndex = session.WaypointIndex;
+            session.LastBestWaypointDistance = currentWaypointDistance;
             session.LastProgressTick = session.ScenarioTicks;
             session.LastProgressX = centerX;
             session.LastProgressY = feetY;
@@ -858,6 +867,24 @@ internal static class MobilityTestRunner
         return plan.Input;
     }
 
+    private static float GetActiveWaypointDistance(Session session, Player player)
+    {
+        float centerX = player.position.X + player.width * 0.5f;
+        float centerY = player.position.Y + player.height * 0.5f;
+        float targetX = session.GoalX;
+        float targetY = session.GoalY;
+        if (session.WaypointIndex < session.Waypoints.Count)
+        {
+            SurfaceWaypoint waypoint = session.Waypoints[session.WaypointIndex];
+            targetX = waypoint.CenterX;
+            targetY = waypoint.FootY - player.height * 0.5f;
+        }
+
+        float dx = targetX - centerX;
+        float dy = targetY - centerY;
+        return MathF.Sqrt(dx * dx + dy * dy);
+    }
+
     private static bool Replan(Session session)
     {
         Player player = session.Player;
@@ -888,6 +915,10 @@ internal static class MobilityTestRunner
         session.WaypointIndex = 0;
         session.ExpandedNodes = route.ExpandedNodes;
         session.RouteIntermediateSegment = route.IsIntermediateSegment;
+        session.LastProgressWaypointIndex = 0;
+        session.LastBestWaypointDistance = session.Waypoints.Count > 0
+            ? GetActiveWaypointDistance(session, player)
+            : float.PositiveInfinity;
         session.SteeringMemory = new GenuineSteeringMemory(DateTime.MinValue, false, false, DateTime.MinValue);
         return true;
     }
