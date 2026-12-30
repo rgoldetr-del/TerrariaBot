@@ -273,23 +273,19 @@ internal static class MobilityTestRunner
         }),
         new("M031-narrow-zigzag-turns", 46, true, static (x, y) =>
         {
-            for (int tileX = x + 8; tileX <= x + 42; tileX++)
-                SetSolid(tileX, y - 4);
-            for (int tileX = x + 14; tileX <= x + 34; tileX += 10)
-                SetSolid(tileX, y - 3);
-            for (int tileY = 1; tileY <= 3; tileY++)
-            {
-                SetSolid(x + 18, y - tileY);
-                SetSolid(x + 28, y - tileY);
-            }
+            SetMazeGate(x + 12, y, highOpening: false);
+            SetMazeGate(x + 17, y, highOpening: true);
+            SetMazeGate(x + 22, y, highOpening: false);
+            SetMazeGate(x + 27, y, highOpening: true);
+            SetMazeGate(x + 32, y, highOpening: false);
         }),
         new("M032-multi-level-steps-and-platform", 58, true, static (x, y) =>
         {
-            for (int step = 0; step < 9; step++)
-                for (int row = 1; row <= (step % 3) + 1; row++)
-                    SetSolid(x + 10 + step * 3, y - row);
-            for (int tileX = x + 38; tileX <= x + 46; tileX++)
-                SetPlatform(tileX, y - 8);
+            for (int step = 1; step <= 6; step++)
+                for (int row = 1; row <= step; row++)
+                    SetSolid(x + 8 + step * 4, y - row);
+            for (int tileX = x + 36; tileX <= x + 44; tileX++)
+                SetPlatform(tileX, y - 6);
         }),
         new("M037-long-segmented-route", 140, true, static (_, _) => { }),
         new("M039-start-with-rightward-momentum", 38, true, static (_, _) => { },
