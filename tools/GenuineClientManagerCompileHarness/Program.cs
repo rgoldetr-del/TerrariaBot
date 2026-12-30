@@ -9,6 +9,7 @@ internal static class Program
             RunSelfTest();
             RunJumpPhysicsModelSelfTest();
             RunJumpHorizontalReachSelfTest();
+            RunRunUpLaunchWindowSelfTest();
             RunNavigationGeometrySelfTest();
             RunGatherSurfaceApproachSelfTest();
             RunSurfaceNavigationSelfTest();
@@ -220,6 +221,16 @@ internal static class Program
                 launchedRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
             "the same jump may be accepted when live telemetry confirms launch speed from a stable stance; " +
             launchedDiagnostic);
+    }
+
+    private static void RunRunUpLaunchWindowSelfTest()
+    {
+        Require(Math.Abs(GenuineClientSteering.RunUpLaunchTolerancePixels - 18f) < 0.001f,
+            "planner and controller must share the same 18px run-up launch window");
+        Require(Math.Abs(SurfaceNavigator.CalculateEarliestRunUpLaunchOffset(48f) - 30f) < 0.001f,
+            "a 48px run-up marker may launch as early as 30px from the source");
+        Require(SurfaceNavigator.CalculateEarliestRunUpLaunchOffset(12f) == 0f,
+            "run-up launch offset must never move behind the source stance");
     }
 
     private static void RunGatherSurfaceApproachSelfTest()
