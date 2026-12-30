@@ -641,8 +641,8 @@ internal static class MobilityTestRunner
         player.dead = false;
         player.direction = 1;
         player.gravDir = 1f;
-        player.position = new Vector2(x, y);
-        player.velocity = Vector2.Zero;
+        SetEntityVector(player, "position", new Vector2(x, y));
+        SetEntityVector(player, "velocity", Vector2.Zero);
         player.statLifeMax = 100;
         player.statLife = 100;
         player.statManaMax = 20;
@@ -654,6 +654,26 @@ internal static class MobilityTestRunner
         player.controlJump = false;
         player.controlUseItem = false;
         player.controlUseTile = false;
+    }
+
+    private static void SetEntityVector(Player player, string fieldName, Vector2 value)
+    {
+        for (Type? type = player.GetType(); type != null; type = type.BaseType)
+        {
+            FieldInfo? field = type.GetField(
+                fieldName,
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+            if (field == null)
+                continue;
+
+            if (field.FieldType != typeof(Vector2))
+                throw new InvalidOperationException($"Unexpected {fieldName} field type: {field.FieldType.FullName}");
+
+            field.SetValue(player, value);
+            return;
+        }
+
+        throw new MissingFieldException(typeof(Player).FullName, fieldName);
     }
 
     private static void ResetArena(int originX, int floorY)
