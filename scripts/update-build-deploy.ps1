@@ -597,7 +597,7 @@ try {
         throw "TShock.Server ещё запущен (PID: $ids). Штатно останови сервер перед заменой DLL и повтори скрипт."
     }
 
-    Write-Stage "4/7: сборка плагина и ClientAdapter"
+    Write-Stage "4/7: сборка плагина против DLL установленного TShock"
 
     $pluginBuildScript = Join-Path $repoRoot "scripts\build-plugin.ps1"
     if (-not (Test-Path -LiteralPath $pluginBuildScript -PathType Leaf)) {
@@ -615,24 +615,45 @@ try {
     if (-not (Test-Path -LiteralPath $clientAdapterTestScript -PathType Leaf)) {
         throw "Не найден скрипт тестов ClientAdapter: $clientAdapterTestScript"
     }
-    & $clientAdapterTestScript
+    & $clientAdapterTestScript -Configuration $Configuration
     if ($LASTEXITCODE -ne 0) {
         throw "Тесты ClientAdapter завершились с кодом $LASTEXITCODE."
     }
 
+
+    $otapiPath = Join-Path $TShockRoot "bin\OTAPI.dll"
+    if (-not (Test-Path -LiteralPath $otapiPath -PathType Leaf)) {
+        throw "Не найден OTAPI.dll в каталоге настоящего движка: $otapiPath"
+    }
+
+    $engineApiOutput = Join-Path $repoRoot "local\tests\engine-api"
     $engineProbeScript = Join-Path $repoRoot "tests\run-engine-api-probe.ps1"
-    & $engineProbeScript -ServerAssemblyPath $terrariaPath -AdditionalSearchDirectories @(
-        (Split-Path -Parent $terrariaPath),
+    & $engineProbeScript -ServerAssemblyPath $otapiPath -AdditionalSearchDirectories @(
+        (Join-Path $TShockRoot "bin"),
+        (Join-Path $TShockRoot "ServerPlugins"),
         $TShockRoot
     )
     if ($LASTEXITCODE -ne 0) {
-        throw "Анализ API vanilla Terraria завершился с кодом $LASTEXITCODE."
+        throw "Анализ API vanilla Terraria/OTAPI завершился с кодом $LASTEXITCODE."
+    }
+
+    $inspectEngineScript = Join-Path $repoRoot "tests\inspect-engine-api.ps1"
+    $inspectionOutput = Join-Path $engineApiOutput "inspection.txt"
+    & $inspectEngineScript -ReportDirectory $engineApiOutput *> $inspectionOutput
+    if ($LASTEXITCODE -ne 0) {
+        throw "Подробный IL-анализ движка завершился с кодом $LASTEXITCODE."
+    }
+
+    $extractClientInputScript = Join-Path $repoRoot "tests\extract-client-input-lifecycle.ps1"
+    & $extractClientInputScript
+    if ($LASTEXITCODE -ne 0) {
+        throw "Извлечение client-input lifecycle завершилось с кодом $LASTEXITCODE."
     }
 
     $extractMobilityScript = Join-Path $repoRoot "tests\extract-mobility-engine-context.ps1"
     & $extractMobilityScript
     if ($LASTEXITCODE -ne 0) {
-        throw "Извлечение контекста движка Terraria завершилось с кодом $LASTEXITCODE."
+        throw "Извлечение контекста движения/Tile завершилось с кодом $LASTEXITCODE."
     }
 
     $pluginOutput = Join-Path $repoRoot "plugin\TerrariaBot\bin\$Configuration\net9.0\TerrariaBot.dll"
