@@ -94,7 +94,8 @@ internal static class Program
             new(100f, 300f, 0f, 0f, false, true, false, true),
             new(102f, 300f, 1.6f, 0f, false, true, false, true),
             new(106f, 300f, 2.4f, 0f, false, false, false, true),
-            new(109f, 300f, 0.4f, 0f, false, false, false, true)
+            new(109f, 300f, 1.7f, 0f, false, false, false, true),
+            new(112f, 300f, 0.4f, 0f, false, false, false, true)
         ];
         string valid = GenuineClientSteering.ValidateHorizontalMotionSequence(
             samples, 1, true, true, false, true, true, true);
@@ -112,6 +113,19 @@ internal static class Program
             wrongOrder, 1, true, true, false, true, true, true);
         Require(invalid.StartsWith("FAIL", StringComparison.Ordinal),
             "the validator must reject neutral coasting before deliberate acceleration");
+
+        HorizontalMotionSample[] singleNeutralTick =
+        [
+            new(100f, 300f, 0f, 0f, false, true, false, true),
+            new(102f, 300f, 1.6f, 0f, false, true, false, true),
+            new(106f, 300f, 2.4f, 0f, false, false, false, true),
+            new(109f, 300f, 1.7f, 0f, false, true, false, true),
+            new(112f, 300f, 0.4f, 0f, false, false, false, true)
+        ];
+        string transient = GenuineClientSteering.ValidateHorizontalMotionSequence(
+            singleNeutralTick, 1, true, true, false, true, true, true);
+        Require(transient.StartsWith("FAIL", StringComparison.Ordinal),
+            "one isolated neutral tick must not count as a completed braking phase");
     }
 
     private static void TestHorizontalMomentumReversal()

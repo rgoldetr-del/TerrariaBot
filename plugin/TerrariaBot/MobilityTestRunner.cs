@@ -379,7 +379,8 @@ internal static class MobilityTestRunner
                 }
             }),
         new("M039-start-with-rightward-momentum", 38, true, static (_, _) => { },
-            StartVelocityX: 3.5f),
+            StartVelocityX: 3.5f, ExpectedHorizontalDirection: 1,
+            RequireNoJump: true, RequireGroundedThroughout: true),
         new("M040-seeded-random-parkour", 122, true, static (x, y) =>
         {
             var random = new Random(4040);

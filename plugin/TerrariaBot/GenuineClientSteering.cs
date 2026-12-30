@@ -331,13 +331,19 @@ internal static class GenuineClientSteering
         {
             if (movementIndex < 0)
                 return "FAIL braking phase has no preceding movement phase";
-            for (int i = movementIndex + 1; i < samples.Count; i++)
+            for (int i = movementIndex + 1; i + 1 < samples.Count; i++)
             {
-                HorizontalMotionSample sample = samples[i];
-                float towardSpeed = sample.VelocityX * expectedDirection;
-                float remainingDistance = (sample.GoalCenterX - sample.CenterX) * expectedDirection;
-                if (!sample.Left && !sample.Right && towardSpeed > stoppedSpeed &&
-                    remainingDistance > minimumBrakingLeadPixels)
+                HorizontalMotionSample first = samples[i];
+                HorizontalMotionSample second = samples[i + 1];
+                float firstSpeed = first.VelocityX * expectedDirection;
+                float secondSpeed = second.VelocityX * expectedDirection;
+                float remainingDistance = (first.GoalCenterX - first.CenterX) * expectedDirection;
+                bool firstNeutral = !first.Left && !first.Right;
+                bool secondNeutral = !second.Left && !second.Right;
+                bool realDeceleration = secondSpeed <= firstSpeed - 0.02f;
+                if (firstNeutral && secondNeutral &&
+                    firstSpeed > stoppedSpeed && secondSpeed > stoppedSpeed &&
+                    realDeceleration && remainingDistance > minimumBrakingLeadPixels)
                 {
                     brakingIndex = i;
                     break;
