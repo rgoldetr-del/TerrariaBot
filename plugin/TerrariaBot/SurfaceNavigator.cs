@@ -812,7 +812,12 @@ internal static class SurfaceNavigator
         bool startsSupported = map.HasSupportBelow(
             new Vector2(from.X - player.width * 0.5f, from.FootY - 1f),
             player.width, 4);
-        if (startsSupported && !from.Platform)
+        // A one-way platform can be dropped through when the destination is
+        // close below. For a long horizontal transfer, however, the character
+        // must walk to the platform edge and fall from there; a vertical
+        // Down+Jump pulse cannot cover that horizontal distance.
+        bool platformNeedsRunOff = from.Platform && Math.Abs(dx) > 48f;
+        if (startsSupported && (!from.Platform || platformNeedsRunOff))
         {
             if (direction == 0f)
             {
