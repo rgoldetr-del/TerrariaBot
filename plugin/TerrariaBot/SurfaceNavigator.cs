@@ -194,6 +194,7 @@ internal static class SurfaceNavigator
         int fallEdges = 0;
         int climbEdges = 0;
         var expandedTrail = new List<string>(8);
+        string lastFallRejection = string.Empty;
         while (open.Count > 0 && expanded < MaxExpandedNodes)
         {
             int currentIndex = open.Dequeue();
@@ -232,8 +233,12 @@ internal static class SurfaceNavigator
                         continue;
 
                     if (!TryTransition(player, map, current, next, velocityX,
-                        out SurfaceMoveKind move, out float moveCost))
+                        out SurfaceMoveKind move, out float moveCost, out string transitionRejection))
+                    {
+                        if (transitionRejection.StartsWith("fall:", StringComparison.Ordinal))
+                            lastFallRejection = transitionRejection;
                         continue;
+                    }
 
                     switch (move)
                     {
@@ -266,7 +271,8 @@ internal static class SurfaceNavigator
                 $"segmented={intermediateSegment} originalTarget=({originalTargetX:0},{originalTargetY:0}) " +
                 $"segmentTarget=({targetX:0},{targetY:0}) " +
                 $"edges(walk/jump/fall/climb)={walkEdges}/{jumpEdges}/{fallEdges}/{climbEdges} " +
-                $"openRemaining={open.Count} trail=[{string.Join(";", expandedTrail)}] nearby=[{nearbyNodes}]";
+                $"openRemaining={open.Count} trail=[{string.Join(";", expandedTrail)}] nearby=[{nearbyNodes}] " +
+                $"lastFallRejection=({lastFallRejection})";
             return null;
         }
 
@@ -399,10 +405,12 @@ internal static class SurfaceNavigator
         Node to,
         float liveVelocityX,
         out SurfaceMoveKind move,
-        out float cost)
+        out float cost,
+        out string rejection)
     {
         move = SurfaceMoveKind.Walk;
         cost = 0f;
+        rejection = string.Empty;
 
         float dx = to.X - from.X;
         float dy = to.FootY - from.FootY;
@@ -436,11 +444,16 @@ internal static class SurfaceNavigator
             return true;
         }
 
-        if (dy > 8f && dy <= MaxSafeDrop && CanFall(player, map, from, to))
+        if (dy > 8f && dy <= MaxSafeDrop)
         {
-            move = from.Platform ? SurfaceMoveKind.DropThrough : SurfaceMoveKind.Fall;
-            cost = 10f + dy / 16f + Math.Abs(dx) / 12f;
-            return true;
+            if (CanFall(player, map, from, to, out string fallRejection))
+            {
+                move = from.Platform ? SurfaceMoveKind.DropThrough : SurfaceMoveKind.Fall;
+                cost = 10f + dy / 16f + Math.Abs(dx) / 12f;
+                return true;
+            }
+            rejection = "fall: " + fallRejection;
+            return false;
         }
 
         return false;
@@ -595,12 +608,16 @@ internal static class SurfaceNavigator
                PoseClear(player, map, to.X, to.FootY, to.SupportX, to.SupportY);
     }
 
-    private static bool CanFall(Player player, NavigationMap map, Node from, Node to)
+    private static bool CanFall(Player player, NavigationMap map, Node from, Node to, out string rejection)
     {
+        rejection = string.Empty;
         // Landing on a rope is not a physical landing. Rope access is modeled by
         // dedicated climb edges only.
         if (to.Rope)
+        {
+            rejection = "rope cannot be landing";
             return false;
+        }
 
         float drop = to.FootY - from.FootY;
         float dx = to.X - from.X;
@@ -611,7 +628,10 @@ internal static class SurfaceNavigator
             ? (float)Math.Sqrt(2f * drop / GravityEnvelope)
             : accelerationTime + (drop - accelerationDistance) / MaxFallSpeed;
         if (frames <= 0f || frames > 48f || Math.Abs(dx) > RunSpeedEnvelope * frames + 12f)
+        {
+            rejection = $"fall envelope drop={drop:0.0} frames={frames:0.0} dx={dx:0.0}";
             return false;
+        }
 
         int samples = Math.Max(8, (int)Math.Ceiling(frames));
         float previousFootY = from.FootY;
@@ -627,7 +647,10 @@ internal static class SurfaceNavigator
             if (CrossesOneWayPlatform(
                 map, x, player.width, previousFootY, footY,
                 from.FootY, to.FootY))
+            {
+                rejection = $"intermediate platform sample={i}/{samples} foot={footY:0.0}";
                 return false;
+            }
 
             FindSupportTile(map, x, footY, player.width,
                 out int supportX, out int supportY, out _, out _);
@@ -643,11 +666,17 @@ internal static class SurfaceNavigator
             }
 
             if (!PoseClear(player, map, x, footY, supportX, supportY))
+            {
+                rejection = $"body collision sample={i}/{samples} x={x:0.0} foot={footY:0.0}";
                 return false;
+            }
             previousFootY = footY;
         }
 
-        return HasStableSupport(player, map, to);
+        bool supported = HasStableSupport(player, map, to);
+        if (!supported)
+            rejection = $"no stable landing x={to.X:0.0} foot={to.FootY:0.0}";
+        return supported;
     }
 
     private static bool CrossesOneWayPlatform(
