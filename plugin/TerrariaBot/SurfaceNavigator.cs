@@ -261,7 +261,7 @@ internal static class SurfaceNavigator
                 if (!tile.Active || tile.Actuated || !tile.Rope)
                     continue;
 
-                float footY = y * 16f + 29f;
+                float footY = y * 16f + 8f;
                 var ropeNode = new Node(centerX, footY, -1, -1, false, true, false);
                 if (!PoseClear(player, map, centerX, footY, -1, -1))
                     continue;
