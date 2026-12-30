@@ -8,6 +8,7 @@ namespace FakePlayer;
 internal enum SurfaceMoveKind : byte
 {
     Walk,
+    RunUp,
     Jump,
     Fall,
     DropThrough,
@@ -380,8 +381,22 @@ internal static class SurfaceNavigator
         if (up > MaxJumpHeight)
             return false;
 
-        float dx = to.X - from.X;
-        float travel = Math.Max(20f, Math.Abs(dx) / RunSpeedEnvelope);
+        float totalDx = to.X - from.X;
+        float runUp = CalculateRunUpDistance(from, to);
+        float launchX = from.X + Math.Sign(totalDx) * runUp;
+        Node launch = from with { X = launchX };
+        if (runUp > 0f)
+        {
+            // The run-up is part of this edge: require continuous ground support
+            // and a collision-free player-sized corridor before the actual jump.
+            if (from.Rope || from.Slope ||
+                !CanWalk(player, map, from, launch) ||
+                !HasStableSupport(player, map, launch))
+                return false;
+        }
+
+        float flightDx = to.X - launchX;
+        float travel = Math.Max(20f, Math.Abs(flightDx) / RunSpeedEnvelope);
         if (travel > 56f)
             return false;
 
@@ -393,15 +408,15 @@ internal static class SurfaceNavigator
         for (int i = 1; i <= samples; i++)
         {
             float u = i / (float)samples;
-            float x = Lerp(from.X, to.X, u);
-            float footY = Lerp(from.FootY, to.FootY, u) -
+            float x = Lerp(launch.X, to.X, u);
+            float footY = Lerp(launch.FootY, to.FootY, u) -
                           4f * extraArc * u * (1f - u);
             FindSupportTile(map, x, footY, player.width,
                 out int supportX, out int supportY, out _, out _);
             if (i < samples * 0.18f)
             {
-                supportX = from.SupportX;
-                supportY = from.SupportY;
+                supportX = launch.SupportX;
+                supportY = launch.SupportY;
             }
             else if (i > samples * 0.86f)
             {
@@ -661,13 +676,27 @@ internal static class SurfaceNavigator
     }
 
     private static bool IsGoal(Node node, float x, float y, float rangeX, float rangeY)
-        => Math.Abs(node.X - x) <= rangeX && Math.Abs(node.FootY - (y + 21f)) <= rangeY + 21f;
+        => Math.Abs(node.X - x) <= rangeX &&
+           Math.Abs((node.FootY - 21f) - y) <= rangeY;
 
     private static float Heuristic(Node node, float targetX, float targetY, float rangeX, float rangeY)
     {
         float dx = Math.Max(0f, Math.Abs(node.X - targetX) - rangeX);
-        float dy = Math.Max(0f, Math.Abs(node.FootY - (targetY + 21f)) - rangeY - 21f);
+        float dy = Math.Max(0f, Math.Abs((node.FootY - 21f) - targetY) - rangeY);
         return (dx + dy) / 16f;
+    }
+
+    private static float CalculateRunUpDistance(Node from, Node to)
+    {
+        if (from.Rope || from.Slope)
+            return 0f;
+
+        float horizontal = Math.Abs(to.X - from.X);
+        float rise = Math.Max(0f, from.FootY - to.FootY);
+        if (horizontal < 72f && rise < 64f)
+            return 0f;
+
+        return horizontal < 24f ? 0f : Math.Min(48f, horizontal * 0.30f);
     }
 
     private static List<SurfaceWaypoint> Reconstruct(
@@ -676,19 +705,21 @@ internal static class SurfaceNavigator
         SurfaceMoveKind[] parentMoves,
         int goalIndex)
     {
-        var reversed = new List<(Node node, SurfaceMoveKind move)>();
+        var reversed = new List<(Node node, Node source, SurfaceMoveKind move)>();
         int index = goalIndex;
         while (index > 0)
         {
-            reversed.Add((nodes[index], parentMoves[index]));
-            index = parents[index];
-            if (index < 0)
+            int parent = parents[index];
+            if (parent < 0)
                 return new List<SurfaceWaypoint>();
+            reversed.Add((nodes[index], nodes[parent], parentMoves[index]));
+            index = parent;
         }
         reversed.Reverse();
 
-        // Collapse long straight walking runs into a single steering target while
-        // preserving every jump/drop/fall/climb transition and its landing point.
+        // Collapse straight walking runs but preserve every physically distinct
+        // transition. Long jumps gain an explicit run-up target so the controller
+        // accelerates with the vanilla client before requesting the jump key.
         var result = new List<SurfaceWaypoint>();
         for (int i = 0; i < reversed.Count; i++)
         {
@@ -697,10 +728,23 @@ internal static class SurfaceNavigator
             bool nextChangesMove = !last && reversed[i + 1].move != current.move;
             bool nextChangesDirection = !last &&
                 Math.Sign(reversed[i + 1].node.X - current.node.X) !=
-                Math.Sign(current.node.X - (i == 0 ? nodes[0].X : reversed[i - 1].node.X));
+                Math.Sign(current.node.X - current.source.X);
 
-            if (current.move != SurfaceMoveKind.Walk || last || nextChangesMove || nextChangesDirection)
+            if (current.move == SurfaceMoveKind.Jump)
+            {
+                float runUp = CalculateRunUpDistance(current.source, current.node);
+                if (runUp > 0f)
+                {
+                    float launchX = current.source.X +
+                        Math.Sign(current.node.X - current.source.X) * runUp;
+                    result.Add(new SurfaceWaypoint(launchX, current.source.FootY, SurfaceMoveKind.RunUp));
+                }
+                result.Add(new SurfaceWaypoint(current.node.X, current.node.FootY, SurfaceMoveKind.Jump));
+            }
+            else if (current.move != SurfaceMoveKind.Walk || last || nextChangesMove || nextChangesDirection)
+            {
                 result.Add(new SurfaceWaypoint(current.node.X, current.node.FootY, current.move));
+            }
         }
         return result;
     }
