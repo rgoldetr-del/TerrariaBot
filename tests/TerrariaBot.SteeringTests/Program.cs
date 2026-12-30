@@ -1,0 +1,234 @@
+using FakePlayer;
+using TerrariaBot.ClientRuntime;
+
+internal static class Program
+{
+    private static readonly DateTime Epoch = new(2026, 12, 29, 12, 0, 0, DateTimeKind.Utc);
+    private static readonly GenuineSteeringMemory EmptyMemory =
+        new(DateTime.MinValue, false, false, DateTime.MinValue);
+
+    private static int Main()
+    {
+        var tests = new (string Name, Action Run)[]
+        {
+            ("walk direction and arrival stop", TestWalkDirectionAndStop),
+            ("jump requires a planned edge and releases at apex", TestJumpLifecycle),
+            ("jump safety timeout", TestJumpSafetyTimeout),
+            ("run-up launch window", TestRunUpLaunchWindow),
+            ("run-up overshoot correction", TestRunUpOvershootCorrection),
+            ("velocity-aware braking", TestVelocityAwareBraking),
+            ("stalled waypoint recovery", TestStalledWaypointRecovery),
+            ("adapter input-block semantics", TestInputBlockSemantics),
+            ("bounded route recovery budgets", TestRecoveryBudgets),
+            ("work-order interruption policy", TestWorkInterruptionPolicy),
+            ("hotbar selection policy", TestHotbarSelectionPolicy)
+        };
+
+        int failures = 0;
+        foreach ((string name, Action run) in tests)
+        {
+            try
+            {
+                run();
+                Console.WriteLine($"PASS steering: {name}");
+            }
+            catch (Exception ex)
+            {
+                failures++;
+                Console.Error.WriteLine($"FAIL steering: {name}: {ex.Message}");
+            }
+        }
+
+        if (failures != 0)
+        {
+            Console.Error.WriteLine($"Steering unit tests failed: {failures}/{tests.Length}.");
+            return 1;
+        }
+
+        Console.WriteLine($"TerrariaBot steering unit tests passed ({tests.Length} cases; no world or physics simulation).");
+        return 0;
+    }
+
+    private static void TestWalkDirectionAndStop()
+    {
+        GenuineSteeringPlan right = GenuineClientSteering.Compute(
+            100, 300, 0f, 20, grounded: true, Epoch, EmptyMemory);
+        Require(right.Input.Right && !right.Input.Left && !right.Input.Jump,
+            "a Walk waypoint to the right must request only Right");
+
+        GenuineSteeringPlan left = GenuineClientSteering.Compute(
+            300, 100, 0f, 20, grounded: true, Epoch, EmptyMemory);
+        Require(left.Input.Left && !left.Input.Right && !left.Input.Jump,
+            "a Walk waypoint to the left must request only Left");
+
+        GenuineSteeringPlan atTarget = GenuineClientSteering.Compute(
+            100, 110, 0f, 20, grounded: true, Epoch, EmptyMemory);
+        Require(!atTarget.Input.Left && !atTarget.Input.Right && !atTarget.Input.Jump,
+            "the controller must release horizontal input inside its stop distance");
+
+        GenuineSteeringPlan noReactiveJump = GenuineClientSteering.Compute(
+            100, 300, 0f, 20, grounded: true, Epoch, EmptyMemory, jumpRequested: false);
+        Require(!noReactiveJump.Input.Jump,
+            "the steering layer must not invent a jump when the planner did not request one");
+    }
+
+    private static void TestJumpLifecycle()
+    {
+        GenuineSteeringPlan start = GenuineClientSteering.Compute(
+            100, 150, 0f, 0f, grounded: true, Epoch, EmptyMemory, jumpRequested: true);
+        Require(start.Input.Jump && start.Memory.JumpHeld,
+            "an explicitly planned jump must press and retain Jump at takeoff");
+
+        GenuineSteeringPlan ascent = GenuineClientSteering.Compute(
+            120, 240, -4f, 0f, grounded: false,
+            Epoch.AddMilliseconds(100), start.Memory, jumpRequested: true);
+        Require(ascent.Input.Jump && ascent.Memory.JumpHeld && ascent.Memory.JumpAirborne,
+            "Jump must remain held while observed vertical velocity is upward");
+
+        GenuineSteeringPlan aboveDestinationBeforeApex = GenuineClientSteering.Compute(
+            130, 240, -1.5f, 0f, grounded: false,
+            Epoch.AddMilliseconds(200), ascent.Memory, jumpRequested: true);
+        Require(aboveDestinationBeforeApex.Input.Jump && aboveDestinationBeforeApex.Memory.JumpHeld,
+            "crossing the destination height before the observed apex must not release Jump");
+
+        GenuineSteeringPlan apex = GenuineClientSteering.Compute(
+            140, 240, 0.2f, 0f, grounded: false,
+            Epoch.AddMilliseconds(300), aboveDestinationBeforeApex.Memory, jumpRequested: true);
+        Require(!apex.Input.Jump && !apex.Memory.JumpHeld,
+            "Jump must release when the observed vertical velocity reaches the apex");
+
+        GenuineSteeringPlan airborne = GenuineClientSteering.Compute(
+            150, 240, 1.5f, 0f, grounded: false,
+            Epoch.AddMilliseconds(450), apex.Memory, jumpRequested: true);
+        Require(!airborne.Input.Jump,
+            "a new jump must not begin while the player remains airborne");
+
+        GenuineSteeringPlan landed = GenuineClientSteering.Compute(
+            160, 240, 0f, 0f, grounded: true,
+            Epoch.AddMilliseconds(700), airborne.Memory, jumpRequested: true);
+        Require(landed.Input.Jump && landed.Memory.JumpHeld,
+            "a new planned jump may begin after grounded input and the retry delay");
+    }
+
+    private static void TestJumpSafetyTimeout()
+    {
+        GenuineSteeringPlan start = GenuineClientSteering.Compute(
+            100, 150, 0f, 0f, grounded: true, Epoch, EmptyMemory, jumpRequested: true);
+        GenuineSteeringPlan timeout = GenuineClientSteering.Compute(
+            100, 150, 0f, 0f, grounded: true,
+            Epoch.AddMilliseconds(1000), start.Memory, jumpRequested: true);
+
+        Require(!timeout.Input.Jump && !timeout.Memory.JumpHeld,
+            "Jump must be released after the safety timeout if no airborne transition is observed");
+    }
+
+    private static void TestRunUpLaunchWindow()
+    {
+        Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, 2.0f, 1, grounded: true),
+            "a run-up below the launch-speed threshold must not launch");
+        Require(GenuineClientSteering.IsRunUpReady(8f, 0f, 2.6f, 1, grounded: true),
+            "a rightward run-up may launch inside the take-off window at sufficient speed");
+        Require(GenuineClientSteering.IsRunUpReady(-4f, 0f, -2.6f, -1, grounded: true),
+            "a leftward run-up must use signed horizontal velocity");
+        Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, -2.6f, 1, grounded: true),
+            "velocity in the opposite direction must not satisfy a run-up");
+        Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, 2.6f, 1, grounded: false),
+            "an airborne player must not satisfy the grounded launch gate");
+    }
+
+    private static void TestRunUpOvershootCorrection()
+    {
+        Require(GenuineClientSteering.SteerForRunUp(20f, 1, grounded: true).Right,
+            "rightward run-up must accelerate toward its launch marker");
+        Require(GenuineClientSteering.SteerForRunUp(-20f, -1, grounded: true).Left,
+            "leftward run-up must accelerate toward its launch marker");
+        Require(GenuineClientSteering.SteerForRunUp(-12f, 1, grounded: true).Left,
+            "a missed launch marker must steer back toward the marker");
+        Require(!GenuineClientSteering.SteerForRunUp(20f, 1, grounded: false).Right,
+            "run-up steering must wait for a grounded player");
+    }
+
+    private static void TestVelocityAwareBraking()
+    {
+        float movingToward = GenuineClientSteering.GetBrakingStopDistance(20f, 30f, 4f);
+        Require(movingToward >= 35f && movingToward <= 36f,
+            "velocity toward the target must enlarge the braking margin");
+
+        float movingAway = GenuineClientSteering.GetBrakingStopDistance(20f, 30f, -4f);
+        Require(movingAway == 20f,
+            "velocity away from the target must not enlarge the braking margin");
+
+        float longSegment = GenuineClientSteering.GetBrakingStopDistance(20f, 80f, 4f);
+        Require(longSegment < 80f,
+            "braking must not stop the player too early on a long segment");
+    }
+
+    private static void TestStalledWaypointRecovery()
+    {
+        float stopDistance = GenuineClientSteering.GetWaypointBrakingStopDistance(18f, 16.8f, 0f);
+        Require(stopDistance < 16.8f &&
+                stopDistance == GenuineClientSteering.WaypointHorizontalArrivalTolerance - 1f,
+            "a stopped player outside the arrival envelope must remain able to approach the waypoint");
+
+        GenuineSteeringPlan recovery = GenuineClientSteering.Compute(
+            100f, 116.8f, 0f, stopDistance, grounded: true, Epoch, EmptyMemory);
+        Require(recovery.Input.Right,
+            "the controller must continue toward an unconsumed waypoint after progress stalls");
+
+        float lowSpeed = GenuineClientSteering.GetWaypointBrakingStopDistance(18f, 16.8f, 0.4f);
+        Require(lowSpeed < 16.8f,
+            "a nearly stationary player must also escape the waypoint dead zone");
+
+        float moving = GenuineClientSteering.GetWaypointBrakingStopDistance(18f, 30f, 4f);
+        Require(moving == GenuineClientSteering.GetBrakingStopDistance(18f, 30f, 4f) &&
+                moving > 30f,
+            "momentum-based braking must remain active while moving toward the waypoint");
+    }
+
+    private static void TestInputBlockSemantics()
+    {
+        Require(GenuineClientSteering.IsAdapterInputBlocked("blocked") &&
+                GenuineClientSteering.IsAdapterInputBlocked("BLOCKED"),
+            "full adapter input blocks must be recognized case-insensitively");
+        Require(!GenuineClientSteering.IsAdapterInputBlocked("active") &&
+                !GenuineClientSteering.IsAdapterInputBlocked("active_use_blocked"),
+            "an item-use-only block must not pause movement navigation");
+    }
+
+    private static void TestRecoveryBudgets()
+    {
+        Require(!GenuineClientSteering.ShouldTerminateRouteAfterPlanningFailure(2) &&
+                GenuineClientSteering.ShouldTerminateRouteAfterPlanningFailure(3),
+            "route planning failures must stop after the configured bounded budget");
+        Require(!GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(3) &&
+                GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(4),
+            "stuck physical routes must stop after the configured bounded recovery budget");
+    }
+
+    private static void TestWorkInterruptionPolicy()
+    {
+        Require(GenuineClientSteering.ShouldInterruptWorkOrder("gather", hostileNearby: true, emergencyHealing: false) &&
+                GenuineClientSteering.ShouldInterruptWorkOrder("mine", hostileNearby: false, emergencyHealing: true),
+            "gathering and mining must yield to hostiles or emergency healing");
+        Require(!GenuineClientSteering.ShouldInterruptWorkOrder("explore", hostileNearby: false, emergencyHealing: false) &&
+                !GenuineClientSteering.ShouldInterruptWorkOrder("fight", hostileNearby: true, emergencyHealing: true) &&
+                !GenuineClientSteering.ShouldInterruptWorkOrder("goto", hostileNearby: true, emergencyHealing: true),
+            "uninterruptible orders must remain stable");
+    }
+
+    private static void TestHotbarSelectionPolicy()
+    {
+        Require(!GenuineClientSteering.ShouldSelectHotbar(9, 2, 9, 2),
+            "an unchanged order and slot must not reselect the hotbar");
+        Require(GenuineClientSteering.ShouldSelectHotbar(9, 2, 9, 4),
+            "a changed tool slot must reselect even during the same order");
+        Require(GenuineClientSteering.ShouldSelectHotbar(9, 2, 10, 2),
+            "a new order must select its requested hotbar slot");
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException(message);
+    }
+}

@@ -24,7 +24,7 @@ function Invoke-Checked {
 $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
 $harnessProject = "tools/AdapterPipeHarness/AdapterPipeHarness.csproj"
 $runtimeHarnessProject = "tools/ClientRuntimePipeHarness/ClientRuntimePipeHarness.csproj"
-$managerCompileProject = "tools/GenuineClientManagerCompileHarness/GenuineClientManagerCompileHarness.csproj"
+$steeringTestsProject = "tests/TerrariaBot.SteeringTests/TerrariaBot.SteeringTests.csproj"
 
 Write-Host "TerrariaBot Client Adapter tests" -ForegroundColor Green
 Write-Host "Repository: $repoRoot"
@@ -53,13 +53,8 @@ if (-not $SkipBuild) {
     )
 
     Invoke-Checked -FilePath $dotnet -Arguments @(
-        "build", $managerCompileProject,
+        "build", $steeringTestsProject,
         "--configuration", "Release"
-    )
-
-    Invoke-Checked -FilePath $dotnet -Arguments @(
-        "run", "--project", $managerCompileProject,
-        "--configuration", "Release", "--no-build"
     )
 }
 
@@ -71,6 +66,11 @@ Invoke-Checked -FilePath $dotnet -Arguments @(
 Invoke-Checked -FilePath $dotnet -Arguments @(
     "run", "--project", $runtimeHarnessProject,
     "--configuration", "Release", "--no-build", "--", "--selftest"
+)
+
+Invoke-Checked -FilePath $dotnet -Arguments @(
+    "run", "--project", $steeringTestsProject,
+    "--configuration", "Release", "--no-build"
 )
 
 & (Join-Path $PSScriptRoot "test-genuine-client-architecture.ps1")

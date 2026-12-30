@@ -20,24 +20,24 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\test-client-adapter.ps1
 ~~~
 
-Скрипт собирает пять проектов:
+Скрипт собирает четыре проекта:
 
 - client/ClientAdapter — .NET Framework 4.8, x86;
 - client/ClientLauncher — .NET Framework 4.8, x86;
 - tools/AdapterPipeHarness — .NET 9, проверка протокола со стороны адаптера;
-- tools/ClientRuntimePipeHarness — .NET 9, проверка IPC-клиента, который будет использовать плагин.
-- tools/GenuineClientManagerCompileHarness — .NET 9, проверка компиляции менеджера запуска настоящего клиента с изолированными заглушками API плагина/TShock. Этот проект также запускает self-test surface-graph навигации и контроллера: обычная ходьба, край с двухпиксельной опорой, прыжок через блок, разбег перед длинным прыжком, подъём на семь тайлов, падение, спуск через платформу, лазание по верёвке и запрет маршрута сквозь сплошную стену.
+- tools/ClientRuntimePipeHarness — .NET 9, проверка IPC-клиента, который будет использовать плагин;
+- tests/TerrariaBot.SteeringTests — .NET 9, чистые unit-тесты решений управления без игровых классов и без моделирования мира.
 
 Затем выполняются три автономных self-test. Ожидаемый итог:
 
 ~~~text
 Adapter protocol selftest passed (commands, config, telemetry input/movement/environment state, nullable aim, world snapshot, player status, entity AI).
 Client runtime pipe selftest passed (Hello handshake, framed setInput command, session ID, aim coordinates).
-Genuine client navigation selftest passed (surface graph, walk/jump/run-up/fall/platform/rope transitions, steering and tile geometry).
+TerrariaBot steering unit tests passed (11 cases; no world or physics simulation).
 Build and protocol checks passed.
 ~~~
 
-Второй тест поднимает локальный Named Pipe server, отправляет Hello так же, как ClientAdapter, принимает команду `setInput` от plugin-side IPC-клиента и проверяет frame header, session ID, input keys и aim coordinates. Terraria при этом не запускается. Третий проект компилирует исходник GenuineClientManager, но его заглушки не заменяют сборку всего плагина против фактических DLL TShock.
+Второй тест поднимает локальный Named Pipe server, отправляет Hello так же, как ClientAdapter, принимает команду `setInput` от plugin-side IPC-клиента и проверяет frame header, session ID, input keys и aim coordinates. Он не запускает Terraria. Steering unit tests проверяют только преобразование уже полученных значений телеметрии/планировщика в клавиши; они не являются тестами оригинальной физики. Сборка плагина против точных DLL TShock/игры выполняется отдельно, когда эти DLL доступны локально.
 
 ## 3. Запустить отдельный TShock Dedicated Server
 
