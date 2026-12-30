@@ -103,6 +103,23 @@ PowerShell-скрипт оставлен в ASCII-кодировке текст�
 
 Для следующего прохода `EngineApiProbe` дополнительно сохраняет полные тела `DoUpdate_HandleInput` / `mfwh_DoUpdate_HandleInput`, вызовы tick-hook событий в методах `Main`, тело `TriggersPack.Reset`, а также IL статических и экземплярных конструкторов ключевых игровых типов. Эти данные нужны для определения безопасного окна подачи клавиш и предварительной оценки зависимостей headless-инициализации.
 
+После нового запуска анализ можно сохранить без вывода в терминал:
+
+~~~powershell
+$root = '.\vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0'
+
+.\tests\run-engine-api-probe.ps1 `
+    -ClientAssemblyPath 'C:\Program Files (x86)\Steam\steamapps\common\Terraria\Terraria.exe' `
+    -ServerAssemblyPath (Join-Path $root 'bin\OTAPI.dll') `
+    -AdditionalSearchDirectories @((Join-Path $root 'bin'), $root) `
+    *> .\local\tests\engine-api\probe-run.txt
+
+.\tests\inspect-engine-api.ps1 *> .\local\tests\engine-api\inspection.txt
+.\tests\extract-client-input-lifecycle.ps1
+~~~
+
+Последняя команда создаёт компактный `client-input-lifecycle.txt` с полными секциями клиентского/серверного input pipeline, инициализации, игрового tick и движения. Полный `inspection.txt` остаётся локальным диагностическим файлом.
+
 ### Следствие для TerrariaBot
 
 Текущая схема ClientAdapter соответствует настоящему игровому протоколу и должна сохраняться:
