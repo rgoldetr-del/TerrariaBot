@@ -58,7 +58,7 @@ internal static class GenuineClientManager
         internal bool ClimbJumpHeld;
         internal bool ClimbJumpAirborne;
         internal DateTime ClimbJumpStartedUtc;
-        internal List<Microsoft.Xna.Framework.Point>? Route;
+        internal List<SurfaceWaypoint>? Route;
         internal int RouteIndex;
         internal bool RoutePlanned;
         internal string RouteKind = "";
@@ -70,6 +70,8 @@ internal static class GenuineClientManager
         internal float RouteLastProgressY;
         internal int RouteReplans;
         internal long RouteLastDiagnosticUtcTicks;
+        internal DateTime DropPulseUntilUtc;
+        internal DateTime NextDropUtc;
     }
 
     private static readonly object Gate = new();
@@ -634,6 +636,7 @@ internal static class GenuineClientManager
         arrived = false;
         float clientCenterX = clientX + player.width * 0.5f;
         float clientCenterY = clientY + player.height * 0.5f;
+        float clientFeetY = clientY + player.height;
 
         bool targetChanged = !entry.RoutePlanned ||
             !string.Equals(entry.RouteKind, kind, StringComparison.OrdinalIgnoreCase) ||
@@ -643,77 +646,138 @@ internal static class GenuineClientManager
         if (targetChanged)
         {
             entry.RouteReplans = 0;
-            PlanRoute(entry, player, clientX, clientY, kind, target, approach, now);
+            PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
+                kind, target, approach, now);
         }
         else if (entry.Route == null &&
                  now.Ticks - entry.RouteLastPlanUtcTicks > TimeSpan.FromSeconds(2).Ticks)
         {
-            PlanRoute(entry, player, clientX, clientY, kind, target, approach, now);
+            PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
+                kind, target, approach, now);
         }
 
         if (entry.Route == null)
             return false;
 
-        if (entry.RouteIndex < entry.Route.Count)
+        // Consume waypoints by physical position, not by tile-center proximity.
+        // Run-up waypoints require grounded arrival; jump/fall/drop waypoints are
+        // consumed only after the actual client reaches their landing envelope.
+        for (int consumed = 0; consumed < 3 && entry.RouteIndex < entry.Route.Count; consumed++)
         {
-            Microsoft.Xna.Framework.Point waypoint = entry.Route[entry.RouteIndex];
-            float dx = waypoint.X * 16f + 8f - clientCenterX;
-            float dy = waypoint.Y * 16f + 8f - clientCenterY;
-            if (dx * dx + dy * dy <= 20f * 20f)
-            {
-                entry.RouteIndex++;
-                entry.RouteLastProgressUtcTicks = now.Ticks;
-                entry.RouteLastProgressX = clientCenterX;
-                entry.RouteLastProgressY = clientCenterY;
-            }
+            SurfaceWaypoint waypoint = entry.Route[entry.RouteIndex];
+            float dx = waypoint.CenterX - clientCenterX;
+            float dy = waypoint.FootY - clientFeetY;
+            float horizontalTolerance = waypoint.MoveKind == SurfaceMoveKind.RunUp ? 10f : 14f;
+            float verticalTolerance = waypoint.MoveKind is SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough
+                ? 12f : 8f;
+
+            bool reached = Math.Abs(dx) <= horizontalTolerance &&
+                           Math.Abs(dy) <= verticalTolerance;
+            if (waypoint.MoveKind == SurfaceMoveKind.RunUp)
+                reached &= IsGrounded(player, clientX, clientY, clientVelocityY);
+            if (waypoint.MoveKind == SurfaceMoveKind.Climb)
+                reached &= Math.Abs(clientVelocityY) < 1.5f || Math.Abs(dy) <= 8f;
+            if (!reached)
+                break;
+
+            entry.RouteIndex++;
+            entry.RouteLastProgressUtcTicks = now.Ticks;
+            entry.RouteLastProgressX = clientCenterX;
+            entry.RouteLastProgressY = clientCenterY;
+            entry.DropPulseUntilUtc = DateTime.MinValue;
         }
 
         if (entry.RouteIndex >= entry.Route.Count)
         {
-            float dx = entry.RouteGoal.X * 16f + 8f - clientCenterX;
-            float dy = entry.RouteGoal.Y * 16f + 8f - clientCenterY;
-            arrived = dx * dx + dy * dy <= 52f * 52f;
+            float targetX = target.X * 16f + 8f;
+            float targetY = target.Y * 16f + 8f;
+            float rangeX = approach ? 112f : kind == "fight" ? 420f : 28f;
+            float rangeY = approach ? 112f : kind == "fight" ? 280f : 40f;
+            arrived = Math.Abs(targetX - clientCenterX) <= rangeX &&
+                      Math.Abs(targetY - clientCenterY) <= rangeY;
+
             if (!arrived &&
                 now.Ticks - entry.RouteLastPlanUtcTicks > TimeSpan.FromMilliseconds(700).Ticks)
-                PlanRoute(entry, player, clientX, clientY, kind, target, approach, now);
+            {
+                PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
+                    kind, target, approach, now);
+            }
 
             if (entry.Route != null && entry.RouteIndex < entry.Route.Count)
-            {
-                var next = entry.Route[entry.RouteIndex];
-                input = SteerToward(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
-                    next.X * 16f + 8f, next.Y * 16f + 8f, horizontalStopDistance, now);
-            }
+                input = SteerForWaypoint(entry, player, clientX, clientY,
+                    clientVelocityX, clientVelocityY, entry.Route[entry.RouteIndex],
+                    horizontalStopDistance, now);
             return entry.Route != null;
         }
 
         float movedX = clientCenterX - entry.RouteLastProgressX;
         float movedY = clientCenterY - entry.RouteLastProgressY;
-        if (movedX * movedX + movedY * movedY >= 12f * 12f)
+        if (movedX * movedX + movedY * movedY >= 8f * 8f)
         {
             entry.RouteLastProgressUtcTicks = now.Ticks;
             entry.RouteLastProgressX = clientCenterX;
             entry.RouteLastProgressY = clientCenterY;
             entry.RouteReplans = 0;
         }
-        else if (now.Ticks - entry.RouteLastProgressUtcTicks > TimeSpan.FromMilliseconds(2200).Ticks)
+        else if (now.Ticks - entry.RouteLastProgressUtcTicks > TimeSpan.FromMilliseconds(2600).Ticks)
         {
-            if (entry.RouteReplans >= 2)
+            if (entry.RouteReplans >= 4)
             {
                 entry.Route = null;
                 entry.RouteLastPlanUtcTicks = now.Ticks;
                 return false;
             }
+
             entry.RouteReplans++;
-            PlanRoute(entry, player, clientX, clientY, kind, target, approach, now);
+            PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
+                kind, target, approach, now);
         }
 
         if (entry.Route != null && entry.RouteIndex < entry.Route.Count)
-        {
-            var next = entry.Route[entry.RouteIndex];
-            input = SteerToward(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
-                next.X * 16f + 8f, next.Y * 16f + 8f, horizontalStopDistance, now);
-        }
+            input = SteerForWaypoint(entry, player, clientX, clientY,
+                clientVelocityX, clientVelocityY, entry.Route[entry.RouteIndex],
+                horizontalStopDistance, now);
+
         return entry.Route != null;
+    }
+
+    private static AdapterInput SteerForWaypoint(
+        RuntimeEntry entry,
+        Player player,
+        float clientX,
+        float clientY,
+        float clientVelocityX,
+        float clientVelocityY,
+        SurfaceWaypoint waypoint,
+        float horizontalStopDistance,
+        DateTime now)
+    {
+        float targetCenterY = waypoint.FootY - player.height * 0.5f;
+        float stopDistance = waypoint.MoveKind == SurfaceMoveKind.RunUp
+            ? 10f
+            : horizontalStopDistance;
+
+        if (waypoint.MoveKind == SurfaceMoveKind.DropThrough)
+        {
+            bool grounded = IsGrounded(player, clientX, clientY, clientVelocityY);
+            if (grounded && now >= entry.NextDropUtc)
+            {
+                entry.DropPulseUntilUtc = now + TimeSpan.FromMilliseconds(140);
+                entry.NextDropUtc = now + TimeSpan.FromMilliseconds(900);
+            }
+
+            AdapterInput fallInput = SteerToward(
+                entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
+                waypoint.CenterX, targetCenterY, stopDistance, SurfaceMoveKind.Fall,
+                jumpRequested: false, now);
+            bool dropPressed = now < entry.DropPulseUntilUtc;
+            return fallInput with { Down = dropPressed, Jump = dropPressed };
+        }
+
+        return SteerToward(
+            entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
+            waypoint.CenterX, targetCenterY, stopDistance, waypoint.MoveKind,
+            jumpRequested: waypoint.MoveKind == SurfaceMoveKind.Jump, now);
     }
 
     private static void PlanRoute(
@@ -721,6 +785,8 @@ internal static class GenuineClientManager
         Player player,
         float clientX,
         float clientY,
+        float clientVelocityX,
+        float clientVelocityY,
         string kind,
         Microsoft.Xna.Framework.Point target,
         bool approach,
@@ -730,16 +796,15 @@ internal static class GenuineClientManager
         float clientCenterY = clientY + player.height * 0.5f;
         int startX = (int)Math.Floor(clientCenterX / 16f);
         int startY = (int)Math.Floor(clientCenterY / 16f);
-        var start = new Microsoft.Xna.Framework.Point(startX, startY);
-        int expandedNodes = 0;
-        List<Microsoft.Xna.Framework.Point>? path = approach
-            ? FindApproachPath(player, start, target, out expandedNodes)
-            : PathFinder.FindPath(player, start, target, allowDigging: false);
-        List<Microsoft.Xna.Framework.Point>? compactedPath = path == null
-            ? null
-            : GenuineClientSteering.CompactRoute(start, path);
+        float rangeX = approach ? 112f : kind == "fight" ? 420f : 28f;
+        float rangeY = approach ? 112f : kind == "fight" ? 280f : 40f;
 
-        entry.Route = compactedPath;
+        SurfaceRouteResult? result = SurfaceNavigator.FindRoute(
+            player, clientX, clientY, clientVelocityX, clientVelocityY,
+            target.X * 16f + 8f, target.Y * 16f + 8f, rangeX, rangeY);
+        List<SurfaceWaypoint>? waypoints = result?.Waypoints.ToList();
+
+        entry.Route = waypoints;
         entry.RouteIndex = 0;
         entry.RoutePlanned = true;
         entry.RouteKind = kind;
@@ -749,42 +814,14 @@ internal static class GenuineClientManager
         entry.RouteLastProgressUtcTicks = now.Ticks;
         entry.RouteLastProgressX = clientCenterX;
         entry.RouteLastProgressY = clientCenterY;
-        string searchInfo = approach ? $" expanded={expandedNodes}/{20000}" : string.Empty;
-        Plugin.Log(path == null
-            ? $"[genuine-client] no walkable route name='{entry.Name}' kind='{kind}' from=({startX},{startY}) to=({target.X},{target.Y}){searchInfo}"
-            : $"[genuine-client] route planned name='{entry.Name}' kind='{kind}' points={path.Count} waypoints={compactedPath!.Count} from=({startX},{startY}) to=({target.X},{target.Y}){searchInfo}");
+        entry.DropPulseUntilUtc = DateTime.MinValue;
 
-        if (path == null && approach &&
-            (entry.RouteLastDiagnosticUtcTicks == 0 ||
-             now.Ticks - entry.RouteLastDiagnosticUtcTicks >= TimeSpan.FromSeconds(15).Ticks))
-        {
-            entry.RouteLastDiagnosticUtcTicks = now.Ticks;
-            string geometry = PathFinder.DescribeApproachFailure(player, start, target, clientX, clientY);
-            Plugin.Log($"[genuine-client] route geometry name='{entry.Name}' " +
-                $"clientPos=({clientX:0.0},{clientY:0.0}) " +
-                $"serverPos=({player.position.X:0.0},{player.position.Y:0.0}) {geometry}");
-        }
-    }
-
-    internal static List<Microsoft.Xna.Framework.Point>? FindApproachPath(
-        Player player,
-        Microsoft.Xna.Framework.Point start,
-        Microsoft.Xna.Framework.Point target)
-        => FindApproachPath(player, start, target, out _);
-
-    internal static List<Microsoft.Xna.Framework.Point>? FindApproachPath(
-        Player player,
-        Microsoft.Xna.Framework.Point start,
-        Microsoft.Xna.Framework.Point target,
-        out int expandedNodes)
-    {
-        // Match the same seven-tile axis-aligned reach used by the gather action.
-        // PathFinder stops at the first reachable, grounded stance in this area.
-        return PathFinder.FindPathToRange(
-            player, start, target,
-            horizontalReachTiles: 7,
-            verticalReachTiles: 7,
-            out expandedNodes);
+        string metrics = result == null
+            ? string.Empty
+            : $" expanded={result.ExpandedNodes} surfaces={result.SurfaceCount} airborneStart={result.StartedAirborne}";
+        Plugin.Log(result == null
+            ? $"[genuine-client] no surface route name='{entry.Name}' kind='{kind}' from=({startX},{startY}) to=({target.X},{target.Y})"
+            : $"[genuine-client] surface route planned name='{entry.Name}' kind='{kind}' points={waypoints!.Count}{metrics} from=({startX},{startY}) to=({target.X},{target.Y})");
     }
 
     private static AdapterInput SteerToward(
@@ -797,11 +834,13 @@ internal static class GenuineClientManager
         float targetX,
         float targetY,
         float horizontalStopDistance,
+        SurfaceMoveKind moveKind,
+        bool jumpRequested,
         DateTime now)
     {
         float clientCenterX = clientX + player.width * 0.5f;
         float clientCenterY = clientY + player.height * 0.5f;
-        bool grounded = IsGrounded(player, clientX, clientY);
+        bool grounded = IsGrounded(player, clientX, clientY, clientVelocityY);
         float dx = targetX - clientCenterX;
         float effectiveStopDistance = GenuineClientSteering.GetBrakingStopDistance(
             horizontalStopDistance, dx, clientVelocityX);
@@ -812,42 +851,45 @@ internal static class GenuineClientManager
             effectiveStopDistance, grounded, obstacle, now,
             new GenuineSteeringMemory(
                 entry.NextJumpUtc, entry.JumpPulseUntilUtc,
-                entry.ClimbJumpHeld, entry.ClimbJumpAirborne, entry.ClimbJumpStartedUtc));
+                entry.ClimbJumpHeld, entry.ClimbJumpAirborne, entry.ClimbJumpStartedUtc),
+            jumpRequested);
         entry.NextJumpUtc = plan.Memory.NextJumpUtc;
         entry.JumpPulseUntilUtc = plan.Memory.JumpPulseUntilUtc;
         entry.ClimbJumpHeld = plan.Memory.ClimbJumpHeld;
         entry.ClimbJumpAirborne = plan.Memory.ClimbJumpAirborne;
         entry.ClimbJumpStartedUtc = plan.Memory.ClimbJumpStartedUtc;
-        return plan.Input;
+
+        AdapterInput input = plan.Input;
+        if (moveKind == SurfaceMoveKind.Climb)
+            input = input with { Up = targetY < clientCenterY, Down = targetY > clientCenterY };
+        return input;
     }
 
-    internal static bool IsGrounded(Player player, float clientX, float clientY)
+    internal static bool IsGrounded(Player player, float clientX, float clientY, float verticalVelocity)
     {
+        if (verticalVelocity > 0.65f)
+            return false;
+
+        int minX = (int)Math.Floor((clientX - 2f) / 16f) - 1;
+        int maxX = (int)Math.Floor((clientX + player.width + 2f) / 16f) + 1;
         int feetY = (int)Math.Floor((clientY + player.height + 1f) / 16f);
-        int leftX = (int)Math.Floor((clientX + 3f) / 16f);
-        int rightX = (int)Math.Floor((clientX + player.width - 3f) / 16f);
-        return IsSolidTile(leftX, feetY, true) || IsSolidTile(rightX, feetY, true);
+        NavigationMap map = NavigationMap.Capture(minX, feetY - 2, maxX, feetY + 1);
+        return map.HasSupportBelow(
+            new Microsoft.Xna.Framework.Vector2(clientX, clientY + player.height - 1f),
+            player.width, 4);
     }
 
     private static bool HasObstacleAhead(Player player, float clientX, float clientY, int direction)
     {
-        float edgeX = clientX + (direction > 0 ? player.width + 2f : -2f);
-        int tileX = (int)Math.Floor(edgeX / 16f);
-        int topY = (int)Math.Floor((clientY + 6f) / 16f);
-        int bottomY = (int)Math.Floor((clientY + player.height - 6f) / 16f);
-        for (int y = topY; y <= bottomY; y++)
-            if (IsSolidTile(tileX, y, false)) return true;
-        return false;
-    }
-
-    private static bool IsSolidTile(int x, int y, bool includePlatforms)
-    {
-        if (!WorldGen.InWorld(x, y, 2) || Main.tile == null) return false;
-        ITile? tile = Main.tile[x, y];
-        if (tile == null || !tile.active()) return false;
-        int type = tile.type;
-        if (type < Main.tileSolid.Length && Main.tileSolid[type]) return true;
-        return includePlatforms && type < Main.tileSolidTop.Length && Main.tileSolidTop[type];
+        float probeX = clientX + (direction > 0 ? player.width + 1f : -7f);
+        int tileX = (int)Math.Floor(probeX / 16f);
+        int minY = (int)Math.Floor((clientY + 5f) / 16f);
+        int maxY = (int)Math.Floor((clientY + player.height - 5f) / 16f);
+        NavigationMap map = NavigationMap.Capture(tileX - 1, minY - 1, tileX + 1, maxY + 1);
+        float left = direction > 0 ? clientX + player.width - 2f : clientX - 5f;
+        return map.IntersectsSolid(
+            new Microsoft.Xna.Framework.Vector2(left, clientY + 4f),
+            7, Math.Max(1, player.height - 8));
     }
 
     private static bool TryReadFightTarget(string arg, out int npcSlot, out int npcType, out int weaponSlot)
