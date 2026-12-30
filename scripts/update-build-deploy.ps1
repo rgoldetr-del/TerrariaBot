@@ -187,16 +187,50 @@ function Get-PanelManagedTShockProcess {
     param([Parameter(Mandatory = $true)][string]$ServerExecutable)
 
     $expectedPath = [System.IO.Path]::GetFullPath($ServerExecutable)
-    $candidates = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='TShock.Server.exe'" -ErrorAction Stop)
+    $expectedDirectory = Split-Path -Parent $expectedPath
+    $expectedServerDll = [System.IO.Path]::GetFullPath((Join-Path $expectedDirectory 'TShock.Server.dll'))
+    $expectedWorldPath = [System.IO.Path]::GetFullPath((Join-Path $expectedDirectory 'worlds\TerrariaBotTest.wld'))
+
+    # The Control Panel can run the app-host executable directly, or adopt a
+    # dotnet.exe process that hosts this exact TShock.Server.dll.
+    $candidates = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='TShock.Server.exe' OR Name='dotnet.exe'" -ErrorAction Stop)
     foreach ($candidate in $candidates) {
+        $candidateName = [string]$candidate.Name
         $candidatePath = [string]$candidate.ExecutablePath
         $commandLine = [string]$candidate.CommandLine
-        if ([string]::IsNullOrWhiteSpace($candidatePath) -or
-            -not [string]::Equals([System.IO.Path]::GetFullPath($candidatePath), $expectedPath, [StringComparison]::OrdinalIgnoreCase)) {
+        $isExpectedAppHost = $candidateName -ieq 'TShock.Server.exe' -and
+            -not [string]::IsNullOrWhiteSpace($candidatePath) -and
+            [string]::Equals([System.IO.Path]::GetFullPath($candidatePath), $expectedPath, [StringComparison]::OrdinalIgnoreCase)
+        $isExpectedDotnetHost = $candidateName -ieq 'dotnet.exe' -and
+            -not [string]::IsNullOrWhiteSpace($commandLine) -and
+            $commandLine.IndexOf($expectedServerDll, [StringComparison]::OrdinalIgnoreCase) -ge 0
+        if (-not ($isExpectedAppHost -or $isExpectedDotnetHost)) {
             continue
         }
+
+        $worldMatch = [regex]::Match(
+            $commandLine,
+            '(?i)(?:^|\s)-world\s+(?:"(?<quoted>[^"]+)"|(?<plain>[^\s]+))'
+        )
+        if (-not $worldMatch.Success) {
+            continue
+        }
+        $worldArgument = if ($worldMatch.Groups['quoted'].Success) {
+            $worldMatch.Groups['quoted'].Value
+        } else {
+            $worldMatch.Groups['plain'].Value
+        }
+        if ([System.IO.Path]::IsPathRooted($worldArgument)) {
+            $candidateWorldPath = [System.IO.Path]::GetFullPath($worldArgument)
+        } else {
+            $candidateWorldPath = [System.IO.Path]::GetFullPath((Join-Path $expectedDirectory $worldArgument))
+        }
+        if (-not [string]::Equals($candidateWorldPath, $expectedWorldPath, [StringComparison]::OrdinalIgnoreCase)) {
+            continue
+        }
+
         if ($commandLine -notmatch '(?i)-port\s+"?7777"?' -or
-            $commandLine -notmatch '(?i)TerrariaBotTest\.wld') {
+            $commandLine -notmatch '(?i)-ip\s+"?127\.0\.0\.1"?') {
             continue
         }
 
@@ -219,8 +253,18 @@ function Get-PanelManagedTShockProcess {
             $port = [int]$portMatch.Groups['port'].Value
         }
 
+        try {
+            $liveProcess = Get-Process -Id ([int]$candidate.ProcessId) -ErrorAction Stop
+            if ($liveProcess.HasExited) { continue }
+        }
+        catch {
+            continue
+        }
+
         return [pscustomobject]@{
             ProcessId = [int]$candidate.ProcessId
+            ProcessName = $candidateName
+            ExecutablePath = $candidatePath
             Token = $token
             Port = $port
             CommandLine = $commandLine
