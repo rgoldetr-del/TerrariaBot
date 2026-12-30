@@ -105,6 +105,11 @@ try {
         $mobilityRunner -notmatch 'snapshot\.CopyFrom\(target\)' -or
         $mobilityRunner -notmatch 'backup\.Target\.CopyFrom\(backup\.Snapshot\)' -or
         $mobilityRunner -notmatch 'vanillaTile\.ClearEverything\(\)' -or
+        $mobilityRunner -notmatch 'ArenaAboveTiles = 24' -or
+        $mobilityRunner -notmatch 'ArenaBelowTiles = 48' -or
+        $mobilityRunner -notmatch 'FindActiveEntityInArena' -or
+        $mobilityRunner -notmatch 'Main\.npc\.Length' -or
+        $mobilityRunner -notmatch 'Main\.projectile\.Length' -or
         $mobilityRunner -match 'player\.position\s*=' -or
         $mobilityRunner -match 'player\.velocity\s*=' -or
         $mobilityRunner -match 'Terraria\.exe|Process\.Start') {
