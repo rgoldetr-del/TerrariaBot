@@ -408,6 +408,7 @@ internal static class GenuineClientManager
         string adapterStatus;
         string adapterBlockReason;
         string adapterAppliedKeys;
+        string adapterInputBlockers;
         bool adapterControlLeft;
         bool adapterControlRight;
         bool adapterControlJump;
@@ -432,6 +433,7 @@ internal static class GenuineClientManager
             adapterStatus = ReadString(root, "status");
             adapterBlockReason = ReadString(root, "blockReason");
             adapterAppliedKeys = ReadString(root, "appliedKeys");
+            adapterInputBlockers = DescribeInputBlockers(root);
             adapterControlLeft = ReadBool(root, "controlLeft");
             adapterControlRight = ReadBool(root, "controlRight");
             adapterControlJump = ReadBool(root, "controlJump");
@@ -639,7 +641,7 @@ internal static class GenuineClientManager
         LogDriveDiagnostics(
             entry, order, input, body,
             clientX, clientY, clientVelocityX, clientVelocityY,
-            adapterStatus, adapterBlockReason, adapterAppliedKeys,
+            adapterStatus, adapterBlockReason, adapterAppliedKeys, adapterInputBlockers,
             adapterControlLeft, adapterControlRight, adapterControlJump, now);
 
         if (QueueInput(entry, pipe, input, hotbar, aimX, aimY, now) && hotbar > 0)
@@ -1028,6 +1030,7 @@ internal static class GenuineClientManager
         string adapterStatus,
         string adapterBlockReason,
         string adapterAppliedKeys,
+        string adapterInputBlockers,
         bool adapterControlLeft,
         bool adapterControlRight,
         bool adapterControlJump,
@@ -1054,7 +1057,7 @@ internal static class GenuineClientManager
         if (desired.Length == 0)
             desired = "none";
 
-        string key = $"{order.Kind}|{entry.RouteIndex}|{waypoint}|{desired}|{adapterStatus}|{adapterBlockReason}|{adapterAppliedKeys}|{adapterControlLeft}|{adapterControlRight}|{adapterControlJump}";
+        string key = $"{order.Kind}|{entry.RouteIndex}|{waypoint}|{desired}|{adapterStatus}|{adapterBlockReason}|{adapterAppliedKeys}|{adapterInputBlockers}|{adapterControlLeft}|{adapterControlRight}|{adapterControlJump}";
         bool changed = !string.Equals(key, entry.LastDriveDiagnosticKey, StringComparison.Ordinal);
         if (!changed &&
             now.Ticks - entry.LastDriveDiagnosticUtcTicks < TimeSpan.FromMilliseconds(600).Ticks)
@@ -1066,8 +1069,21 @@ internal static class GenuineClientManager
             $"[genuine-client] drive name='{entry.Name}' order={order.Kind} route={entry.RouteIndex}/{entry.Route?.Count ?? 0} waypoint={waypoint} " +
             $"want={desired} client=({clientX:0.0},{clientY:0.0}) vel=({clientVelocityX:0.00},{clientVelocityY:0.00}) " +
             $"server=({serverPlayer.position.X:0.0},{serverPlayer.position.Y:0.0}) serverVel=({serverPlayer.velocity.X:0.00},{serverPlayer.velocity.Y:0.00}) " +
-            $"adapter={adapterStatus} block='{adapterBlockReason}' applied='{adapterAppliedKeys}' " +
+            $"adapter={adapterStatus} block='{adapterBlockReason}' applied='{adapterAppliedKeys}' inputBlockers='{adapterInputBlockers}' " +
             $"control=(L:{adapterControlLeft},R:{adapterControlRight},J:{adapterControlJump})");
+    }
+
+    private static string DescribeInputBlockers(JsonElement root)
+    {
+        var blockers = new List<string>();
+        if (ReadBool(root, "isControlledByFilm")) blockers.Add("controlledByFilm");
+        if (ReadBool(root, "blockInput")) blockers.Add("blockInput");
+        if (ReadBool(root, "drawingPlayerChat")) blockers.Add("drawingPlayerChat");
+        if (ReadBool(root, "editSign")) blockers.Add("editSign");
+        if (ReadBool(root, "editChest")) blockers.Add("editChest");
+        if (ReadBool(root, "mouseInterface")) blockers.Add("mouseInterface");
+        if (ReadBool(root, "blockMouse")) blockers.Add("blockMouse");
+        return blockers.Count == 0 ? "none" : string.Join(",", blockers);
     }
 
     private static float ReadFloat(JsonElement root, string name)
