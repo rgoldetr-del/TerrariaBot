@@ -126,7 +126,7 @@ try {
         $mobilityRunner -notmatch 'OriginalAutoSave = Main\.autoSave' -or
         $mobilityRunner -notmatch 'Main\.autoSave = false' -or
         $mobilityRunner -notmatch 'Main\.autoSave = session\.OriginalAutoSave' -or
-        $mobilityRunner -notmatch 'for \(int step = 1; step <= 6; step\)' -or
+        $mobilityRunner -notmatch 'for\s*\(\s*int\s+step\s*=\s*1;\s*step\s*<=\s*6;\s*step\+\+\)' -or
         $mobilityRunner -notmatch 'SetMazeGate\(x \+ 12, y, highOpening: false\)') {
         throw 'Mobility scenario geometry and test-arena safety/restore invariants regressed.'
     }
