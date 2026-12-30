@@ -437,6 +437,12 @@ try {
         $navigationMap -notmatch 'MixFingerprint') {
         throw 'A route must detect navigation-relevant world changes in its captured segment and replan from current client telemetry.'
     }
+    if ($surfaceNavigator -notmatch 'IntermediateSegmentHorizontalDetourPixels = 32f \* 16f' -or
+        $surfaceNavigator -notmatch 'IntermediateSegmentVerticalDetourPixels = 12f \* 16f' -or
+        $surfaceNavigator -notmatch 'terminalRangeX = Math\.Max' -or
+        $surfaceNavigator -notmatch 'terminalRangeY = Math\.Max') {
+        throw 'Long-trip segments must accept reachable nearby detour stances and replan toward the original goal.'
+    }
     if ($manager -match 'PathFinder\.' -or $needs -match 'PathFinder\.') {
         throw 'The legacy tile-center A* planner must not remain in any live navigation or goal-selection path.'
     }
