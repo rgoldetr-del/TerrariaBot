@@ -289,6 +289,60 @@ internal static class Program
             if (decoded == null || decoded.AimTileX != 123 || decoded.AimTileY != 456)
                 throw new InvalidOperationException("Explicit aim coordinates did not round-trip.");
 
+            var telemetry = new TelemetryDto
+            {
+                ProtocolVersion = Protocol.Version,
+                SessionId = "telemetry-self-test",
+                Seq = 9,
+                Tick = 120,
+                TimeUtc = DateTime.UtcNow.ToString("O"),
+                Status = "ready",
+                InWorld = true,
+                PlayerName = "movement-test",
+                X = 100f,
+                Y = 200f,
+                Vx = 2.56f,
+                Vy = -4.61f,
+                ControlLeft = true,
+                ControlRight = false,
+                ControlJump = true,
+                InputMode = 3,
+                CursorIsBusy = false,
+                TriggerLeft = true,
+                TriggerRight = false,
+                TriggerJump = true,
+                Gravity = 0.4f,
+                RunAcceleration = 0.08f,
+                RunSlowdown = 0.2f,
+                MaxRunSpeed = 3.5f,
+                AccRunSpeed = 3.5f,
+                JumpSpeed = 5.01f,
+                JumpHeight = 15,
+                JumpCounter = 8,
+                ReleaseJump = false,
+                OnWrongGround = false,
+                Sliding = false
+            };
+            TelemetryDto decodedTelemetry = JsonCodec.Deserialize<TelemetryDto>(
+                JsonCodec.Serialize(telemetry));
+            if (decodedTelemetry == null ||
+                decodedTelemetry.InputMode != 3 || decodedTelemetry.CursorIsBusy ||
+                !decodedTelemetry.TriggerLeft || decodedTelemetry.TriggerRight ||
+                !decodedTelemetry.TriggerJump ||
+                !decodedTelemetry.ControlLeft || decodedTelemetry.ControlRight ||
+                !decodedTelemetry.ControlJump ||
+                Math.Abs(decodedTelemetry.Gravity - 0.4f) > 0.0001f ||
+                Math.Abs(decodedTelemetry.RunAcceleration - 0.08f) > 0.0001f ||
+                Math.Abs(decodedTelemetry.RunSlowdown - 0.2f) > 0.0001f ||
+                Math.Abs(decodedTelemetry.MaxRunSpeed - 3.5f) > 0.0001f ||
+                Math.Abs(decodedTelemetry.AccRunSpeed - 3.5f) > 0.0001f ||
+                Math.Abs(decodedTelemetry.JumpSpeed - 5.01f) > 0.0001f ||
+                decodedTelemetry.JumpHeight != 15 ||
+                decodedTelemetry.JumpCounter != 8 ||
+                decodedTelemetry.ReleaseJump || decodedTelemetry.OnWrongGround ||
+                decodedTelemetry.Sliding)
+                throw new InvalidOperationException("Input and movement telemetry did not round-trip.");
+
             var adapterConfig = new AdapterConfig
             {
                 SessionId = "config-self-test",
@@ -380,7 +434,7 @@ internal static class Program
                 statusDecoded.Buffs[0].Time != 600 || statusDecoded.GravDir != -1f)
                 throw new InvalidOperationException("Player status delta did not round-trip.");
 
-            Console.WriteLine("Adapter protocol selftest passed (commands, config, nullable aim, world snapshot, player status, entity AI).");
+            Console.WriteLine("Adapter protocol selftest passed (commands, config, telemetry input/movement state, nullable aim, world snapshot, player status, entity AI).");
             return 0;
         }
         catch (Exception ex)
