@@ -203,7 +203,7 @@ internal static class NeedsDriver
 
         if (dp.NeedsAutoHold)
         {
-            if (Main.dayTime || !IsSurface(plr) || nightThreat != null)
+            if (Main.dayTime || !IsSurface(plr) || priorityThreat != null)
             {
                 dp.HoldPosition = false;
                 dp.NeedsAutoHold = false;
