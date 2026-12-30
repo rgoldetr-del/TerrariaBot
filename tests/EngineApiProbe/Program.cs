@@ -29,6 +29,7 @@ internal static class Program
     private static readonly string[] LifecycleMethodFragments =
     [
         "update", "updateplayer", "updatemovement", "updatephysics",
+        "movement", "physics", "jump", "fall", "collision", "controls",
         "getdata", "senddata", "playercontrols", "syncplayer",
         "itemcheck", "updateplayervisuals", "updatenpc", "ai",
         "tilecollision", "solidcollision", "newprojectile"
