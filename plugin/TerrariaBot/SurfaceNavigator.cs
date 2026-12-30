@@ -73,8 +73,6 @@ internal static class SurfaceNavigator
     private const float WalkHeightDelta = 18f;
     private const float RunSpeedEnvelope = 3f;
     private const float MaxFallSpeed = 10f;
-    private const int CostImpassable = int.MaxValue / 4;
-
     private readonly record struct Node(
         float X,
         float FootY,
@@ -83,8 +81,6 @@ internal static class SurfaceNavigator
         bool Platform,
         bool Rope,
         bool Slope);
-
-    private readonly record struct Edge(int NodeIndex, SurfaceMoveKind Kind, float Cost);
 
     internal static SurfaceRouteResult? FindRoute(
         Player player,
@@ -873,8 +869,10 @@ internal static class SurfaceNavigator
         int supported = 0;
         bool slopeSupport = false;
 
-        foreach (float sampleX in new[] { left, center, right })
+        for (int sampleIndex = 0; sampleIndex < 3; sampleIndex++)
         {
+            float sampleX = sampleIndex == 0 ? left :
+                sampleIndex == 1 ? center : right;
             int minTileX = (int)Math.Floor(sampleX / 16f);
             int minTileY = (int)Math.Floor((node.FootY - 18f) / 16f);
             int maxTileY = (int)Math.Floor((node.FootY + 4f) / 16f);
