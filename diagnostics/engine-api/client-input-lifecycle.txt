@@ -2846,6 +2846,10 @@ TRIGGER FIELD read Terraria.GameInput.TriggersPack::System.Void Terraria.GameInp
 TRIGGER FIELD read Terraria.GameInput.TriggersPack::System.Void Terraria.GameInput.TriggersPack::Reset() IL_0001 Terraria.GameInput.TriggersSet Terraria.GameInput.TriggersPack::Old
 TRIGGER FIELD read Terraria.GameInput.TriggersPack::System.Void Terraria.GameInput.TriggersPack::Update() IL_0008 Terraria.GameInput.TriggersSet Terraria.GameInput.TriggersPack::Old
 TRIGGER FIELD read Terraria.GameInput.TriggersPack::System.Void Terraria.GameInput.TriggersPack::Update() IL_0026 Terraria.GameInput.TriggersSet Terraria.GameInput.TriggersPack::Old
+COPY-INTO CALLSITE Terraria.Player::System.Void Terraria.Player::Ghost() -> System.Void Terraria.GameInput.TriggersSet::CopyInto(Terraria.Player)
+COPY-INTO CALLSITE Terraria.Player::System.Void Terraria.Player::Update(System.Int32) -> System.Void Terraria.GameInput.TriggersSet::CopyInto(Terraria.Player)
+COPY-INTO CALLSITE Terraria.Player::System.Void Terraria.Player::UpdateDead() -> System.Void Terraria.GameInput.TriggersSet::CopyInto(Terraria.Player)
+COPY-INTO CALLSITE Terraria.Player::System.Void Terraria.Player::Update(System.Int32) -> System.Void Terraria.GameInput.TriggersSet::CopyIntoDuringChat(Terraria.Player)
 BRIDGE IL System.Boolean Terraria.GameInput.PlayerInput::GamePadInput() (code size: 3615)
   IL_0000: ldc.i4.0
   IL_0001: stloc.0
@@ -4396,6 +4400,19 @@ BRIDGE IL System.Boolean Terraria.GameInput.PlayerInput::KeyboardInput() (code s
   IL_0297: call System.Void Terraria.GameInput.PlayerInput::set_CurrentInputMode(Terraria.GameInput.InputMode)
   IL_029c: ldloc.s V_6
   IL_029e: ret
+BRIDGE IL System.Boolean Terraria.GameInput.PlayerInput::get_CursorIsBusy() (code size: 27)
+  IL_0000: ldsfld System.Single Terraria.UI.ItemSlot::CircularRadialOpacity
+  IL_0005: ldc.r4 0
+  IL_000a: bgt.s IL_0019
+  IL_000c: ldsfld System.Single Terraria.UI.ItemSlot::QuicksRadialOpacity
+  IL_0011: ldc.r4 0
+  IL_0016: cgt
+  IL_0018: ret
+  IL_0019: ldc.i4.1
+  IL_001a: ret
+BRIDGE IL System.Boolean Terraria.GameInput.PlayerInput::get_InBuildingMode() (code size: 6)
+  IL_0000: ldsfld System.Boolean Terraria.GameInput.PlayerInput::_InBuildingMode
+  IL_0005: ret
 BRIDGE IL System.Void Terraria.GameInput.PlayerInput::.cctor() (code size: 875)
   IL_0000: call Microsoft.Xna.Framework.Vector2 Microsoft.Xna.Framework.Vector2::get_One()
   IL_0005: stsfld Microsoft.Xna.Framework.Vector2 Terraria.GameInput.PlayerInput::RawMouseScale
@@ -5657,6 +5674,9 @@ BRIDGE IL System.Void Terraria.GameInput.PlayerInput::UpdateInput() (code size: 
   IL_0143: ldsfld System.Action Terraria.GameInput.PlayerInput::OnActionableInput
   IL_0148: callvirt System.Void System.Action::Invoke()
   IL_014d: ret
+BRIDGE IL Terraria.GameInput.InputMode Terraria.GameInput.PlayerInput::get_CurrentInputMode() (code size: 6)
+  IL_0000: ldsfld Terraria.GameInput.InputMode Terraria.GameInput.PlayerInput::_inputMode
+  IL_0005: ret
 BRIDGE IL System.Void Terraria.GameInput.TriggersPack::.ctor() (code size: 51)
   IL_0000: ldarg.0
   IL_0001: newobj System.Void Terraria.GameInput.TriggersSet::.ctor()
@@ -63088,6 +63108,11 @@ IL System.Boolean Terraria.GameInput.PlayerInput::KeyboardInput() (code size: 67
   IL_029c: ldloc.s V_6
   IL_029e: ret
   ...
+IL System.Boolean Terraria.GameInput.PlayerInput::get_CursorIsBusy() (code size: 27)
+IL System.Boolean Terraria.GameInput.PlayerInput::get_InBuildingMode() (code size: 6)
+  IL_0000: ldsfld System.Boolean Terraria.GameInput.PlayerInput::_InBuildingMode
+  IL_0005: ret
+  ...
 IL System.String Terraria.GameInput.PlayerInput::GenerateInputTag_ForCurrentGamemode(System.Boolean,System.String) (code size: 79)
   IL_0000: call System.Boolean Terraria.GameInput.PlayerInput::get_UsingGamepad()
   IL_0005: brfalse.s IL_002e
@@ -69113,6 +69138,10 @@ TRIGGER FIELD read Terraria.GameInput.TriggersPack::System.Void Terraria.GameInp
 TRIGGER FIELD read Terraria.GameInput.TriggersPack::System.Void Terraria.GameInput.TriggersPack::Reset() IL_0001 Terraria.GameInput.TriggersSet Terraria.GameInput.TriggersPack::Old
 TRIGGER FIELD read Terraria.GameInput.TriggersPack::System.Void Terraria.GameInput.TriggersPack::Update() IL_0008 Terraria.GameInput.TriggersSet Terraria.GameInput.TriggersPack::Old
 TRIGGER FIELD read Terraria.GameInput.TriggersPack::System.Void Terraria.GameInput.TriggersPack::Update() IL_0026 Terraria.GameInput.TriggersSet Terraria.GameInput.TriggersPack::Old
+COPY-INTO CALLSITE Terraria.Player::System.Void Terraria.Player::Ghost() -> System.Void Terraria.GameInput.TriggersSet::CopyInto(Terraria.Player)
+COPY-INTO CALLSITE Terraria.Player::System.Void Terraria.Player::Update(System.Int32) -> System.Void Terraria.GameInput.TriggersSet::CopyInto(Terraria.Player)
+COPY-INTO CALLSITE Terraria.Player::System.Void Terraria.Player::UpdateDead() -> System.Void Terraria.GameInput.TriggersSet::CopyInto(Terraria.Player)
+COPY-INTO CALLSITE Terraria.Player::System.Void Terraria.Player::Update(System.Int32) -> System.Void Terraria.GameInput.TriggersSet::CopyIntoDuringChat(Terraria.Player)
 BRIDGE IL System.Boolean Terraria.GameInput.PlayerInput::GamePadInput() (code size: 3618)
   IL_0000: ldc.i4.0
   IL_0001: stloc.0
@@ -70663,6 +70692,19 @@ BRIDGE IL System.Boolean Terraria.GameInput.PlayerInput::KeyboardInput() (code s
   IL_029a: call System.Void Terraria.GameInput.PlayerInput::set_CurrentInputMode(Terraria.GameInput.InputMode)
   IL_029f: ldloc.s V_6
   IL_02a1: ret
+BRIDGE IL System.Boolean Terraria.GameInput.PlayerInput::get_CursorIsBusy() (code size: 27)
+  IL_0000: ldsfld System.Single Terraria.UI.ItemSlot::CircularRadialOpacity
+  IL_0005: ldc.r4 0
+  IL_000a: bgt.s IL_0019
+  IL_000c: ldsfld System.Single Terraria.UI.ItemSlot::QuicksRadialOpacity
+  IL_0011: ldc.r4 0
+  IL_0016: cgt
+  IL_0018: ret
+  IL_0019: ldc.i4.1
+  IL_001a: ret
+BRIDGE IL System.Boolean Terraria.GameInput.PlayerInput::get_InBuildingMode() (code size: 6)
+  IL_0000: ldsfld System.Boolean Terraria.GameInput.PlayerInput::_InBuildingMode
+  IL_0005: ret
 BRIDGE IL System.Void Terraria.GameInput.PlayerInput::.cctor() (code size: 875)
   IL_0000: call Microsoft.Xna.Framework.Vector2 Microsoft.Xna.Framework.Vector2::get_One()
   IL_0005: stsfld Microsoft.Xna.Framework.Vector2 Terraria.GameInput.PlayerInput::RawMouseScale
@@ -71924,6 +71966,9 @@ BRIDGE IL System.Void Terraria.GameInput.PlayerInput::UpdateInput() (code size: 
   IL_0143: ldsfld System.Action Terraria.GameInput.PlayerInput::OnActionableInput
   IL_0148: callvirt System.Void System.Action::Invoke()
   IL_014d: ret
+BRIDGE IL Terraria.GameInput.InputMode Terraria.GameInput.PlayerInput::get_CurrentInputMode() (code size: 6)
+  IL_0000: ldsfld Terraria.GameInput.InputMode Terraria.GameInput.PlayerInput::_inputMode
+  IL_0005: ret
 BRIDGE IL System.Void Terraria.GameInput.TriggersPack::.ctor() (code size: 51)
   IL_0000: ldarg.0
   IL_0001: newobj System.Void Terraria.GameInput.TriggersSet::.ctor()
@@ -129294,6 +129339,11 @@ IL System.Boolean Terraria.GameInput.PlayerInput::KeyboardInput() (code size: 67
   IL_029a: call System.Void Terraria.GameInput.PlayerInput::set_CurrentInputMode(Terraria.GameInput.InputMode)
   IL_029f: ldloc.s V_6
   IL_02a1: ret
+  ...
+IL System.Boolean Terraria.GameInput.PlayerInput::get_CursorIsBusy() (code size: 27)
+IL System.Boolean Terraria.GameInput.PlayerInput::get_InBuildingMode() (code size: 6)
+  IL_0000: ldsfld System.Boolean Terraria.GameInput.PlayerInput::_InBuildingMode
+  IL_0005: ret
   ...
 IL System.String Terraria.GameInput.PlayerInput::GenerateInputTag_ForCurrentGamemode(System.Boolean,System.String) (code size: 79)
   IL_0000: call System.Boolean Terraria.GameInput.PlayerInput::get_UsingGamepad()
