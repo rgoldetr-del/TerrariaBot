@@ -255,6 +255,17 @@ internal static class SurfaceNavigator
                         continue;
 
                     float footY = supportY * 16f + surfaceOffset;
+                    if (slope)
+                    {
+                        // The body must clear the highest point of the slope
+                        // underneath its complete width, not merely the point
+                        // below its center. Terraria collides the full player box.
+                        float localLeft = Math.Clamp(left - tileLeft, 0.25f, 15.75f);
+                        float localRight = Math.Clamp(right - tileLeft, 0.25f, 15.75f);
+                        footY = tile.Shape == NavigationTileShape.SlopeDownRight
+                            ? supportY * 16f + localLeft
+                            : supportY * 16f + 16f - localRight;
+                    }
                     if (!WorldGen.InWorld(supportX, supportY, 2))
                         continue;
 
@@ -714,12 +725,7 @@ internal static class SurfaceNavigator
         if (Collision.LavaCollision(position, player.width, player.height))
             return false;
 
-        bool supportIsWalkableSlope =
-            ignoredSupportX >= 0 && ignoredSupportY >= 0 &&
-            map.Get(ignoredSupportX, ignoredSupportY).Shape is
-                NavigationTileShape.SlopeDownRight or NavigationTileShape.SlopeDownLeft;
-        if (!supportIsWalkableSlope &&
-            map.IntersectsSolid(position, player.width, player.height - 2))
+        if (map.IntersectsSolid(position, player.width, player.height - 2))
             return false;
 
         float right = position.X + player.width;
@@ -738,10 +744,6 @@ internal static class SurfaceNavigator
                     return false;
                 if (!tile.IsBlockingSolid)
                     continue;
-                if (x == ignoredSupportX && y == ignoredSupportY &&
-                    (tile.Shape is NavigationTileShape.SlopeDownRight or NavigationTileShape.SlopeDownLeft))
-                    continue;
-
                 float tileLeft = x * 16f;
                 float tileTop = y * 16f;
                 float localLeft = Math.Max(0f, position.X - tileLeft);
