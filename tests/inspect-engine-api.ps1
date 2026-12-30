@@ -26,7 +26,7 @@ foreach ($path in $reports) {
         if (-not $type) { continue }
 
         Write-Output ""
-        Write-Output "--- $typeName: update entry points ---"
+        Write-Output "--- ${typeName}: update entry points ---"
 
         $methods = $type.CandidateMethods | Where-Object {
             $_.Name -match '^(Update|DoUpdate|UpdateMovement|UpdatePlayer|PlayerControls|Update_NPC.*)$'
