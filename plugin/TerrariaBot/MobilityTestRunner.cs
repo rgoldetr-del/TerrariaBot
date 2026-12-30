@@ -907,8 +907,7 @@ internal static class MobilityTestRunner
             return;
         }
 
-        {
-            float currentWaypointDistance = GetActiveWaypointDistance(session, player);
+        float currentWaypointDistance = GetActiveWaypointDistance(session, player);
             if (session.WaypointIndex != session.LastProgressWaypointIndex ||
                 GenuineClientSteering.IsMeaningfulWaypointProgress(
                     session.LastBestWaypointDistance, currentWaypointDistance))
@@ -940,7 +939,7 @@ internal static class MobilityTestRunner
                 session.LastProgressTick = session.ScenarioTicks;
                 session.LastProgressX = centerX;
                 session.LastProgressY = feetY;
-            }
+        }
 
         if (session.ScenarioTicks >= ScenarioTickLimit)
             CompleteScenario(session, false, $"timed out after {ScenarioTickLimit} real engine ticks");
