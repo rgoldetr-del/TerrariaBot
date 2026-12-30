@@ -811,7 +811,8 @@ internal static class GenuineClientManager
 
         SurfaceRouteResult? result = SurfaceNavigator.FindRoute(
             player, clientX, clientY, clientVelocityX, clientVelocityY,
-            target.X * 16f + 8f, target.Y * 16f + 8f, rangeX, rangeY);
+            target.X * 16f + 8f, target.Y * 16f + 8f, rangeX, rangeY,
+            out string routeDiagnostic);
         List<SurfaceWaypoint>? waypoints = result?.Waypoints.ToList();
 
         entry.Route = waypoints;
@@ -830,7 +831,7 @@ internal static class GenuineClientManager
             ? string.Empty
             : $" expanded={result.ExpandedNodes} surfaces={result.SurfaceCount} airborneStart={result.StartedAirborne}";
         Plugin.Log(result == null
-            ? $"[genuine-client] no surface route name='{entry.Name}' kind='{kind}' from=({startX},{startY}) to=({target.X},{target.Y})"
+            ? $"[genuine-client] no surface route name='{entry.Name}' kind='{kind}' from=({startX},{startY}) to=({target.X},{target.Y}) reason=({routeDiagnostic})"
             : $"[genuine-client] surface route planned name='{entry.Name}' kind='{kind}' points={waypoints!.Count}{metrics} from=({startX},{startY}) to=({target.X},{target.Y})");
     }
 
