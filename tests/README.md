@@ -54,7 +54,7 @@ PowerShell-скрипт оставлен в ASCII-кодировке текст�
 - В клиентской сборке Main.UpdateWorld_Players() перебирает Main.player[0..254], проверяет active и вызывает Player.Update(i).
 - В серверной OTAPI-сборке тот же цикл сохранён в Main.mfwh_UpdateWorld_Players(). Внешний UpdateWorld_Players() проходит через HookEvents и при ContinueExecution == true вызывает исходный метод.
 - Внутри Player.Update(i) обеих сборок присутствуют вызовы HorizontalMovement, JumpMovement, DryCollision, WetCollision, TileCollision, SlopeDownMovement, SlopingCollision и UpdateTouchingTiles.
-- В серверском цикле проверка Main.netMode == 2 находится после прохода по активным игрокам: она отключает последующие локальные операции с секциями/камерой и обработку creative-god-mode локального игрока, но не оборачивает сам вызов Player.Update(i).
+- В серверном цикле проверка Main.netMode == 2 находится после прохода по активным игрокам: она отключает последующие локальные операции с секциями/камерой и обработку creative-god-mode локального игрока, но не оборачивает сам вызов Player.Update(i).
 
 Это доказывает, что сервер исполняет оригинальный игровой tick игрока и вызывает базовые методы движения/коллизий для активных слотов. Но это **не означает**, что сервер независимо вычисляет все координаты перемещения.
 
