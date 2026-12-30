@@ -60,7 +60,13 @@ internal static class MobilityTestRunner
         bool Up,
         bool Down,
         bool Jump,
-        int WaypointIndex);
+        int WaypointIndex,
+        float? WaypointCenterX,
+        float? WaypointFootY,
+        string? WaypointMoveKind,
+        float? WaypointDistance,
+        float GoalCenterX,
+        float GoalCenterY);
 
     private sealed record ScenarioResult(
         string Id,
@@ -78,7 +84,12 @@ internal static class MobilityTestRunner
         float EndVelocityX,
         float EndVelocityY,
         int ExpandedNodes,
-        int Waypoints);
+        int Waypoints,
+        int LastWaypointIndex,
+        string? LastWaypointMoveKind,
+        float? LastWaypointCenterX,
+        float? LastWaypointFootY,
+        string RouteDiagnostic);
 
     private sealed record RunReport(
         string RunId,
@@ -635,6 +646,22 @@ internal static class MobilityTestRunner
             player.active = false;
         }
 
+        float? waypointCenterX = null;
+        float? waypointFootY = null;
+        string? waypointMoveKind = null;
+        float? waypointDistance = null;
+        if (session.WaypointIndex < session.Waypoints.Count)
+        {
+            SurfaceWaypoint activeWaypoint = session.Waypoints[session.WaypointIndex];
+            waypointCenterX = activeWaypoint.CenterX;
+            waypointFootY = activeWaypoint.FootY;
+            waypointMoveKind = activeWaypoint.MoveKind.ToString();
+            float waypointDx = activeWaypoint.CenterX - (player.position.X + player.width * 0.5f);
+            float waypointDy = activeWaypoint.FootY - player.height * 0.5f -
+                               (player.position.Y + player.height * 0.5f);
+            waypointDistance = MathF.Sqrt(waypointDx * waypointDx + waypointDy * waypointDy);
+        }
+
         session.Frames.Add(new MobilityFrame(
             scenario.Id,
             session.ScenarioTicks,
@@ -647,7 +674,13 @@ internal static class MobilityTestRunner
             input.Up,
             input.Down,
             input.Jump,
-            session.WaypointIndex));
+            session.WaypointIndex,
+            waypointCenterX,
+            waypointFootY,
+            waypointMoveKind,
+            waypointDistance,
+            session.GoalX,
+            session.GoalY));
 
         if (player.dead || player.statLife <= 0)
         {
@@ -1468,7 +1501,18 @@ internal static class MobilityTestRunner
             player.velocity.X,
             player.velocity.Y,
             session.ExpandedNodes,
-            session.Waypoints.Count);
+            session.Waypoints.Count,
+            session.WaypointIndex,
+            session.WaypointIndex < session.Waypoints.Count
+                ? session.Waypoints[session.WaypointIndex].MoveKind.ToString()
+                : null,
+            session.WaypointIndex < session.Waypoints.Count
+                ? session.Waypoints[session.WaypointIndex].CenterX
+                : null,
+            session.WaypointIndex < session.Waypoints.Count
+                ? session.Waypoints[session.WaypointIndex].FootY
+                : null,
+            session.RouteDiagnostic);
 
         session.Results.Add(result);
         Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; ticks={session.ScenarioTicks} pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
