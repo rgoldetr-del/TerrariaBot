@@ -27,148 +27,96 @@ internal static class Program
     {
         DateTime now = new(2026, 12, 29, 12, 0, 0, DateTimeKind.Utc);
         var empty = new GenuineSteeringMemory(
-            DateTime.MinValue, DateTime.MinValue, false, false, DateTime.MinValue, 0f, 0f);
+            DateTime.MinValue, false, false, DateTime.MinValue, 0f, 0f);
 
         GenuineSteeringPlan right = GenuineClientSteering.Compute(
-            100, 100, 300, 100, 0f, 20, grounded: true, obstacleAhead: false, now, empty);
+            100, 100, 300, 100, 0f, 20, grounded: true, now, empty);
         Require(right.Input.Right && !right.Input.Left && !right.Input.Jump,
-            "open route should move right without jumping");
+            "a Walk waypoint should move right without requesting a jump");
 
         GenuineSteeringPlan left = GenuineClientSteering.Compute(
-            300, 100, 100, 100, 0f, 20, grounded: true, obstacleAhead: false, now, empty);
-        Require(left.Input.Left && !left.Input.Right, "target to the left should move left");
-
-        GenuineSteeringPlan obstacle = GenuineClientSteering.Compute(
-            100, 100, 300, 100, 0f, 20, grounded: true, obstacleAhead: true, now, empty);
-        Require(obstacle.Input.Right && obstacle.Input.Jump && !obstacle.Memory.ClimbJumpHeld,
-            "grounded one-block obstacle should trigger a short jump press");
-
-        GenuineSteeringPlan pulseHeld = GenuineClientSteering.Compute(
-            100, 100, 300, 100, 0f, 20, grounded: true, obstacleAhead: true,
-            now.AddMilliseconds(80), obstacle.Memory);
-        Require(pulseHeld.Input.Jump, "short jump press should remain active before its deadline");
-
-        GenuineSteeringPlan pulseReleased = GenuineClientSteering.Compute(
-            100, 100, 300, 100, 0f, 20, grounded: true, obstacleAhead: true,
-            now.AddMilliseconds(120), obstacle.Memory);
-        Require(!pulseReleased.Input.Jump, "short jump press must release after 110 ms");
-
-        GenuineSteeringPlan cooldown = GenuineClientSteering.Compute(
-            100, 100, 300, 100, 0f, 20, grounded: true, obstacleAhead: true,
-            now.AddMilliseconds(500), pulseReleased.Memory);
-        Require(!cooldown.Input.Jump, "short jump must not retrigger during cooldown");
-
-        GenuineSteeringPlan retry = GenuineClientSteering.Compute(
-            100, 100, 300, 100, 0f, 20, grounded: true, obstacleAhead: true,
-            now.AddMilliseconds(700), pulseReleased.Memory);
-        Require(retry.Input.Jump, "grounded obstacle may request another short press after cooldown");
-
-        GenuineSteeringPlan airborneObstacle = GenuineClientSteering.Compute(
-            100, 100, 300, 100, -2f, 20, grounded: false, obstacleAhead: true,
-            now.AddSeconds(2), empty);
-        Require(!airborneObstacle.Input.Jump, "airborne character must not receive a fresh short jump press");
-
-        GenuineSteeringPlan smallRise = GenuineClientSteering.Compute(
-            100, 100, 100, 84, 0f, 20, grounded: true, obstacleAhead: false, now, empty);
-        Require(smallRise.Input.Jump && !smallRise.Memory.ClimbJumpHeld,
-            "a one-tile height change should use a short press, not a long hold");
-
-        GenuineSteeringPlan twoTileRise = GenuineClientSteering.Compute(
-            100, 100, 100, 68, 0f, 20, grounded: true, obstacleAhead: false, now, empty);
-        Require(twoTileRise.Input.Jump && twoTileRise.Memory.ClimbJumpHeld,
-            "a two-tile A* climb step should hold Jump during ascent");
-
-        GenuineSteeringPlan shortRouteJumpStart = GenuineClientSteering.Compute(
-            100, 100, 150, 100, 0f, 0f, grounded: true, obstacleAhead: false,
-            now, empty, jumpRequested: true);
-        Require(shortRouteJumpStart.Input.Jump && shortRouteJumpStart.Memory.ClimbJumpHeld,
-            "even a short graph-planned horizontal jump must hold Jump to match the validated full vanilla arc");
-
-        GenuineSteeringPlan levelJumpStart = GenuineClientSteering.Compute(
-            100, 100, 240, 100, 0f, 0f, grounded: true, obstacleAhead: false,
-            now, empty, jumpRequested: true);
-        Require(levelJumpStart.Input.Jump && levelJumpStart.Memory.ClimbJumpHeld,
-            "long same-height surface jump must hold Jump at takeoff");
-
-        GenuineSteeringPlan levelJumpAscent = GenuineClientSteering.Compute(
-            120, 95, 240, 100, -4f, 0f, grounded: false, obstacleAhead: false,
-            now.AddMilliseconds(100), levelJumpStart.Memory, jumpRequested: true);
-        Require(levelJumpAscent.Input.Jump && levelJumpAscent.Memory.ClimbJumpAirborne,
-            "same-height jump must keep Jump held during ascent instead of releasing because the target is level");
-
-        GenuineSteeringPlan levelJumpApex = GenuineClientSteering.Compute(
-            140, 95, 240, 100, 0.2f, 0f, grounded: false, obstacleAhead: false,
-            now.AddMilliseconds(250), levelJumpAscent.Memory, jumpRequested: true);
-        Require(!levelJumpApex.Input.Jump && !levelJumpApex.Memory.ClimbJumpHeld,
-            "same-height jump must release Jump at the observed apex");
-
-        GenuineSteeringPlan highClimbStart = GenuineClientSteering.Compute(
-            100, 120, 100, 20, 0f, 20, grounded: true, obstacleAhead: false, now, empty);
-        Require(highClimbStart.Input.Jump && highClimbStart.Memory.ClimbJumpHeld,
-            "a tall climb should begin by holding Jump");
-
-        GenuineSteeringPlan highClimbAscent = GenuineClientSteering.Compute(
-            100, 90, 100, 20, -4f, 20, grounded: false, obstacleAhead: false,
-            now.AddMilliseconds(100), highClimbStart.Memory);
-        Require(highClimbAscent.Input.Jump &&
-                highClimbAscent.Memory.ClimbJumpHeld &&
-                highClimbAscent.Memory.ClimbJumpAirborne,
-            "Jump should remain held while the player is ascending");
-
-        GenuineSteeringPlan apexRelease = GenuineClientSteering.Compute(
-            100, 55, 100, 20, 0.2f, 20, grounded: false, obstacleAhead: false,
-            now.AddMilliseconds(300), highClimbAscent.Memory);
-        Require(!apexRelease.Input.Jump && !apexRelease.Memory.ClimbJumpHeld,
-            "held Jump must release when the real player reaches the jump apex");
-
-        GenuineSteeringPlan noAirborneRepeat = GenuineClientSteering.Compute(
-            100, 80, 100, 20, 1.5f, 20, grounded: false, obstacleAhead: false,
-            now.AddMilliseconds(450), apexRelease.Memory);
-        Require(!noAirborneRepeat.Input.Jump,
-            "a climb retry must wait until Terraria reports that the player is grounded");
-
-        GenuineSteeringPlan chainedClimb = GenuineClientSteering.Compute(
-            100, 120, 100, 20, 0f, 20, grounded: true, obstacleAhead: false,
-            now.AddMilliseconds(700), noAirborneRepeat.Memory);
-        Require(chainedClimb.Input.Jump && chainedClimb.Memory.ClimbJumpHeld,
-            "a tall climb should start another held jump after landing");
-
-        GenuineSteeringPlan reachedHeight = GenuineClientSteering.Compute(
-            100, 25, 100, 20, -1f, 20, grounded: false, obstacleAhead: false,
-            now.AddMilliseconds(800), chainedClimb.Memory);
-        Require(!reachedHeight.Input.Jump && !reachedHeight.Memory.ClimbJumpHeld,
-            "held Jump should release as soon as the requested height is reached");
-
-        GenuineSteeringPlan failedLaunchTimeout = GenuineClientSteering.Compute(
-            100, 120, 100, 20, 0f, 20, grounded: true, obstacleAhead: false,
-            now.AddMilliseconds(1000), highClimbStart.Memory);
-        Require(!failedLaunchTimeout.Input.Jump && !failedLaunchTimeout.Memory.ClimbJumpHeld,
-            "sustained Jump must have a safety timeout if the client never leaves the ground");
-
-        GenuineSteeringPlan targetAboveFar = GenuineClientSteering.Compute(
-            100, 100, 500, 20, 0f, 20, grounded: true, obstacleAhead: false, now, empty);
-        Require(targetAboveFar.Input.Right && !targetAboveFar.Input.Jump,
-            "higher target far away should not cause repeated hopping before horizontal approach");
+            300, 100, 100, 100, 0f, 20, grounded: true, now, empty);
+        Require(left.Input.Left && !left.Input.Right && !left.Input.Jump,
+            "a Walk waypoint should move left without requesting a jump");
 
         GenuineSteeringPlan atTarget = GenuineClientSteering.Compute(
-            100, 100, 110, 105, 0f, 20, grounded: true, obstacleAhead: false, now, empty);
+            100, 100, 110, 105, 0f, 20, grounded: true, now, empty);
         Require(!atTarget.Input.Left && !atTarget.Input.Right && !atTarget.Input.Jump,
-            "inside horizontal stop distance should release horizontal movement");
+            "inside the waypoint stop distance the controller must release horizontal movement");
+
+        GenuineSteeringPlan noReactiveJump = GenuineClientSteering.Compute(
+            100, 100, 300, 100, 0f, 20, grounded: true, now, empty,
+            jumpRequested: false);
+        Require(!noReactiveJump.Input.Jump,
+            "the controller must never invent a jump without a graph-planned Jump edge");
+
+        GenuineSteeringPlan shortRouteJumpStart = GenuineClientSteering.Compute(
+            100, 100, 150, 100, 0f, 0f, grounded: true, now, empty,
+            jumpRequested: true);
+        Require(shortRouteJumpStart.Input.Jump && shortRouteJumpStart.Memory.ClimbJumpHeld,
+            "a short graph-planned Jump edge must hold the real Jump key");
+
+        GenuineSteeringPlan levelJumpStart = GenuineClientSteering.Compute(
+            100, 100, 240, 100, 0f, 0f, grounded: true, now, empty,
+            jumpRequested: true);
+        Require(levelJumpStart.Input.Jump && levelJumpStart.Memory.ClimbJumpHeld,
+            "a long same-height surface jump must hold Jump at takeoff");
+
+        GenuineSteeringPlan levelJumpAscent = GenuineClientSteering.Compute(
+            120, 95, 240, 100, -4f, 0f, grounded: false,
+            now.AddMilliseconds(100), levelJumpStart.Memory, jumpRequested: true);
+        Require(levelJumpAscent.Input.Jump &&
+                levelJumpAscent.Memory.ClimbJumpHeld &&
+                levelJumpAscent.Memory.ClimbJumpAirborne,
+            "Jump must remain held while the real client is ascending");
+
+        GenuineSteeringPlan levelJumpApex = GenuineClientSteering.Compute(
+            140, 95, 240, 100, 0.2f, 0f, grounded: false,
+            now.AddMilliseconds(250), levelJumpAscent.Memory, jumpRequested: true);
+        Require(!levelJumpApex.Input.Jump && !levelJumpApex.Memory.ClimbJumpHeld,
+            "Jump must release at the observed apex even when the landing target is level");
+
+        GenuineSteeringPlan airborneNoRestart = GenuineClientSteering.Compute(
+            150, 90, 240, 100, 1.5f, 0f, grounded: false,
+            now.AddMilliseconds(450), levelJumpApex.Memory, jumpRequested: true);
+        Require(!airborneNoRestart.Input.Jump,
+            "a graph-planned jump must not restart while the character remains airborne");
+
+        GenuineSteeringPlan afterLanding = GenuineClientSteering.Compute(
+            160, 100, 240, 100, 0f, 0f, grounded: true,
+            now.AddMilliseconds(700), airborneNoRestart.Memory, jumpRequested: true);
+        Require(afterLanding.Input.Jump && afterLanding.Memory.ClimbJumpHeld,
+            "a new jump edge may start only after grounded telemetry and the retry delay");
+
+        GenuineSteeringPlan upwardJumpStart = GenuineClientSteering.Compute(
+            100, 120, 100, 20, 0f, 20, grounded: true, now, empty,
+            jumpRequested: true);
+        GenuineSteeringPlan reachedHeight = GenuineClientSteering.Compute(
+            100, 25, 100, 20, -1f, 20, grounded: false,
+            now.AddMilliseconds(100), upwardJumpStart.Memory, jumpRequested: true);
+        Require(!reachedHeight.Input.Jump && !reachedHeight.Memory.ClimbJumpHeld,
+            "a vertical Jump edge may release after the measured landing height is reached");
+
+        GenuineSteeringPlan failedLaunchTimeout = GenuineClientSteering.Compute(
+            100, 120, 100, 20, 0f, 20, grounded: true,
+            now.AddMilliseconds(1000), upwardJumpStart.Memory, jumpRequested: true);
+        Require(!failedLaunchTimeout.Input.Jump && !failedLaunchTimeout.Memory.ClimbJumpHeld,
+            "a graph jump must release after the safety timeout if Terraria never starts the jump");
 
         float brakingStop = GenuineClientSteering.GetBrakingStopDistance(20f, 30f, 4f);
         Require(brakingStop >= 35f && brakingStop <= 36f,
-            "moving toward a waypoint should increase the stopping margin");
+            "motion toward a waypoint should increase the stopping margin");
         Require(GenuineClientSteering.GetBrakingStopDistance(20f, 30f, -4f) == 20f,
-            "velocity away from a waypoint must not enlarge its stopping margin");
+            "velocity away from a waypoint must not enlarge the stopping margin");
         Require(GenuineClientSteering.GetBrakingStopDistance(20f, 80f, 4f) < 80f,
             "braking margin must not stop the player too early on a long segment");
 
         Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, 2.0f, 1, grounded: true),
-            "a run-up waypoint must not launch before the validated minimum horizontal speed");
+            "a run-up must not launch before reaching the required horizontal speed");
         Require(GenuineClientSteering.IsRunUpReady(8f, 0f, 2.6f, 1, grounded: true),
-            "a rightward run-up should launch only after reaching the take-off window at speed");
+            "rightward run-up should launch only inside the take-off window at speed");
         Require(GenuineClientSteering.IsRunUpReady(-4f, 0f, -2.6f, -1, grounded: true),
-            "a leftward run-up should use the signed horizontal velocity");
+            "leftward run-up should use signed horizontal velocity");
         Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, -2.6f, 1, grounded: true) &&
                 !GenuineClientSteering.IsRunUpReady(8f, 0f, 2.6f, 1, grounded: false),
             "opposite velocity or an airborne stance must never satisfy the launch gate");
@@ -176,31 +124,14 @@ internal static class Program
                 GenuineClientSteering.SteerForRunUp(-20f, -1, grounded: true).Left,
             "run-up steering must accelerate in the direction of the following jump");
         Require(GenuineClientSteering.SteerForRunUp(-12f, 1, grounded: true).Left,
-            "run-up steering must correct a missed take-off marker instead of running farther off the ledge");
+            "run-up steering must correct a missed take-off marker instead of running off the ledge");
         Require(!GenuineClientSteering.SteerForRunUp(20f, 1, grounded: false).Right,
             "run-up steering must wait for a real grounded state");
 
-        var compacted = GenuineClientSteering.CompactRoute(
-            new Microsoft.Xna.Framework.Point(5, 23),
-            new[]
-            {
-                new Microsoft.Xna.Framework.Point(6, 23),
-                new Microsoft.Xna.Framework.Point(7, 23),
-                new Microsoft.Xna.Framework.Point(8, 23),
-                new Microsoft.Xna.Framework.Point(8, 22),
-                new Microsoft.Xna.Framework.Point(8, 21),
-                new Microsoft.Xna.Framework.Point(9, 20)
-            });
-        Require(compacted.Count == 3 &&
-                compacted[0] == new Microsoft.Xna.Framework.Point(8, 23) &&
-                compacted[1] == new Microsoft.Xna.Framework.Point(8, 21) &&
-                compacted[2] == new Microsoft.Xna.Framework.Point(9, 20),
-            "route compaction should keep corners while removing redundant straight-line cells");
-
         Require(!GenuineClientSteering.ShouldSelectHotbar(9, 2, 9, 2),
-            "same order and same slot should not pulse hotbar again");
+            "same order and slot should not pulse hotbar again");
         Require(GenuineClientSteering.ShouldSelectHotbar(9, 2, 9, 4),
-            "updated gather args must reselect a changed tool slot even with the same order seq");
+            "changed gather tool should reselect the slot even when order sequence is unchanged");
         Require(GenuineClientSteering.ShouldSelectHotbar(9, 2, 10, 2),
             "a new order must select its hotbar slot even when the slot is unchanged");
 

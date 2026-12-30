@@ -53,7 +53,6 @@ internal static class GenuineClientManager
         internal int LastHotbarSlot = -1;
         internal long LastReportedOrderSeq = -1;
         internal long LastBrainReportUtcTicks;
-        internal DateTime JumpPulseUntilUtc;
         internal DateTime NextJumpUtc;
         internal bool ClimbJumpHeld;
         internal bool ClimbJumpAirborne;
@@ -917,20 +916,18 @@ internal static class GenuineClientManager
         // edge may be a vanilla StepUp/slope contour, so do not inject a second,
         // reactive jump that would fight Terraria's own collision response.
         // Jump keys are requested only by explicit Jump waypoints.
-        bool obstacle = false;
         float steeringTargetY = moveKind is SurfaceMoveKind.Walk or SurfaceMoveKind.RunUp or SurfaceMoveKind.Climb
             ? clientCenterY
             : targetY;
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
             clientCenterX, clientCenterY, targetX, steeringTargetY, clientVelocityY,
-            effectiveStopDistance, grounded, obstacle, now,
+            effectiveStopDistance, grounded, now,
             new GenuineSteeringMemory(
-                entry.NextJumpUtc, entry.JumpPulseUntilUtc,
+                entry.NextJumpUtc,
                 entry.ClimbJumpHeld, entry.ClimbJumpAirborne, entry.ClimbJumpStartedUtc,
                 entry.ClimbTargetY, entry.ClimbStartY),
             jumpRequested);
         entry.NextJumpUtc = plan.Memory.NextJumpUtc;
-        entry.JumpPulseUntilUtc = plan.Memory.JumpPulseUntilUtc;
         entry.ClimbJumpHeld = plan.Memory.ClimbJumpHeld;
         entry.ClimbJumpAirborne = plan.Memory.ClimbJumpAirborne;
         entry.ClimbJumpStartedUtc = plan.Memory.ClimbJumpStartedUtc;
