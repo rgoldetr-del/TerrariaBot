@@ -867,7 +867,14 @@ internal static class SurfaceNavigator
         int ignoredSupportY)
     {
         var position = new Vector2(centerX - player.width * 0.5f, footY - player.height);
-        if (Collision.LavaCollision(position, player.width, player.height))
+        if (Collision.LavaCollision(position, player.width, player.height) ||
+            map.IntersectsLava(position, player.width, player.height))
+            return false;
+
+        // The body box ends above its feet. Probe below it as well: standing
+        // directly over a lava-filled floor tile is still a hazardous contact.
+        var feetProbe = new Vector2(position.X, position.Y + player.height - 1f);
+        if (map.IntersectsLava(feetProbe, player.width, 4))
             return false;
 
         if (map.IntersectsSolid(position, player.width, player.height - 2))
