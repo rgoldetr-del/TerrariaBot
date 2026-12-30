@@ -165,6 +165,7 @@ try {
 
     $surfaceNavigator = Get-Content 'plugin/TerrariaBot/SurfaceNavigator.cs' -Raw
     $manager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
+    $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
     foreach ($required in @(
         'SurfaceMoveKind\.RunUp',
         'SurfaceMoveKind\.Jump',
@@ -191,6 +192,10 @@ try {
         $manager -notmatch 'Up = targetY' -or
         $manager -notmatch 'intermediateSegment') {
         throw 'Genuine client movement must execute surface waypoints using live telemetry and real directional/jump/drop inputs.'
+    }
+    if ($steering -notmatch 'bool wantsSustainedClimb\s*=\s*jumpRequested\s*\|\|' -or
+        $manager -match 'HasObstacleAhead') {
+        throw 'A graph-planned jump must hold the real Jump key through its validated vanilla arc; reactive jumps must not override walk/step-up edges.'
     }
     if ($manager -match 'PathFinder\.FindPath\(') {
         throw 'Live movement must not use the legacy tile-center A* path; it is retained only for exploration candidate validation.'
