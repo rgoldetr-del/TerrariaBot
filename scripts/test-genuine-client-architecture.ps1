@@ -239,9 +239,10 @@ try {
     }
 
     if (-not $needs.Contains('if (plr.dead) return;') -or
-        -not $needs.Contains('nightThreat = FindNearestEnemy(plr, name);') -or
-        -not $needs.Contains('night rest interrupted by hostile npc=')) {
-        throw 'Night rest must be interrupted by nearby hostile NPCs, and hybrid orders must wait until the player respawns.'
+        -not $needs.Contains('activeOrderThreat = activeWorkOrder ? FindNearestEnemy(plr, name) : null;') -or
+        -not $needs.Contains('ShouldInterruptWorkOrder') -or
+        -not $needs.Contains('rest/work interrupted by hostile npc=')) {
+        throw 'Hybrid work orders must yield to nearby hostile NPCs and emergency healing, and dead players must wait for the genuine respawn flow.'
     }
 
     $hybrid = Get-Content 'plugin/TerrariaBot/HybridBodies.cs' -Raw
