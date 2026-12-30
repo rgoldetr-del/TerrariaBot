@@ -368,14 +368,18 @@ internal static class Program
 
         // A seven-tile vertical rise is within the planned vanilla jump envelope.
         ResetSurfaceWorld();
+        Terraria.Main.tileSolidTop[2] = true;
         for (int x = 0; x < 96; x++)
             Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
-        for (int x = 34; x <= 39; x++)
-            Terraria.Main.tile[x, 33] = new Terraria.Tile { type = 1, HasTile = true };
+        // A one-way platform directly above the player provides a physically
+        // valid seven-tile vertical landing: vanilla Jump can pass through it
+        // from below and the real client lands when the jump arc reaches it.
+        for (int x = 30; x <= 36; x++)
+            Terraria.Main.tile[x, 33] = new Terraria.Tile { type = 2, HasTile = true };
         var tallJumpPlayer = PlayerOnFloor(33, 40);
         var tallJumpRoute = SurfaceNavigator.FindRoute(
             tallJumpPlayer, tallJumpPlayer.position.X, tallJumpPlayer.position.Y, 0f, 0f,
-            37 * 16f + 8f, 33 * 16f - 21f, 12f, 16f);
+            33 * 16f + 8f, 33 * 16f - 21f, 12f, 16f);
         Require(tallJumpRoute != null &&
                 tallJumpRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Jump),
             "bare-character surface graph must plan a jump up to seven tiles when the landing geometry is clear");
