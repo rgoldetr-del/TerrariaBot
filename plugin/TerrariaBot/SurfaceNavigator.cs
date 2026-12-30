@@ -257,7 +257,7 @@ internal static class SurfaceNavigator
                 break;
             }
 
-            int column = (int)Math.Round(current.X / HorizontalCellStep);
+            int column = (int)Math.Floor(current.X / HorizontalCellStep);
             for (int offset = -22; offset <= 22; offset++)
             {
                 if (!columns.TryGetValue(column + offset, out List<int>? candidates))
@@ -427,7 +427,10 @@ internal static class SurfaceNavigator
         Node node,
         bool force)
     {
-        int xKey = (int)Math.Round(node.X / HorizontalCellStep);
+        // Surface centers are sampled every 8px from a 4px offset.
+        // Rounding X/8 aliases adjacent samples (e.g. 268px and 276px),
+        // silently deleting every other stance exactly where run-up edges need it.
+        int xKey = (int)Math.Floor(node.X / HorizontalCellStep);
         int yKey = (int)Math.Round(node.FootY / 4f);
         long surfaceFlags =
             (node.Platform ? 1L : 0L) |
