@@ -29,6 +29,11 @@ internal sealed class SurfaceRouteResult
     internal bool StartedAirborne { get; }
     internal bool IsIntermediateSegment { get; }
     internal string PathTrace { get; }
+    internal int MapMinX { get; }
+    internal int MapMinY { get; }
+    internal int MapMaxX { get; }
+    internal int MapMaxY { get; }
+    internal ulong WorldFingerprint { get; }
 
     internal SurfaceRouteResult(
         IReadOnlyList<SurfaceWaypoint> waypoints,
@@ -36,7 +41,8 @@ internal sealed class SurfaceRouteResult
         int surfaceCount,
         bool startedAirborne,
         bool isIntermediateSegment,
-        string pathTrace)
+        string pathTrace,
+        NavigationMap map)
     {
         Waypoints = waypoints;
         ExpandedNodes = expandedNodes;
@@ -44,6 +50,11 @@ internal sealed class SurfaceRouteResult
         StartedAirborne = startedAirborne;
         IsIntermediateSegment = isIntermediateSegment;
         PathTrace = pathTrace;
+        MapMinX = map.MinX;
+        MapMinY = map.MinY;
+        MapMaxX = map.MaxX;
+        MapMaxY = map.MaxY;
+        WorldFingerprint = map.Fingerprint;
     }
 }
 
@@ -364,7 +375,18 @@ internal static class SurfaceNavigator
             $"segmented={intermediateSegment} originalTarget=({originalTargetX:0},{originalTargetY:0}) " +
             $"segmentTarget=({targetX:0},{targetY:0})";
         return new SurfaceRouteResult(route, expanded, count,
-            startedAirborne, intermediateSegment, string.Join(";", pathTrace));
+            startedAirborne, intermediateSegment, string.Join(";", pathTrace), map);
+    }
+
+    internal static bool HasWorldChanged(
+        int minX, int minY, int maxX, int maxY, ulong expectedFingerprint)
+    {
+        if (minX < 1 || minY < 1 || maxX >= Main.maxTilesX - 1 ||
+            maxY >= Main.maxTilesY - 1 || maxX < minX || maxY < minY)
+            return true;
+
+        NavigationMap current = NavigationMap.Capture(minX, minY, maxX, maxY);
+        return current.Fingerprint != expectedFingerprint;
     }
 
     internal static bool IsPlayerOnRope(Player player, float clientX, float clientY)

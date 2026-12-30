@@ -165,6 +165,8 @@ internal sealed class NavigationMap
 {
     private readonly NavigationTile[,] _tiles;
 
+    internal ulong Fingerprint { get; private set; }
+
     internal int MinX { get; }
     internal int MinY { get; }
     internal int MaxX { get; }
@@ -178,10 +180,39 @@ internal sealed class NavigationMap
         MaxY = maxY;
         _tiles = new NavigationTile[maxX - minX + 1, maxY - minY + 1];
 
+        ulong fingerprint = 14695981039346656037UL;
         for (int x = minX; x <= maxX; x++)
         {
             for (int y = minY; y <= maxY; y++)
-                _tiles[x - minX, y - minY] = NavigationTile.Capture(Main.tile[x, y]);
+            {
+                NavigationTile tile = NavigationTile.Capture(Main.tile[x, y]);
+                _tiles[x - minX, y - minY] = tile;
+
+                // FNV-1a over only navigation-relevant state; decorative wall,
+                // paint, wires, frames and unrelated tile metadata do not churn routes.
+                fingerprint = MixFingerprint(fingerprint, tile.Known ? 1UL : 0UL);
+                fingerprint = MixFingerprint(fingerprint, tile.Type);
+                fingerprint = MixFingerprint(fingerprint, tile.Active ? 1UL : 0UL);
+                fingerprint = MixFingerprint(fingerprint, tile.Actuated ? 1UL : 0UL);
+                fingerprint = MixFingerprint(fingerprint, tile.Solid ? 1UL : 0UL);
+                fingerprint = MixFingerprint(fingerprint, tile.SolidTop ? 1UL : 0UL);
+                fingerprint = MixFingerprint(fingerprint, tile.Rope ? 1UL : 0UL);
+                fingerprint = MixFingerprint(fingerprint, tile.ClosedDoor ? 1UL : 0UL);
+                fingerprint = MixFingerprint(fingerprint, tile.HalfBrick ? 1UL : 0UL);
+                fingerprint = MixFingerprint(fingerprint, tile.Slope);
+                fingerprint = MixFingerprint(fingerprint, tile.Liquid);
+                fingerprint = MixFingerprint(fingerprint, tile.LiquidType);
+            }
+        }
+        Fingerprint = fingerprint;
+    }
+
+    private static ulong MixFingerprint(ulong hash, ulong value)
+    {
+        unchecked
+        {
+            hash ^= value;
+            return hash * 1099511628211UL;
         }
     }
 

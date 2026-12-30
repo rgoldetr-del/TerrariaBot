@@ -430,6 +430,13 @@ try {
         $surfaceNavigator -notmatch 'map\.IntersectsUnknown\(position, player\.width, player\.height\)') {
         throw 'Player-sized collision probes must reject unknown terrain both inside and beyond the captured tile window.'
     }
+    if ($surfaceNavigator -notmatch 'HasWorldChanged' -or
+        $surfaceNavigator -notmatch 'WorldFingerprint' -or
+        $manager -notmatch 'RouteLastFingerprintCheckUtcTicks' -or
+        $manager -notmatch 'navigation terrain changed; replanning' -or
+        $navigationMap -notmatch 'MixFingerprint') {
+        throw 'A route must detect navigation-relevant world changes in its captured segment and replan from current client telemetry.'
+    }
     if ($manager -match 'PathFinder\.' -or $needs -match 'PathFinder\.') {
         throw 'The legacy tile-center A* planner must not remain in any live navigation or goal-selection path.'
     }

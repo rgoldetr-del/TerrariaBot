@@ -64,6 +64,12 @@ internal static class GenuineClientManager
         internal Microsoft.Xna.Framework.Point RouteGoal = new(-1, -1);
         internal bool RouteApproach;
         internal bool RouteIntermediateSegment;
+        internal int RouteMapMinX;
+        internal int RouteMapMinY;
+        internal int RouteMapMaxX;
+        internal int RouteMapMaxY;
+        internal ulong RouteWorldFingerprint;
+        internal long RouteLastFingerprintCheckUtcTicks;
         internal long RouteLastPlanUtcTicks;
         internal long RouteLastProgressUtcTicks;
         internal float RouteLastProgressX;
@@ -816,6 +822,30 @@ internal static class GenuineClientManager
             return false;
         }
 
+        // Detect tile/liquid/shape/door changes inside this exact route-planning
+        // snapshot. Rebuild from the live client pose before steering into stale geometry.
+        if (now.Ticks - entry.RouteLastFingerprintCheckUtcTicks >= TimeSpan.FromSeconds(2).Ticks)
+        {
+            entry.RouteLastFingerprintCheckUtcTicks = now.Ticks;
+            if (SurfaceNavigator.HasWorldChanged(
+                entry.RouteMapMinX, entry.RouteMapMinY,
+                entry.RouteMapMaxX, entry.RouteMapMaxY,
+                entry.RouteWorldFingerprint))
+            {
+                Plugin.Log($"[genuine-client] navigation terrain changed; replanning name='{entry.Name}' kind='{kind}' target=({target.X},{target.Y})");
+                PlanRoute(entry, player, clientX, clientY,
+                    clientVelocityX, clientVelocityY, kind, target, approach, now);
+                if (entry.RouteTerminalFailure || entry.Route == null)
+                {
+                    if (!entry.RecoveryGoalActive &&
+                        TryStartSafeRecovery(entry, player, clientX, clientY,
+                            clientVelocityX, clientVelocityY, target, now))
+                        return false;
+                    return false;
+                }
+            }
+        }
+
         // A jump may land on an intermediate raised surface even when the
         // planned destination is lower. That is a valid new stance, not a
         // reason to keep steering into the old landing waypoint until timeout.
@@ -1213,6 +1243,12 @@ internal static class GenuineClientManager
         entry.RouteGoal = target;
         entry.RouteApproach = approach;
         entry.RouteIntermediateSegment = result?.IsIntermediateSegment ?? false;
+        entry.RouteMapMinX = result?.MapMinX ?? 0;
+        entry.RouteMapMinY = result?.MapMinY ?? 0;
+        entry.RouteMapMaxX = result?.MapMaxX ?? 0;
+        entry.RouteMapMaxY = result?.MapMaxY ?? 0;
+        entry.RouteWorldFingerprint = result?.WorldFingerprint ?? 0UL;
+        entry.RouteLastFingerprintCheckUtcTicks = now.Ticks;
         entry.RouteLastPlanUtcTicks = now.Ticks;
         entry.RouteLastProgressUtcTicks = now.Ticks;
         entry.RouteLastProgressX = clientCenterX;
