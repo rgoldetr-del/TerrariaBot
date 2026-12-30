@@ -16,6 +16,7 @@ internal static class Program
             ("jump may launch from verified rope contact", TestRopeJumpEligibility),
             ("jump safety timeout", TestJumpSafetyTimeout),
             ("run-up launch window", TestRunUpLaunchWindow),
+            ("jump reach includes acceleration after run-up", TestJumpReachEnvelope),
             ("run-up overshoot correction", TestRunUpOvershootCorrection),
             ("velocity-aware braking", TestVelocityAwareBraking),
             ("stalled waypoint recovery", TestStalledWaypointRecovery),
@@ -161,6 +162,24 @@ internal static class Program
             "velocity in the opposite direction must not satisfy a run-up");
         Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, 2.6f, 1, grounded: false),
             "an airborne player must not satisfy the grounded launch gate");
+    }
+
+    private static void TestJumpReachEnvelope()
+    {
+        float fromRest = GenuineClientSteering.CalculateRunDistance(
+            0f, 49f, 0.08f, 3f);
+        float afterRunUp = GenuineClientSteering.CalculateRunDistance(
+            2.5f, 49f, 0.08f, 3f);
+
+        Require(fromRest < 134f,
+            "a same-height jump from rest must not be credited with run-up reach");
+        Require(afterRunUp > 134f,
+            "a 2.5 px/tick run-up launch must include continued air acceleration toward 3 px/tick");
+
+        float launchOffset = GenuineClientSteering.CalculateRunUpLaunchOffset(
+            48f, 0f, 0.08f, 3f, 2.5f, 18f);
+        Require(launchOffset >= 42f && launchOffset <= 43f,
+            "a 48px runway must place the launch waypoint where vanilla acceleration reaches the 2.5 px/tick gate");
     }
 
     private static void TestRunUpOvershootCorrection()
