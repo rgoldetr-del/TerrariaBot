@@ -282,12 +282,14 @@ internal static class Program
                 player.width, 5),
             "gather approach stance must be supported by the floor");
 
-        string diagnostic = PathFinder.DescribeApproachFailure(player, start, target);
+        string diagnostic = PathFinder.DescribeApproachFailure(player, start, target, player.position.X, player.position.Y);
         Require(diagnostic.Contains("startSupport=True") &&
                 diagnostic.Contains("tilesStart=") &&
                 diagnostic.Contains("stanceStart=") &&
+                diagnostic.Contains("firstHops=") &&
+                diagnostic.Contains("steeringGrounded=") &&
                 diagnostic.Contains("tilesGoal="),
-            "failed-route diagnostics should expose tile geometry and player-sized stance clearance");
+            "failed-route diagnostics should expose tile geometry, first-hop rejection reasons and grounded state");
     }
 
     private static void RunNavigationGeometrySelfTest()
