@@ -9,6 +9,7 @@ internal static class Program
             RunSelfTest();
             RunPathfinderSelfTest();
             RunNavigationGeometrySelfTest();
+            RunGatherSurfaceApproachSelfTest();
             RunSurfaceNavigationSelfTest();
             RunSlopeNavigationSelfTest();
             RunSurfaceHazardSelfTest();
@@ -257,6 +258,33 @@ internal static class Program
         Require(safeRoute == null, "no-dig A* must reject a full-height solid barrier");
         var legacyRoute = PathFinder.FindPath(player, start, farTarget, allowDigging: true);
         Require(legacyRoute != null, "legacy dig-capable A* should keep its prior ability to plan through breakable solids");
+    }
+
+    private static void RunGatherSurfaceApproachSelfTest()
+    {
+        ResetSurfaceWorld();
+        for (int x = 0; x < 96; x++)
+            Terraria.Main.tile[x, 25] = new Terraria.Tile { type = 1, HasTile = true };
+
+        // Tree trunk is a non-solid resource target two tiles above the floor.
+        Terraria.Main.tile[40, 21] = new Terraria.Tile { type = 2, HasTile = true };
+        var player = PlayerOnFloor(5, 25);
+        float targetX = 40 * 16f + 8f;
+        float targetY = 21 * 16f + 8f;
+        var route = SurfaceNavigator.FindRoute(
+            player, player.position.X, player.position.Y, 0f, 0f,
+            targetX, targetY, 112f, 112f);
+
+        Require(route != null && route.Waypoints.Count > 0,
+            "surface graph must find a grounded gather stance for a tree above the floor");
+
+        SurfaceWaypoint stance = route!.Waypoints[^1];
+        Require(Math.Abs(stance.CenterX - targetX) <= 112f &&
+                Math.Abs((stance.FootY - player.height * 0.5f) - targetY) <= 112f,
+            "gather route must end inside the same seven-tile axis-aligned range used by the action");
+        Require(stance.FootY == 25 * 16f &&
+                stance.MoveKind == SurfaceMoveKind.Walk,
+            "tree approach must stop on the actual floor instead of trying to stand at trunk height");
     }
 
     private static void RunSurfaceNavigationSelfTest()
