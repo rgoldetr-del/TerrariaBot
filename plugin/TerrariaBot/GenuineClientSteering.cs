@@ -23,6 +23,64 @@ internal static class GenuineClientSteering
     private static readonly TimeSpan JumpSafetyTimeout = TimeSpan.FromMilliseconds(900);
     internal const float MinimumRunUpLaunchSpeed = 2.5f;
     internal const float RunUpLaunchTolerancePixels = 18f;
+
+    internal static float CalculateRunDistance(
+        float initialSpeed,
+        float frames,
+        float acceleration,
+        float maximumSpeed)
+    {
+        if (!float.IsFinite(initialSpeed) ||
+            !float.IsFinite(frames) ||
+            !float.IsFinite(acceleration) ||
+            !float.IsFinite(maximumSpeed) ||
+            frames <= 0f || acceleration < 0f || maximumSpeed <= 0f)
+            return 0f;
+
+        float speed = Math.Clamp(initialSpeed, 0f, maximumSpeed);
+        int fullFrames = (int)Math.Floor(frames);
+        float distance = 0f;
+        for (int frame = 0; frame < fullFrames; frame++)
+        {
+            speed = Math.Min(maximumSpeed, speed + acceleration);
+            distance += speed;
+        }
+
+        float partialFrame = frames - fullFrames;
+        if (partialFrame > 0f)
+        {
+            speed = Math.Min(maximumSpeed, speed + acceleration);
+            distance += speed * partialFrame;
+        }
+        return distance;
+    }
+
+    internal static float CalculateRunUpLaunchOffset(
+        float runUpDistance,
+        float initialHorizontalSpeed,
+        float acceleration,
+        float maximumSpeed,
+        float minimumLaunchSpeed,
+        float launchTolerance)
+    {
+        if (!float.IsFinite(runUpDistance) ||
+            !float.IsFinite(initialHorizontalSpeed) ||
+            !float.IsFinite(acceleration) ||
+            !float.IsFinite(maximumSpeed) ||
+            !float.IsFinite(minimumLaunchSpeed) ||
+            !float.IsFinite(launchTolerance) ||
+            runUpDistance <= 0f || acceleration <= 0f || maximumSpeed <= 0f)
+            return 0f;
+
+        float launchSpeed = Math.Clamp(minimumLaunchSpeed, 0f, maximumSpeed);
+        float speed = Math.Clamp(initialHorizontalSpeed, 0f, maximumSpeed);
+        int ticksToLaunchSpeed = (int)Math.Ceiling(
+            Math.Max(0f, launchSpeed - speed) / acceleration);
+        float accelerationDistance = CalculateRunDistance(
+            speed, ticksToLaunchSpeed, acceleration, maximumSpeed);
+        float windowEntryDistance = Math.Max(0f, runUpDistance - Math.Max(0f, launchTolerance));
+        return Math.Max(windowEntryDistance, accelerationDistance);
+    }
     private const float RunUpOvershootTolerance = 6f;
     internal const float WaypointHorizontalArrivalTolerance = 14f;
     // Rope nodes require actual player-hitbox overlap; the generic 14px
