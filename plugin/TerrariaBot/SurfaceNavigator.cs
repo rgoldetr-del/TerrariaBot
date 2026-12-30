@@ -722,7 +722,11 @@ internal static class SurfaceNavigator
         float right = centerX + playerWidth * 0.5f;
         int minX = (int)Math.Floor(left / 16f);
         int maxX = (int)Math.Floor((right - 0.001f) / 16f);
-        int minY = (int)Math.Floor((candidateFootY - 4f) / 16f);
+        // The support point under the far edge of the hitbox can be up to
+        // one player-width above the surface below its center (notably on slopes).
+        // Include that full span, then let exact AABB collision validation reject
+        // any apparent support that is actually an overhead obstruction.
+        int minY = (int)Math.Floor((candidateFootY - WalkHeightDelta - 4f) / 16f);
         int maxY = (int)Math.Floor((candidateFootY + WalkHeightDelta + 4f) / 16f);
         float highest = float.PositiveInfinity;
 
@@ -759,8 +763,7 @@ internal static class SurfaceNavigator
                 }
 
                 float surfaceY = y * 16f + offset;
-                if (surfaceY >= candidateFootY - 4f &&
-                    surfaceY <= candidateFootY + WalkHeightDelta + 4f &&
+                if (Math.Abs(surfaceY - candidateFootY) <= WalkHeightDelta + 4f &&
                     surfaceY < highest)
                     highest = surfaceY;
             }
