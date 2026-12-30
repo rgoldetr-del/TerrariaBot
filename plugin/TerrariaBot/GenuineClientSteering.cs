@@ -7,7 +7,9 @@ internal readonly record struct GenuineSteeringMemory(
     DateTime JumpPulseUntilUtc,
     bool ClimbJumpHeld,
     bool ClimbJumpAirborne,
-    DateTime ClimbJumpStartedUtc);
+    DateTime ClimbJumpStartedUtc,
+    float ClimbTargetY,
+    float ClimbStartY);
 
 internal readonly record struct GenuineSteeringPlan(
     AdapterInput Input,
@@ -48,6 +50,8 @@ internal static class GenuineClientSteering
         bool climbHeld = memory.ClimbJumpHeld;
         bool climbAirborne = memory.ClimbJumpAirborne;
         DateTime climbStarted = memory.ClimbJumpStartedUtc;
+        float climbTargetY = memory.ClimbTargetY;
+        float climbStartY = memory.ClimbStartY;
         bool releasedClimbThisTick = false;
 
         bool targetAboveAndNear = dy <= -16f &&
@@ -63,7 +67,8 @@ internal static class GenuineClientSteering
             if (!grounded)
                 climbAirborne = true;
 
-            bool reachedTargetHeight = targetY < currentY - 16f && currentY <= targetY + 12f;
+            bool hasVerticalTarget = climbTargetY < climbStartY - 16f;
+            bool reachedTargetHeight = hasVerticalTarget && currentY <= climbTargetY + 12f;
             bool reachedApex = climbAirborne && verticalVelocity >= -0.15f;
             bool safetyTimeout = climbStarted != DateTime.MinValue &&
                                  now - climbStarted >= ClimbJumpSafetyTimeout;
@@ -73,6 +78,8 @@ internal static class GenuineClientSteering
                 climbHeld = false;
                 climbAirborne = false;
                 climbStarted = DateTime.MinValue;
+                climbTargetY = 0f;
+                climbStartY = 0f;
                 releasedClimbThisTick = true;
             }
         }
@@ -84,6 +91,8 @@ internal static class GenuineClientSteering
                 climbHeld = true;
                 climbAirborne = false;
                 climbStarted = now;
+                climbTargetY = targetY;
+                climbStartY = currentY;
                 pulseUntil = DateTime.MinValue;
                 // The next attempt is allowed only after the current jump has had
                 // time to start. Re-jumps still require a fresh grounded observation.
@@ -102,7 +111,8 @@ internal static class GenuineClientSteering
             Right: direction > 0,
             Jump: climbHeld || now < pulseUntil);
         var nextMemory = new GenuineSteeringMemory(
-            nextJump, pulseUntil, climbHeld, climbAirborne, climbStarted);
+            nextJump, pulseUntil, climbHeld, climbAirborne, climbStarted,
+            climbTargetY, climbStartY);
         return new GenuineSteeringPlan(input, nextMemory);
     }
 
