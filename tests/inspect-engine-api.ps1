@@ -149,10 +149,17 @@ foreach ($reportPath in $reports) {
         Write-Output ("TRIGGER FIELD {0} {1}::{2} IL_{3:x4} {4}" -f $access.Access, $access.CallerType, $access.CallerMethod, $access.Offset, $access.Field)
     }
 
+    foreach ($site in @($report.RelevantCallSites | Where-Object {
+        $_.TargetMethod -match 'Terraria.GameInput.TriggersSet::CopyInto'
+    })) {
+        Write-Output ("COPY-INTO CALLSITE {0}::{1} -> {2}" -f $site.CallerType, $site.CallerMethod, $site.TargetMethod)
+    }
+
     $bridgeBodies = @(
         $bodies | Where-Object {
             $_.Method -match 'Terraria\.(Main|Player|GameInput\.PlayerInput|GameInput\.TriggersPack|GameInput\.TriggersSet)::' -and
-            (($_.Instructions -join "`n") -match 'Terraria.Player::control|Terraria.GameInput.Triggers')
+            ((($_.Instructions -join "`n") -match 'Terraria.Player::control|Terraria.GameInput.Triggers') -or
+             ($_.Method -match 'Terraria\.GameInput\.PlayerInput::(get_CursorIsBusy|get_CurrentInputMode|get_InBuildingMode)\('))
         }
     )
     foreach ($body in $bridgeBodies) {
@@ -160,6 +167,20 @@ foreach ($reportPath in $reports) {
         foreach ($instruction in $body.Instructions) {
             Write-Output ("  {0}" -f $instruction)
         }
+    }
+
+    $inputModeType = $report.Types |
+        Where-Object { $_.FullName -eq 'Terraria.GameInput.InputMode' } |
+        Select-Object -First 1
+    if ($null -ne $inputModeType) {
+        Write-Output ''
+        Write-Output '--- InputMode enum constants used by CopyInto ---'
+        foreach ($field in @($inputModeType.InterestingFields | Where-Object { $null -ne $_.ConstantValue })) {
+            Write-Output ("INPUT MODE {0} = {1}" -f $field.Name, $field.ConstantValue)
+        }
+    }
+    else {
+        Write-Warning 'InputMode enum type is missing from this probe report; rerun the latest EngineApiProbe.'
     }
 
     Write-Output ''
@@ -576,7 +597,7 @@ foreach ($reportPath in $reports) {
         elseif ($typeName -eq 'Terraria.GameInput.PlayerInput') {
             $methods = @(
                 $type.CandidateMethods |
-                    Where-Object { $_.Name -match 'Update|Input|Mouse|Keyboard|GamePad|Trigger' } |
+                    Where-Object { $_.Name -match 'Update|Input|Mouse|Keyboard|GamePad|Trigger|CursorIsBusy|CurrentInputMode' } |
                     Select-Object -First 80
             )
         }
