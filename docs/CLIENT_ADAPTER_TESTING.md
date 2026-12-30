@@ -28,10 +28,10 @@ Set-ExecutionPolicy -Scope Process Bypass
 - tools/ClientRuntimePipeHarness — .NET 9, проверка IPC-клиента, который будет использовать плагин.
 - tools/GenuineClientManagerCompileHarness — .NET 9, проверка компиляции менеджера запуска настоящего клиента с изолированными заглушками API плагина/TShock. Этот проект также запускает self-test surface-graph навигации и контроллера: обычная ходьба, край с двухпиксельной опорой, прыжок через блок, разбег перед длинным прыжком, подъём на семь тайлов, падение, спуск через платформу, лазание по верёвке и запрет маршрута сквозь сплошную стену.
 
-Затем выполняются два автономных self-test. Ожидаемый итог:
+Затем выполняются три автономных self-test. Ожидаемый итог:
 
 ~~~text
-Adapter protocol selftest passed (commands, nullable aim, world snapshot, player status, entity AI).
+Adapter protocol selftest passed (commands, config, telemetry input/movement/environment state, nullable aim, world snapshot, player status, entity AI).
 Client runtime pipe selftest passed (Hello handshake, framed setInput command, session ID, aim coordinates).
 Genuine client navigation selftest passed (surface graph, walk/jump/run-up/fall/platform/rope transitions, steering and tile geometry).
 Build and protocol checks passed.
