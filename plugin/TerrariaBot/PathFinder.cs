@@ -78,7 +78,11 @@ internal static class PathFinder
         if (!WorldGen.InWorld(start.X, start.Y, 1)) return null;
         if (!WorldGen.InWorld(target.X, target.Y, 1)) return null;
 
-        if (horizontalReachTiles == 0 && verticalReachTiles == 0 && start == target)
+        // If the current stance is already inside the interaction range, it
+        // is itself a valid candidate. Do not require an extra adjacent stance
+        // on narrow ledges or in compact rooms.
+        if (Math.Abs(start.X - target.X) <= horizontalReachTiles &&
+            Math.Abs(start.Y - target.Y) <= verticalReachTiles)
             return new List<Point>();
 
         int minX = Math.Max(1, Math.Min(start.X, target.X) - MaxSearchRadius);
