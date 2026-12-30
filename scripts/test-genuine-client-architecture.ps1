@@ -115,11 +115,18 @@ try {
     $gameRefs = Get-Content 'client/ClientAdapter/GameRefs.cs' -Raw
     if ($gameRefs -notmatch 'Terraria\.GameContent\.UI\.States\.UICharacterCreation' -or
         $gameRefs -notmatch 'FinishCreatingCharacter' -or
+        $gameRefs -notmatch 'SetupPlayerStatsAndInventoryBasedOnDifficulty' -or
+        $gameRefs -notmatch '_playerFileDataCreateAndSave\.Invoke' -or
         $gameRefs -notmatch 'File\.Copy\(source, destination, false\)') {
-        throw 'Bot characters must be initialized by Terraria UICharacterCreation with a backup of the old local file.'
+        throw 'Bot characters must use Terraria UICharacterCreation, its native starter-inventory routine, and a backup of the old local file.'
     }
     if ($gameRefs -match 'SetDefaults\(3507|SetDefaults\(3509|SetDefaults\(3506') {
         throw 'ClientAdapter must not inject starter items directly; Terraria owns character creation.'
+    }
+    $adapterHost = Get-Content 'client/ClientAdapter/AdapterHost.cs' -Raw
+    if ($adapterHost -notmatch 'CharacterCreationWarmupCallbacks\s*=\s*300' -or
+        $adapterHost -notmatch '_menuCallbacks\s*<\s*CharacterCreationWarmupCallbacks') {
+        throw 'Character creation must wait for Terraria menu/content initialization before invoking its UI flow.'
     }
 
     $adapterProtocol = Get-Content 'client/ClientAdapter/Protocol.cs' -Raw
