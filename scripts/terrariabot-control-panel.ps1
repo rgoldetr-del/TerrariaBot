@@ -499,7 +499,7 @@ function Get-ExternalTShockProcess {
 
     try {
         $expectedPath = [System.IO.Path]::GetFullPath($script:ServerExe)
-        $candidates = Get-CimInstance -ClassName Win32_Process -Filter "Name='TShock.Server.exe'" -ErrorAction Stop
+        $candidates = Get-CimInstance -ClassName Win32_Process -Filter "Name='TShock.Server.exe' OR Name='dotnet.exe'" -ErrorAction Stop
         foreach ($candidate in $candidates) {
             $candidatePath = [string]$candidate.ExecutablePath
             $commandLine = [string]$candidate.CommandLine
@@ -508,7 +508,9 @@ function Get-ExternalTShockProcess {
                 $expectedPath,
                 [StringComparison]::OrdinalIgnoreCase)
             $argsMatch = $commandLine -match '(?i)"?-port"?\s+"?7777"?' -and $commandLine -match 'TerrariaBotTest\.wld'
-            if ($pathMatches -and $argsMatch) {
+            $dotnetServerMatches = $candidate.Name -ieq 'dotnet.exe' -and
+                $commandLine -match '(?i)(^|[\s"/])TShock\.Server\.dll([\s"]|$)'
+            if ($argsMatch -and ($pathMatches -or $dotnetServerMatches)) {
                 $instanceKey = Get-ExternalTShockInstanceKey $candidate
                 if ($script:RetiredExternalServerInstances.ContainsKey($instanceKey)) { continue }
 
