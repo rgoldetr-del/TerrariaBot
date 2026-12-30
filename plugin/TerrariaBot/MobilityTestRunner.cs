@@ -61,7 +61,13 @@ internal static class MobilityTestRunner
         bool RequireHorizontalBraking = false,
         bool RequireDirectionReversal = false,
         bool RequireNoJump = false,
-        bool RequireGroundedThroughout = false);
+        bool RequireGroundedThroughout = false,
+        int MinimumJumpCount = 0,
+        float MinimumJumpRisePixels = 0f,
+        float MaximumJumpRisePixels = 0f,
+        bool RequireJumpLanding = false,
+        bool RequireJumpReleaseAtApex = false,
+        int StableLandingTicks = 0);
 
     private sealed record TileBackup(
         Tile Target,
@@ -114,6 +120,14 @@ internal static class MobilityTestRunner
         float? LastWaypointCenterX,
         float? LastWaypointFootY,
         string MotionSequenceDiagnostic,
+        int JumpCount,
+        float MinimumJumpRisePixels,
+        float MaximumJumpRisePixels,
+        int FirstJumpTakeoffTick,
+        int FirstJumpApexTick,
+        int FirstJumpLandingTick,
+        int TotalJumpHoldTicks,
+        string JumpMotionDiagnostic,
         string RouteDiagnostic,
         string RouteWaypoints,
         string RoutePathTrace,
@@ -152,6 +166,8 @@ internal static class MobilityTestRunner
         internal int ScenarioIndex;
         internal int TotalTicks;
         internal int ScenarioTicks;
+        internal int StableArrivalTicks;
+        internal bool ScenarioStartGrounded;
         internal int RecoveryReplans;
         internal int WaypointIndex;
         internal int LastProgressTick;
@@ -337,7 +353,8 @@ internal static class MobilityTestRunner
         {
             for (int tileX = x + 8; tileX <= x + 46; tileX++)
                 SetSolid(tileX, y - 4);
-        }),
+        }, ExpectedHorizontalDirection: 1, RequireNoJump: true,
+            RequireGroundedThroughout: true),
         new("M020-two-tile-platform-landing", 13, true, static (x, y) =>
         {
             SetFloorGap(x, y, 12, 4);
@@ -414,7 +431,76 @@ internal static class MobilityTestRunner
             StartCenterOffset: 14.5f, RequireStopped: true,
             ExpectedHorizontalDirection: -1, RequireHorizontalAcceleration: true,
             RequireHorizontalBraking: true, RequireNoJump: true,
-            RequireGroundedThroughout: true)
+            RequireGroundedThroughout: true),
+        new("M048-jump-over-three-block-wall", 30, true, static (x, y) =>
+        {
+            for (int row = 1; row <= 3; row++)
+                SetSolid(x + 12, y - row);
+        }, RequireStopped: true, MinimumJumpCount: 1,
+            MinimumJumpRisePixels: 60f, MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true, RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3),
+        new("M049-jump-to-four-tile-ledge", 13, true, static (x, y) =>
+        {
+            for (int tileX = x + 12; tileX <= x + 15; tileX++)
+                SetPlatform(tileX, y - 4);
+        }, StartCenterOffset: 13.5f, TargetFloorDelta: -4,
+            RequireStopped: true, MinimumJumpCount: 1,
+            MinimumJumpRisePixels: 63f, MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true, RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3),
+        new("M050-jump-to-five-tile-ledge", 13, true, static (x, y) =>
+        {
+            for (int tileX = x + 12; tileX <= x + 15; tileX++)
+                SetPlatform(tileX, y - 5);
+        }, StartCenterOffset: 13.5f, TargetFloorDelta: -5,
+            RequireStopped: true, MinimumJumpCount: 1,
+            MinimumJumpRisePixels: 79f, MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true, RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3),
+        new("M051-jump-to-six-tile-ledge", 13, true, static (x, y) =>
+        {
+            for (int tileX = x + 12; tileX <= x + 15; tileX++)
+                SetPlatform(tileX, y - 6);
+        }, StartCenterOffset: 13.5f, TargetFloorDelta: -6,
+            RequireStopped: true, MinimumJumpCount: 1,
+            MinimumJumpRisePixels: 95f, MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true, RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3),
+        new("M052-unreachable-seven-tile-ledge", 13, false, static (x, y) =>
+        {
+            for (int tileX = x + 12; tileX <= x + 15; tileX++)
+                SetPlatform(tileX, y - 7);
+        }, StartCenterOffset: 13.5f, TargetFloorDelta: -7),
+        new("M053-jump-left-over-two-block-wall", 1, true, static (x, y) =>
+        {
+            SetSolid(x + 20, y - 1);
+            SetSolid(x + 20, y - 2);
+        }, StartCenterOffset: 30.5f, RequireStopped: true,
+            MinimumJumpCount: 1, MinimumJumpRisePixels: 30f,
+            MaximumJumpRisePixels: 110f, RequireJumpLanding: true,
+            RequireJumpReleaseAtApex: true, StableLandingTicks: 3),
+        new("M054-jump-across-six-tile-gap", 30, true, static (x, y) =>
+            SetFloorGap(x, y, 12, 6),
+            RequireStopped: true, MinimumJumpCount: 1,
+            MinimumJumpRisePixels: 45f, MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true, RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3),
+        new("M055-two-successive-wide-gap-jumps", 42, true, static (x, y) =>
+        {
+            SetFloorGap(x, y, 10, 4);
+            SetFloorGap(x, y, 25, 4);
+        }, RequireStopped: true, MinimumJumpCount: 2,
+            MinimumJumpRisePixels: 25f, MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true, RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3),
+        new("M056-low-ceiling-blocks-two-block-jump", 30, false, static (x, y) =>
+        {
+            SetSolid(x + 12, y - 1);
+            SetSolid(x + 12, y - 2);
+            for (int tileX = x + 8; tileX <= x + 18; tileX++)
+                SetSolid(tileX, y - 4);
+        })
     ];
 
     internal static string Start()
@@ -816,6 +902,9 @@ internal static class MobilityTestRunner
         session.StartVelocityX = scenario.StartVelocityX;
         session.ScenarioFrameStartIndex = session.Frames.Count;
         session.ScenarioTicks = 0;
+        session.StableArrivalTicks = 0;
+        session.ScenarioStartGrounded = GenuineClientManager.IsGrounded(
+            player, player.position.X, player.position.Y, player.velocity.Y);
         session.ScenarioStartUtc = DateTime.UtcNow;
         session.RecoveryReplans = 0;
         session.WaypointIndex = 0;
@@ -971,10 +1060,13 @@ internal static class MobilityTestRunner
 
         bool stopped = Math.Abs(player.velocity.X) <= 0.8f &&
                        Math.Abs(player.velocity.Y) <= 0.65f;
-        if (arrived && (!scenario.RequireStopped || stopped))
+        session.StableArrivalTicks = arrived && stopped ? session.StableArrivalTicks + 1 : 0;
+        bool stableLandingSatisfied = scenario.StableLandingTicks <= 0 ||
+            session.StableArrivalTicks >= scenario.StableLandingTicks;
+        if (arrived && (!scenario.RequireStopped || stopped) && stableLandingSatisfied)
         {
             CompleteScenario(session, true,
-                "real Player.Update reached the target, landed, and satisfied the stop condition");
+                "real Player.Update reached the target, landed, and satisfied the stop/stability condition");
             return;
         }
 
@@ -1867,6 +1959,7 @@ internal static class MobilityTestRunner
     {
         Scenario scenario = Scenarios[session.ScenarioIndex];
         Player player = session.Player;
+        MobilityFrame[] scenarioFrames = session.Frames.Skip(session.ScenarioFrameStartIndex).ToArray();
         bool hasMotionSequenceContract =
             scenario.ExpectedHorizontalDirection != 0 &&
             (scenario.RequireHorizontalAcceleration || scenario.RequireHorizontalBraking ||
@@ -1874,25 +1967,39 @@ internal static class MobilityTestRunner
              scenario.RequireGroundedThroughout || scenario.RequireStopped);
         string motionSequenceDiagnostic = hasMotionSequenceContract
             ? GenuineClientSteering.ValidateHorizontalMotionSequence(
-                session.Frames.Skip(session.ScenarioFrameStartIndex)
-                    .Select(frame => new HorizontalMotionSample(
-                        frame.X + player.width * 0.5f,
-                        frame.GoalCenterX, frame.VelocityX, frame.VelocityY,
-                        frame.Left, frame.Right, frame.Jump, frame.Grounded))
-                    .ToArray(),
-                scenario.ExpectedHorizontalDirection,
-                scenario.RequireHorizontalAcceleration,
-                scenario.RequireHorizontalBraking,
-                scenario.RequireDirectionReversal,
-                scenario.RequireNoJump,
-                scenario.RequireGroundedThroughout,
-                scenario.RequireStopped)
+                scenarioFrames.Select(frame => new HorizontalMotionSample(
+                    frame.X + player.width * 0.5f, frame.GoalCenterX, frame.VelocityX,
+                    frame.VelocityY, frame.Left, frame.Right, frame.Jump, frame.Grounded)).ToArray(),
+                scenario.ExpectedHorizontalDirection, scenario.RequireHorizontalAcceleration,
+                scenario.RequireHorizontalBraking, scenario.RequireDirectionReversal,
+                scenario.RequireNoJump, scenario.RequireGroundedThroughout, scenario.RequireStopped)
             : "not-required";
-        if (passed && motionSequenceDiagnostic.StartsWith("FAIL", StringComparison.Ordinal))
+
+        var jumpSamples = new JumpMotionSample[scenarioFrames.Length];
+        bool groundedBefore = session.ScenarioStartGrounded;
+        float previousFootY = session.StartY + player.height;
+        for (int i = 0; i < scenarioFrames.Length; i++)
         {
-            passed = false;
-            reason = $"{reason}; {motionSequenceDiagnostic}";
+            MobilityFrame frame = scenarioFrames[i];
+            jumpSamples[i] = new JumpMotionSample(frame.Tick, previousFootY,
+                frame.Y + player.height, frame.VelocityY, frame.Jump, groundedBefore, frame.Grounded);
+            groundedBefore = frame.Grounded;
+            previousFootY = frame.Y + player.height;
         }
+
+        bool hasJumpMotionContract = scenario.MinimumJumpCount > 0 ||
+            scenario.MinimumJumpRisePixels > 0f || scenario.MaximumJumpRisePixels > 0f ||
+            scenario.RequireJumpLanding || scenario.RequireJumpReleaseAtApex;
+        JumpMotionResult jumpMotion = hasJumpMotionContract
+            ? GenuineClientSteering.ValidateJumpMotionSequence(jumpSamples,
+                scenario.MinimumJumpCount, scenario.MinimumJumpRisePixels, scenario.MaximumJumpRisePixels,
+                scenario.RequireJumpLanding, scenario.RequireJumpReleaseAtApex)
+            : new JumpMotionResult(true, 0, 0f, 0f, 0, 0, 0, 0, "not-required");
+
+        if (passed && motionSequenceDiagnostic.StartsWith("FAIL", StringComparison.Ordinal))
+        { passed = false; reason = $"{reason}; {motionSequenceDiagnostic}"; }
+        if (passed && !jumpMotion.Passed)
+        { passed = false; reason = $"{reason}; {jumpMotion.Diagnostic}"; }
 
         ScenarioResult result = new(
             scenario.Id,
@@ -1926,6 +2033,14 @@ internal static class MobilityTestRunner
                 ? session.Waypoints[session.WaypointIndex].FootY
                 : null,
             motionSequenceDiagnostic,
+            jumpMotion.JumpCount,
+            jumpMotion.MinimumPeakRisePixels,
+            jumpMotion.MaximumPeakRisePixels,
+            jumpMotion.FirstTakeoffTick,
+            jumpMotion.FirstApexTick,
+            jumpMotion.FirstLandingTick,
+            jumpMotion.TotalJumpHoldTicks,
+            jumpMotion.Diagnostic,
             session.RouteDiagnostic,
             string.Join(";", session.Waypoints.Select(waypoint =>
                 $"{waypoint.MoveKind}@{waypoint.CenterX:0.0},{waypoint.FootY:0.0}")),
@@ -1933,7 +2048,7 @@ internal static class MobilityTestRunner
             session.TerrainDiagnostic);
 
         session.Results.Add(result);
-        Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; ticks={session.ScenarioTicks} pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
+        Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; jump={jumpMotion.Diagnostic}; ticks={session.ScenarioTicks} pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
         session.ScenarioIndex++;
         session.NeedsScenarioSetup = true;
     }

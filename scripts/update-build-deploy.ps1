@@ -536,7 +536,7 @@ function Invoke-VanillaMobilityTestsThroughPanel {
             )
             if ($startMatch.Success) {
                 $startResult = $startMatch.Groups['result'].Value
-                if ($startResult -notmatch '^started 45 vanilla-engine scenarios') {
+                if ($startResult -notmatch '^started 54 vanilla-engine scenarios') {
                     throw "Mobility runner отказался запускаться: $startResult"
                 }
                 $idMatch = [regex]::Match($startResult, 'run=(?<id>[0-9a-fA-F]+)')
@@ -554,7 +554,7 @@ function Invoke-VanillaMobilityTestsThroughPanel {
         throw "Команда /bot mobility start отправлена, но подтверждение плагина не появилось в логе $panelServerLog."
     }
 
-    Write-Host "Запущен vanilla engine run=$runId (45 сценариев). Не закрывай панель и не останавливай TShock." -ForegroundColor Green
+    Write-Host "Запущен vanilla engine run=$runId (54 сценария). Не закрывай панель и не останавливай TShock." -ForegroundColor Green
     $runDeadline = (Get-Date).AddMinutes($TimeoutMinutes)
     $lastProgress = [DateTime]::MinValue
     $completedReport = $null
@@ -587,7 +587,7 @@ function Invoke-VanillaMobilityTestsThroughPanel {
                     $passedCount = [regex]::Matches($logText, '\[mobility-test\]\s+PASS\s+M\d{3}-').Count
                     $failedCount = [regex]::Matches($logText, '\[mobility-test\]\s+FAIL\s+M\d{3}-').Count
                 }
-                Write-Host "Mobility run ${runId}: PASS=$passedCount FAIL=$failedCount / 45" -ForegroundColor DarkCyan
+                Write-Host "Mobility run ${runId}: PASS=$passedCount FAIL=$failedCount / 54" -ForegroundColor DarkCyan
                 $lastProgress = Get-Date
             }
             Start-Sleep -Seconds 3
@@ -605,7 +605,7 @@ function Invoke-VanillaMobilityTestsThroughPanel {
         Write-Host "Mobility report: $($completedReport.FullName)"
         Write-Host "Scenarios: $($results.Count), PASS: $($results.Count - $failed.Count), FAIL: $($failed.Count)"
 
-        if ($results.Count -ne 45) {
+        if ($results.Count -ne 54) {
             throw "Ожидалось 45 сценариев в отчёте, найдено $($results.Count). Report: $($completedReport.FullName)"
         }
         if ($failed.Count -gt 0) {
@@ -616,7 +616,7 @@ function Invoke-VanillaMobilityTestsThroughPanel {
             throw "$($failed.Count) vanilla-engine mobility scenario(s) failed. Full report: $($completedReport.FullName)"
         }
 
-        Write-Host 'Все 45 сценариев прошли на оригинальном Terraria.Player.Update.' -ForegroundColor Green
+        Write-Host 'Все 54 сценария прошли на оригинальном Terraria.Player.Update.' -ForegroundColor Green
     }
     finally {
         # If this script is interrupted or times out, ask the loaded plugin to
@@ -930,7 +930,7 @@ try {
     }
 
     if ($SkipMobilityTests) {
-        Write-Warning "Живые 45 engine-сценариев пропущены по -SkipMobilityTests. Остальные локальные проверки завершены."
+        Write-Warning "Живые 54 engine-сценария пропущены по -SkipMobilityTests. Остальные локальные проверки завершены."
     }
     else {
         Invoke-VanillaMobilityTestsThroughPanel -ServerRoot $TShockRoot -PluginConfigPath $clientConfig.ConfigPath -TimeoutMinutes $MobilityTimeoutMinutes

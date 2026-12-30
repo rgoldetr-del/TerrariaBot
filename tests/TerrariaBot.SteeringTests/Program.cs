@@ -16,6 +16,7 @@ internal static class Program
             ("horizontal momentum reversal order", TestHorizontalMomentumReversal),
             ("horizontal sequence rejects airborne and jump contamination", TestHorizontalSequenceSafety),
             ("jump requires a planned edge and releases at apex", TestJumpLifecycle),
+            ("jump trajectory height, apex release and landing validation", TestJumpMotionValidation),
             ("jump may launch from verified rope contact", TestRopeJumpEligibility),
             ("jump safety timeout", TestJumpSafetyTimeout),
             ("run-up launch window", TestRunUpLaunchWindow),
@@ -214,6 +215,55 @@ internal static class Program
             Epoch.AddMilliseconds(700), airborne.Memory, jumpRequested: true);
         Require(landed.Input.Jump && landed.Memory.JumpHeld,
             "a new planned jump may begin after grounded input and the retry delay");
+    }
+
+    private static void TestJumpMotionValidation()
+    {
+        JumpMotionSample[] fullHeight =
+        [
+            new(1, 800f, 795f, -4.6f, true, true, false),
+            new(2, 795f, 786f, -4.0f, true, false, false),
+            new(3, 786f, 772f, -3.4f, true, false, false),
+            new(4, 772f, 751f, -2.8f, true, false, false),
+            new(5, 751f, 726f, -1.8f, true, false, false),
+            new(6, 726f, 703f, -0.3f, true, false, false),
+            new(7, 703f, 702f, 0.2f, true, false, false),
+            new(8, 702f, 704f, 0.6f, false, false, false),
+            new(9, 704f, 711f, 1.1f, false, false, false),
+            new(10, 711f, 800f, 0f, false, false, true)
+        ];
+        JumpMotionResult valid = GenuineClientSteering.ValidateJumpMotionSequence(fullHeight, 1, 95f, 110f, true, true);
+        Require(valid.Passed && valid.JumpCount == 1 && valid.MinimumPeakRisePixels >= 98f &&
+                valid.FirstTakeoffTick == 1 && valid.FirstApexTick == 7 && valid.FirstLandingTick == 10,
+            "a full-height jump must report measured height, takeoff, apex and landing: " + valid.Diagnostic);
+
+        JumpMotionSample[] earlyRelease = fullHeight.ToArray();
+        earlyRelease[3] = earlyRelease[3] with { JumpPressed = false };
+        JumpMotionResult releasedEarly = GenuineClientSteering.ValidateJumpMotionSequence(earlyRelease, 1, 95f, 110f, true, true);
+        Require(!releasedEarly.Passed && releasedEarly.Diagnostic.Contains("still ascending", StringComparison.Ordinal),
+            "releasing Jump while upward velocity remains must fail");
+
+        JumpMotionSample[] shortJump = fullHeight.ToArray();
+        shortJump[6] = shortJump[6] with { FootYAfter = 760f };
+        JumpMotionResult tooLow = GenuineClientSteering.ValidateJumpMotionSequence(shortJump, 1, 95f, 110f, true, true);
+        Require(!tooLow.Passed && tooLow.Diagnostic.Contains("below required", StringComparison.Ordinal),
+            "a 40px jump must fail a 95px minimum-height contract");
+
+        JumpMotionResult noLanding = GenuineClientSteering.ValidateJumpMotionSequence(fullHeight[..^1], 1, 95f, 110f, true, true);
+        Require(!noLanding.Passed && noLanding.Diagnostic.Contains("did not produce a grounded landing", StringComparison.Ordinal),
+            "an apex without a grounded landing must fail");
+
+        JumpMotionSample[] repeatedJump = fullHeight.ToArray();
+        repeatedJump[8] = repeatedJump[8] with { JumpPressed = true };
+        JumpMotionResult repeated = GenuineClientSteering.ValidateJumpMotionSequence(repeatedJump, 1, 95f, 110f, true, true);
+        Require(!repeated.Passed && repeated.Diagnostic.Contains("pressed Jump again before landing", StringComparison.Ordinal),
+            "Jump must not be pressed again before landing");
+
+        JumpMotionSample[] noTakeoff = fullHeight.ToArray();
+        noTakeoff[0] = noTakeoff[0] with { GroundedAfter = true };
+        JumpMotionResult missedTakeoff = GenuineClientSteering.ValidateJumpMotionSequence(noTakeoff, 1, 95f, 110f, true, true);
+        Require(!missedTakeoff.Passed && missedTakeoff.Diagnostic.Contains("no grounded-to-airborne", StringComparison.Ordinal),
+            "a Jump key without a real takeoff transition must fail");
     }
 
     private static void TestRopeJumpEligibility()
