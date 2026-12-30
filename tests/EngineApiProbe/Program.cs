@@ -186,14 +186,18 @@ internal static class Program
             }
 
             var fields = type.Fields
-                .Where(field => ContainsAny(field.Name, InterestingFieldFragments))
+                .Where(field => type.FullName == "Terraria.ID.MessageID" ||
+                    ContainsAny(field.Name, InterestingFieldFragments))
                 .OrderBy(field => field.Name, StringComparer.Ordinal)
-                .Take(160)
+                .Take(type.FullName == "Terraria.ID.MessageID" ? 512 : 160)
                 .Select(field => new FieldReport(
                     field.Name,
                     field.FieldType.FullName,
                     field.IsStatic,
-                    field.Attributes.ToString()))
+                    field.Attributes.ToString(),
+                    field.HasConstant
+                        ? Convert.ToString(field.Constant, System.Globalization.CultureInfo.InvariantCulture)
+                        : null))
                 .ToArray();
 
             var methods = type.Methods
@@ -545,7 +549,7 @@ internal static class Program
                     "fixture",
                     true,
                     "System.Object",
-                    [new FieldReport("velocity", "Microsoft.Xna.Framework.Vector2", false, "Public")],
+                    [new FieldReport("velocity", "Microsoft.Xna.Framework.Vector2", false, "Public", null)],
                     [new MethodReport("Update", "System.Void", false, true, true, "Public", [], ["System.Void Terraria.Player::Update()"], [])],
                     [])
             ],
@@ -612,7 +616,8 @@ internal static class Program
         string Name,
         string FieldType,
         bool IsStatic,
-        string Attributes);
+        string Attributes,
+        string? ConstantValue);
 
     private sealed record MethodReport(
         string Name,
