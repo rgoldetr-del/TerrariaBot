@@ -20,6 +20,7 @@ internal static class Program
             ("velocity-aware braking", TestVelocityAwareBraking),
             ("stalled waypoint recovery", TestStalledWaypointRecovery),
             ("jump landing preserves horizontal approach", TestJumpLandingApproach),
+            ("unexpected higher landing triggers route replan", TestUnexpectedJumpLandingReplan),
             ("jump landing transitions to horizontal walk-in", TestJumpWaypointWalkIn),
             ("rope exit clears the platform lip", TestClimbExitClearance),
             ("rope contact approach envelope", TestRopeContactApproach),
@@ -321,6 +322,29 @@ internal static class Program
             "repeating the same jump arc must not count as new waypoint progress");
         Require(GenuineClientSteering.IsMeaningfulWaypointProgress(float.PositiveInfinity, 100f),
             "the first finite waypoint distance must initialize progress tracking");
+    }
+
+    private static void TestUnexpectedJumpLandingReplan()
+    {
+        Require(GenuineClientSteering.ShouldReplanAfterUnexpectedJumpLanding(
+                jumpWaypoint: true, grounded: true,
+                currentFootY: 3744f, targetFootY: 3792f),
+            "landing 48px above a lower Jump waypoint must trigger an immediate replan");
+
+        Require(!GenuineClientSteering.ShouldReplanAfterUnexpectedJumpLanding(
+                jumpWaypoint: true, grounded: false,
+                currentFootY: 3744f, targetFootY: 3792f),
+            "an airborne player must continue the current jump rather than replan");
+
+        Require(!GenuineClientSteering.ShouldReplanAfterUnexpectedJumpLanding(
+                jumpWaypoint: false, grounded: true,
+                currentFootY: 3744f, targetFootY: 3792f),
+            "a non-Jump waypoint must not use unexpected-jump-landing recovery");
+
+        Require(!GenuineClientSteering.ShouldReplanAfterUnexpectedJumpLanding(
+                jumpWaypoint: true, grounded: true,
+                currentFootY: 3792f, targetFootY: 3744f),
+            "a grounded player below an upper landing target must not replan as an unexpected high landing");
     }
 
     private static void TestJumpLandingOnIntermediateSurface()
