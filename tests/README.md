@@ -139,7 +139,7 @@ $root = '.\vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0'
 
 Вывод по архитектуре: текущий `OnTickForInternalCodeOnly` — правильное временное окно. Переносить запись команд в более ранний hook или напрямую менять `Player.control*` не нужно. Следующий шаг — понять и наблюдать блокировки штатного `CopyInto`, не обходя их.
 
-Для runtime-проверки уже существует пост-update телеметрия: `GameRefs.ReadSnapshot()` считывает `Player.controlLeft/right/jump/useItem/useTile` после `DoUpdateInWorld`, а `TelemetryDto` передаёт эти значения плагину. `GenuineClientManager` разбирает `controlLeft/right/jump` и включает их в строку диагностики навигации (`control=(L:...,R:...,J:...)`). На интегрированном прогоне сначала сверяем `appliedKeys` и эту тройку control-флагов; это отделяет отказ штатного input bridge от проблем физики или навигации.
+Для runtime-проверки уже существует пост-update телеметрия: `GameRefs.ReadSnapshot()` считывает `Player.controlLeft/right/jump/useItem/useTile` после `DoUpdateInWorld`, а `TelemetryDto` передаёт эти значения плагину. `GenuineClientManager` разбирает `controlLeft/right/jump` и включает их в строку диагностики навигации (`control=(L:...,R:...,J:...)`). Теперь туда же передаются активные блокировки из `isControlledByFilm`, `Main.blockInput`, чата, редактирования знака/сундука, `mouseInterface` и `Main.blockMouse` (`inputBlockers=...`). На интегрированном прогоне сначала сверяем `appliedKeys`, `inputBlockers` и control-флаги; это отделяет отказ штатного input bridge от проблем физики или навигации.
 
 ### Следствие для TerrariaBot
 
