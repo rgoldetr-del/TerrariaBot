@@ -206,6 +206,19 @@ internal static class GenuineClientSteering
            Math.Abs(verticalDelta) > 12f &&
            verticalVelocity < -0.15f;
 
+    internal static bool ShouldReplanAfterUnexpectedJumpLanding(
+        bool jumpWaypoint,
+        bool grounded,
+        float currentFootY,
+        float targetFootY,
+        float minimumHeightDifference = 12f)
+        => jumpWaypoint &&
+           grounded &&
+           float.IsFinite(currentFootY) &&
+           float.IsFinite(targetFootY) &&
+           float.IsFinite(minimumHeightDifference) &&
+           targetFootY - currentFootY > Math.Max(0f, minimumHeightDifference);
+
     internal static bool ShouldRequestWaypointJump(
         bool jumpWaypoint,
         bool grounded,
