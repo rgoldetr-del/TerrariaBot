@@ -79,6 +79,12 @@ internal static class Program
         Require(twoTileRise.Input.Jump && twoTileRise.Memory.ClimbJumpHeld,
             "a two-tile A* climb step should hold Jump during ascent");
 
+        GenuineSteeringPlan shortRouteJumpStart = GenuineClientSteering.Compute(
+            100, 100, 150, 100, 0f, 0f, grounded: true, obstacleAhead: false,
+            now, empty, jumpRequested: true);
+        Require(shortRouteJumpStart.Input.Jump && shortRouteJumpStart.Memory.ClimbJumpHeld,
+            "even a short graph-planned horizontal jump must hold Jump to match the validated full vanilla arc");
+
         GenuineSteeringPlan levelJumpStart = GenuineClientSteering.Compute(
             100, 100, 240, 100, 0f, 0f, grounded: true, obstacleAhead: false,
             now, empty, jumpRequested: true);
