@@ -126,6 +126,13 @@ namespace TerrariaBot.ClientAdapter
         [DataMember(Name = "droppedFrames", Order = 35)] public long DroppedFrames { get; set; }
         [DataMember(Name = "commandId", Order = 36)] public long CommandId { get; set; }
         [DataMember(Name = "commandAgeMs", Order = 37)] public long CommandAgeMs { get; set; }
+        [DataMember(Name = "isControlledByFilm", Order = 38)] public bool IsControlledByFilm { get; set; }
+        [DataMember(Name = "blockInput", Order = 39)] public bool BlockInput { get; set; }
+        [DataMember(Name = "drawingPlayerChat", Order = 40)] public bool DrawingPlayerChat { get; set; }
+        [DataMember(Name = "editSign", Order = 41)] public bool EditSign { get; set; }
+        [DataMember(Name = "editChest", Order = 42)] public bool EditChest { get; set; }
+        [DataMember(Name = "mouseInterface", Order = 43)] public bool MouseInterface { get; set; }
+        [DataMember(Name = "blockMouse", Order = 44)] public bool BlockMouse { get; set; }
     }
 
     [DataContract]
