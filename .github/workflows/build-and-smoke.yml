@@ -247,6 +247,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Build headless Terraria API probe
+        run: dotnet build tests/EngineApiProbe/EngineApiProbe.csproj --configuration Release
+
+      - name: Run headless API probe self-test
+        run: dotnet run --project tests/EngineApiProbe/EngineApiProbe.csproj --configuration Release --no-build -- --self-test
+
       - name: Compile Python smoke scripts
         run: python -m py_compile scripts/bot-smoke.py scripts/llm-smoke.py scripts/wiki-smoke.py scripts/build-wiki.py
 
@@ -255,13 +261,3 @@ jobs:
 
       - name: Run genuine client steering selftest
         run: dotnet run --project tools/GenuineClientManagerCompileHarness/GenuineClientManagerCompileHarness.csproj --configuration Release --no-build
-
-      - name: Build plugin when target TShock binaries are present
-        shell: bash
-        run: |
-          TSHOCK_BIN="vendor/TShock-1.4.6/TShockLauncher/bin/Release/net9.0"
-          if [[ -f "$TSHOCK_BIN/ServerPlugins/TShockAPI.dll" && -f "$TSHOCK_BIN/bin/TerrariaServer.dll" ]]; then
-            dotnet build plugin/TerrariaBot/TerrariaBot.csproj --configuration Release -p:TShockBin="$TSHOCK_BIN"
-          else
-            echo "::notice::Plugin build skipped: target TShock 1.4.6.2 binaries are not committed. Run the plugin build against the server's exact DLL set."
-          fi

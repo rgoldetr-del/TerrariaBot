@@ -1,0 +1,417 @@
+using System.Text.Json;
+using Mono.Cecil;
+using Mono.Cecil.Cil;
+
+internal static class Program
+{
+    private static readonly string[] InterestingFieldFragments =
+    [
+        "position", "velocity", "width", "height", "control", "jump",
+        "gravdir", "direction", "itemanimation", "itemtime", "itemuse",
+        "mount", "grappl", "rocket", "wet", "lava", "dead", "active",
+        "tile", "maxtiles", "netmode", "dedserv", "localplayer",
+        "gamepad", "mouse", "keyboard", "wing", "acc", "buff",
+        "life", "damage", "defense", "stat"
+    ];
+
+    private static readonly string[] InterestingMethodFragments =
+    [
+        "update", "movement", "jump", "collision", "tilecollision",
+        "solidcollision", "slope", "stepup", "walkdown", "hurt",
+        "itemcheck", "useitem", "checkmana", "newprojectile",
+        "projectile", "strike", "checkdead", "ai", "spawn",
+        "inworld", "placetile", "killtile", "initialize",
+        "dedserv", "playerinput", "triggers", "mount", "grapple",
+        "wing", "accessor", "buff", "equipment"
+    ];
+
+    private static readonly string[] LifecycleMethodFragments =
+    [
+        "update", "updateplayer", "updatemovement", "updatephysics",
+        "itemcheck", "updateplayervisuals", "updatenpc", "ai",
+        "tilecollision", "solidcollision", "newprojectile"
+    ];
+
+    private static readonly TypeSpec[] TargetTypes =
+    [
+        new("Terraria.Main", "world and global game-loop state"),
+        new("Terraria.Player", "player state, movement, equipment and item use"),
+        new("Terraria.Collision", "vanilla tile/entity collision helpers"),
+        new("Terraria.WorldGen", "world/tile construction and world bounds"),
+        new("Terraria.NPC", "NPC state and AI"),
+        new("Terraria.Projectile", "projectile state and AI"),
+        new("Terraria.Item", "item defaults and item behaviour"),
+        new("Terraria.GameInput.PlayerInput", "client input sampling"),
+        new("Terraria.GameInput.Triggers", "client control trigger state"),
+        new("Terraria.ID.ItemID", "item identifiers"),
+        new("Terraria.ID.NPCID", "NPC identifiers")
+    ];
+
+    private static int Main(string[] args)
+    {
+        try
+        {
+            Options options = ParseArguments(args);
+            if (options.SelfTest)
+                return RunSelfTest();
+
+            if (options.Assemblies.Count == 0)
+            {
+                PrintUsage();
+                return 2;
+            }
+
+            string outputDirectory = Path.GetFullPath(options.OutputDirectory);
+            Directory.CreateDirectory(outputDirectory);
+
+            var reports = new List<AssemblyReport>();
+            foreach (string input in options.Assemblies)
+            {
+                string path = Path.GetFullPath(input);
+                if (!File.Exists(path))
+                    throw new FileNotFoundException("Game assembly was not found.", path);
+
+                AssemblyReport report = ScanAssembly(path);
+                reports.Add(report);
+
+                string fileName = $"{SanitizeFileName(report.AssemblyName)}-{SanitizeFileName(report.AssemblyVersion)}.json";
+                string reportPath = Path.Combine(outputDirectory, fileName);
+                File.WriteAllText(reportPath, JsonSerializer.Serialize(report, JsonOptions));
+                PrintSummary(report, reportPath);
+            }
+
+            string indexPath = Path.Combine(outputDirectory, "index.json");
+            File.WriteAllText(indexPath, JsonSerializer.Serialize(reports, JsonOptions));
+            Console.WriteLine();
+            Console.WriteLine($"Reports saved to: {outputDirectory}");
+            return 0;
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine($"ERROR: {exception.GetType().Name}: {exception.Message}");
+            return 1;
+        }
+    }
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true
+    };
+
+    private static Options ParseArguments(string[] args)
+    {
+        var options = new Options();
+        for (int index = 0; index < args.Length; index++)
+        {
+            string argument = args[index];
+            switch (argument)
+            {
+                case "--self-test":
+                    options.SelfTest = true;
+                    break;
+                case "--client":
+                case "--server":
+                    if (++index >= args.Length)
+                        throw new ArgumentException($"Missing path after {argument}.");
+                    options.Assemblies.Add(args[index]);
+                    break;
+                case "--out":
+                    if (++index >= args.Length)
+                        throw new ArgumentException("Missing path after --out.");
+                    options.OutputDirectory = args[index];
+                    break;
+                case "--help":
+                case "-h":
+                    PrintUsage();
+                    Environment.Exit(0);
+                    break;
+                default:
+                    throw new ArgumentException($"Unknown argument: {argument}");
+            }
+        }
+
+        return options;
+    }
+
+    private static AssemblyReport ScanAssembly(string path)
+    {
+        using ModuleDefinition module = ModuleDefinition.ReadModule(
+            path,
+            new ReaderParameters
+            {
+                InMemory = true,
+                ReadingMode = ReadingMode.Immediate,
+                ReadSymbols = false
+            });
+
+        string assemblyName = module.Assembly?.Name.Name
+            ?? Path.GetFileNameWithoutExtension(path);
+        string assemblyVersion = module.Assembly?.Name.Version?.ToString() ?? "unknown";
+
+        var typeReports = new List<TypeReport>();
+        foreach (TypeSpec spec in TargetTypes)
+        {
+            TypeDefinition? type = module.GetType(spec.FullName);
+            if (type == null)
+            {
+                typeReports.Add(new TypeReport(
+                    spec.FullName,
+                    spec.Purpose,
+                    false,
+                    null,
+                    [],
+                    [],
+                    []));
+                continue;
+            }
+
+            var fields = type.Fields
+                .Where(field => ContainsAny(field.Name, InterestingFieldFragments))
+                .OrderBy(field => field.Name, StringComparer.Ordinal)
+                .Take(160)
+                .Select(field => new FieldReport(
+                    field.Name,
+                    field.FieldType.FullName,
+                    field.IsStatic,
+                    field.Attributes.ToString()))
+                .ToArray();
+
+            var methods = type.Methods
+                .Where(method => ContainsAny(method.Name, InterestingMethodFragments))
+                .OrderBy(method => MethodSortKey(method.Name))
+                .ThenBy(method => method.Name, StringComparer.Ordinal)
+                .Take(180)
+                .Select(DescribeMethod)
+                .ToArray();
+
+            typeReports.Add(new TypeReport(
+                type.FullName,
+                spec.Purpose,
+                true,
+                type.BaseType?.FullName,
+                fields,
+                methods,
+                type.Interfaces.Select(x => x.InterfaceType.FullName).ToArray()));
+        }
+
+        var references = module.AssemblyReferences
+            .Select(reference => new AssemblyReferenceReport(
+                reference.Name,
+                reference.Version.ToString()))
+            .OrderBy(reference => reference.Name, StringComparer.Ordinal)
+            .ToArray();
+
+        return new AssemblyReport(
+            path,
+            assemblyName,
+            assemblyVersion,
+            module.Name,
+            module.Mvid.ToString("D"),
+            module.Architecture.ToString(),
+            module.Runtime.ToString(),
+            DateTimeOffset.UtcNow,
+            typeReports,
+            references);
+    }
+
+    private static MethodReport DescribeMethod(MethodDefinition method)
+    {
+        string[] calls = [];
+        string[] fields = [];
+
+        if (method.HasBody && IsLifecycleMethod(method.Name))
+        {
+            calls = method.Body.Instructions
+                .Select(instruction => instruction.Operand)
+                .OfType<MethodReference>()
+                .Select(reference => reference.FullName)
+                .Distinct(StringComparer.Ordinal)
+                .Take(120)
+                .ToArray();
+
+            fields = method.Body.Instructions
+                .Select(instruction => instruction.Operand)
+                .OfType<FieldReference>()
+                .Select(reference => reference.FullName)
+                .Distinct(StringComparer.Ordinal)
+                .Take(120)
+                .ToArray();
+        }
+
+        return new MethodReport(
+            method.Name,
+            method.ReturnType.FullName,
+            method.IsStatic,
+            method.IsVirtual,
+            method.HasBody,
+            method.Attributes.ToString(),
+            method.Parameters.Select(parameter =>
+                $"{parameter.ParameterType.FullName} {parameter.Name}").ToArray(),
+            calls,
+            fields);
+    }
+
+    private static bool IsLifecycleMethod(string methodName)
+        => ContainsAny(methodName, LifecycleMethodFragments);
+
+    private static bool ContainsAny(string value, IEnumerable<string> fragments)
+    {
+        foreach (string fragment in fragments)
+        {
+            if (value.Contains(fragment, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static int MethodSortKey(string methodName)
+    {
+        string name = methodName.ToLowerInvariant();
+        if (name == "update" || name == "updatenpc" || name == "itemcheck")
+            return 0;
+        if (name.Contains("movement", StringComparison.Ordinal) ||
+            name.Contains("physics", StringComparison.Ordinal))
+            return 1;
+        if (name.Contains("collision", StringComparison.Ordinal))
+            return 2;
+        if (name.Contains("jump", StringComparison.Ordinal))
+            return 3;
+        if (name.Contains("ai", StringComparison.Ordinal))
+            return 4;
+        return 5;
+    }
+
+    private static void PrintSummary(AssemblyReport report, string reportPath)
+    {
+        Console.WriteLine();
+        Console.WriteLine($"{report.AssemblyName} {report.AssemblyVersion}");
+        Console.WriteLine($"  File: {report.InputPath}");
+        Console.WriteLine($"  Runtime: {report.Runtime}; architecture: {report.Architecture}");
+
+        foreach (TypeReport type in report.Types)
+        {
+            if (type.Found)
+                Console.WriteLine($"  FOUND  {type.FullName}: {type.CandidateMethods.Length} method candidates, {type.InterestingFields.Length} fields");
+            else
+                Console.WriteLine($"  absent {type.FullName}");
+        }
+
+        Console.WriteLine($"  Report: {reportPath}");
+    }
+
+    private static string SanitizeFileName(string value)
+    {
+        foreach (char invalid in Path.GetInvalidFileNameChars())
+            value = value.Replace(invalid, '_');
+
+        return value.Replace(' ', '_');
+    }
+
+    private static int RunSelfTest()
+    {
+        if (!ContainsAny("Player.UpdateMovement", InterestingMethodFragments))
+            throw new InvalidOperationException("Movement method filter rejected a movement method.");
+        if (!ContainsAny("Collision.TileCollision", InterestingMethodFragments))
+            throw new InvalidOperationException("Collision method filter rejected a collision method.");
+        if (!ContainsAny("velocity", InterestingFieldFragments))
+            throw new InvalidOperationException("Physics field filter rejected velocity.");
+        if (!ContainsAny("itemAnimation", InterestingFieldFragments))
+            throw new InvalidOperationException("Combat field filter rejected itemAnimation.");
+        if (!IsLifecycleMethod("UpdatePlayer"))
+            throw new InvalidOperationException("Lifecycle method filter rejected UpdatePlayer.");
+        if (TargetTypes.All(type => type.FullName != "Terraria.Player") ||
+            TargetTypes.All(type => type.FullName != "Terraria.NPC"))
+            throw new InvalidOperationException("Player/NPC type catalog is incomplete.");
+
+        var fixture = new AssemblyReport(
+            "selftest",
+            "TerrariaFixture",
+            "0.0.0",
+            "fixture.dll",
+            Guid.Empty.ToString("D"),
+            "I386",
+            "Net_4_0",
+            DateTimeOffset.UnixEpoch,
+            [
+                new TypeReport(
+                    "Terraria.Player",
+                    "fixture",
+                    true,
+                    "System.Object",
+                    [new FieldReport("velocity", "Microsoft.Xna.Framework.Vector2", false, "Public")],
+                    [new MethodReport("Update", "System.Void", false, true, true, "Public", [], ["System.Void Terraria.Player::Update()"], [])],
+                    [])
+            ],
+            []);
+
+        string json = JsonSerializer.Serialize(fixture, JsonOptions);
+        AssemblyReport? restored = JsonSerializer.Deserialize<AssemblyReport>(json, JsonOptions);
+        if (restored?.Types.Length != 1 ||
+            restored.Types[0].FullName != "Terraria.Player" ||
+            restored.Types[0].CandidateMethods.Length != 1)
+            throw new InvalidOperationException("Engine API report JSON round-trip failed.");
+
+        Console.WriteLine("Headless Terraria API probe self-test passed.");
+        Console.WriteLine("This validates the metadata probe only; it does not simulate game physics.");
+        return 0;
+    }
+
+    private static void PrintUsage()
+    {
+        Console.WriteLine("TerrariaBot headless engine API probe");
+        Console.WriteLine("  --client <path>  Inspect the installed Terraria.exe assembly.");
+        Console.WriteLine("  --server <path>  Inspect TerrariaServer.dll / TerrariaServer.exe.");
+        Console.WriteLine("  --out <folder>   Output directory (default: local/tests/engine-api).");
+        Console.WriteLine("  --self-test      Run probe self-tests without game assemblies.");
+    }
+
+    private sealed class Options
+    {
+        internal bool SelfTest { get; set; }
+        internal string OutputDirectory { get; set; } = Path.Combine("local", "tests", "engine-api");
+        internal List<string> Assemblies { get; } = [];
+    }
+
+    private sealed record TypeSpec(string FullName, string Purpose);
+
+    private sealed record AssemblyReport(
+        string InputPath,
+        string AssemblyName,
+        string AssemblyVersion,
+        string ModuleName,
+        string ModuleVersionId,
+        string Architecture,
+        string Runtime,
+        DateTimeOffset InspectedAtUtc,
+        TypeReport[] Types,
+        AssemblyReferenceReport[] References);
+
+    private sealed record TypeReport(
+        string FullName,
+        string Purpose,
+        bool Found,
+        string? BaseType,
+        FieldReport[] InterestingFields,
+        MethodReport[] CandidateMethods,
+        string[] Interfaces);
+
+    private sealed record FieldReport(
+        string Name,
+        string FieldType,
+        bool IsStatic,
+        string Attributes);
+
+    private sealed record MethodReport(
+        string Name,
+        string ReturnType,
+        bool IsStatic,
+        bool IsVirtual,
+        bool HasBody,
+        string Attributes,
+        string[] Parameters,
+        string[] Calls,
+        string[] FieldReferences);
+
+    private sealed record AssemblyReferenceReport(string Name, string Version);
+}
