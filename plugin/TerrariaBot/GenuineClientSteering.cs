@@ -159,7 +159,8 @@ internal static class GenuineClientSteering
     internal static float GetWaypointBrakingStopDistance(
         float baseStopDistance,
         float deltaX,
-        float horizontalVelocity)
+        float horizontalVelocity,
+        float arrivalTolerance = WaypointHorizontalArrivalTolerance)
     {
         float brakingDistance = GetBrakingStopDistance(
             baseStopDistance, deltaX, horizontalVelocity);
@@ -167,12 +168,12 @@ internal static class GenuineClientSteering
 
         // Preserve momentum-based braking while moving toward the waypoint. If
         // horizontal progress has stalled outside its arrival envelope, however,
-        // the braking radius must shrink below that envelope so the controller
-        // cannot remain idle just short of consuming the waypoint.
-        if (Math.Abs(deltaX) > WaypointHorizontalArrivalTolerance &&
+        // the braking radius must shrink below that move kind's actual arrival
+        // tolerance (Climb is deliberately tighter than ordinary waypoints).
+        if (Math.Abs(deltaX) > arrivalTolerance &&
             velocityTowardTarget <= MinimumTowardSpeedForBraking)
         {
-            float recoverableStopDistance = WaypointHorizontalArrivalTolerance - 1f;
+            float recoverableStopDistance = Math.Max(0f, arrivalTolerance - 1f);
             return Math.Min(brakingDistance, recoverableStopDistance);
         }
 
