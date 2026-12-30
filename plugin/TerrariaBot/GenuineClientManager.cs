@@ -673,6 +673,15 @@ internal static class GenuineClientManager
             bool reached = Math.Abs(dx) <= horizontalTolerance &&
                            Math.Abs(dy) <= verticalTolerance;
             if (waypoint.MoveKind == SurfaceMoveKind.RunUp)
+            {
+                bool movingTowardLaunch = Math.Sign(dx) == Math.Sign(clientVelocityX) &&
+                                          Math.Abs(clientVelocityX) >= 1.5f &&
+                                          Math.Abs(dx) <= 20f;
+                reached = (Math.Abs(dx) <= 10f || movingTowardLaunch) &&
+                          Math.Abs(dy) <= verticalTolerance &&
+                          IsGrounded(player, clientX, clientY, clientVelocityY);
+            }
+            if (waypoint.MoveKind is SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough)
                 reached &= IsGrounded(player, clientX, clientY, clientVelocityY);
             if (waypoint.MoveKind == SurfaceMoveKind.Climb)
                 reached &= Math.Abs(clientVelocityY) < 1.5f || Math.Abs(dy) <= 8f;
@@ -753,8 +762,8 @@ internal static class GenuineClientManager
     {
         float targetCenterY = waypoint.FootY - player.height * 0.5f;
         float stopDistance = waypoint.MoveKind == SurfaceMoveKind.RunUp
-            ? 10f
-            : horizontalStopDistance;
+            ? 0f
+            : Math.Clamp(horizontalStopDistance, 10f, 18f);
 
         if (waypoint.MoveKind == SurfaceMoveKind.DropThrough)
         {
@@ -853,8 +862,10 @@ internal static class GenuineClientManager
         float clientCenterY = clientY + player.height * 0.5f;
         bool grounded = IsGrounded(player, clientX, clientY, clientVelocityY);
         float dx = targetX - clientCenterX;
-        float effectiveStopDistance = GenuineClientSteering.GetBrakingStopDistance(
-            horizontalStopDistance, dx, clientVelocityX);
+        float effectiveStopDistance = moveKind == SurfaceMoveKind.RunUp
+            ? 0f
+            : GenuineClientSteering.GetBrakingStopDistance(
+                horizontalStopDistance, dx, clientVelocityX);
         int direction = Math.Abs(dx) <= effectiveStopDistance ? 0 : dx > 0f ? 1 : -1;
         bool obstacle = moveKind == SurfaceMoveKind.Walk && direction != 0 && HasObstacleAhead(player, clientX, clientY, direction);
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
