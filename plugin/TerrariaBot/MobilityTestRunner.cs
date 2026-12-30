@@ -30,6 +30,16 @@ internal static class MobilityTestRunner
 
     private static Session? _session;
 
+    private sealed class PreviewSession
+    {
+        internal required int OriginX { get; init; }
+        internal required int FloorY { get; init; }
+        internal required List<TileBackup> TileBackups { get; init; }
+        internal required bool OriginalAutoSave { get; init; }
+    }
+
+    private static PreviewSession? _preview;
+
     private sealed record Scenario(
         string Id,
         int TargetOffset,
@@ -362,6 +372,9 @@ internal static class MobilityTestRunner
 
     internal static string Start()
     {
+        if (_preview != null)
+            return "visual preview is active; run /bot mobility preview clear before starting a mobility test";
+
         if (_session != null)
             return "mobility test is already running; use /bot mobility status";
 
@@ -454,11 +467,185 @@ internal static class MobilityTestRunner
         }
     }
 
+    /// <summary>
+    /// Builds the two diagnostic fixtures as persistent, visible terrain in the
+    /// separate TShock test world. No player object is created and no movement is run.
+    /// </summary>
+    internal static string Preview()
+    {
+        if (_session != null)
+            return "a mobility test is running; stop it before building the visual preview";
+        if (_preview != null)
+            return $"visual preview already exists at tile origin=({_preview.OriginX},{_preview.FloorY}); use /bot mobility preview clear first";
+        if (Main.netMode != 2)
+            return "visual preview requires a Terraria dedicated server (netMode=2)";
+        if (Plugin.Config.AutoStart)
+            return "disable AutoStart in the test-server plugin config before building a preview";
+        if (!string.Equals(Main.worldName, "TerrariaBotTest", StringComparison.OrdinalIgnoreCase))
+            return "refusing to modify this world; load the separate TerrariaBotTest.wld test world first";
+
+        for (int i = 0; i < Main.player.Length; i++)
+        {
+            if (Main.player[i]?.active == true)
+                return $"refusing to build the preview while player slot {i} is active; run the command from the TShock server console with an empty server";
+        }
+
+        int preferredOriginX = Math.Clamp(
+            Main.maxTilesX / 2 - ArenaWidth / 2,
+            20,
+            Main.maxTilesX - ArenaWidth - 20);
+        int preferredFloorY = Math.Clamp(
+            (int)Main.worldSurface + 80,
+            ArenaAboveTiles + 10,
+            Main.maxTilesY - ArenaBelowTiles - 10);
+        if (!TryFindSafeArena(
+                preferredOriginX,
+                preferredFloorY,
+                out int originX,
+                out int floorY,
+                out string arenaFailure))
+        {
+            return "refusing to overwrite the test world: " + arenaFailure;
+        }
+
+        List<TileBackup> tileBackups;
+        try
+        {
+            tileBackups = CaptureTiles(
+                originX, floorY - ArenaAboveTiles, ArenaWidth, ArenaHeight);
+        }
+        catch (Exception ex)
+        {
+            return $"could not snapshot the preview area: {ex.GetType().Name}: {ex.Message}";
+        }
+
+        bool originalAutoSave = Main.autoSave;
+        try
+        {
+            Main.autoSave = false;
+            ResetArena(originX, floorY);
+
+            Scenario parkour = Scenarios.Single(
+                scenario => scenario.Id == "M040-seeded-random-parkour");
+            Scenario rope = Scenarios.Single(
+                scenario => scenario.Id == "M041-rope-climb-up");
+
+            // M040 occupies the left ~123 tiles. M041 is the same fixture shifted
+            // 130 tiles right, leaving a visible gap and keeping both inside the
+            // original 160x73 protected arena.
+            parkour.Build(originX, floorY);
+            const int ropeSectionOffset = 130;
+            rope.Build(originX + ropeSectionOffset, floorY);
+
+            _preview = new PreviewSession
+            {
+                OriginX = originX,
+                FloorY = floorY,
+                TileBackups = tileBackups,
+                OriginalAutoSave = originalAutoSave
+            };
+
+            int m040Start = originX + 2;
+            int m040Goal = originX + 122;
+            int m041Start = originX + ropeSectionOffset + 2;
+            int m041Rope = originX + ropeSectionOffset + 18;
+            int m041Platform = originX + ropeSectionOffset + 20;
+            Plugin.Log($"[mobility-test] visual preview built world='{Main.worldName}' origin=({originX},{floorY}) width={ArenaWidth} height={ArenaHeight} autosave=disabled");
+            return $"visual preview built in TerrariaBotTest (no bot/player simulation). " +
+                   $"M040 parkour: startX={m040Start}, finishX={m040Goal}, floorY={floorY}, seed=4040. " +
+                   $"M041 rope: startX={m041Start}, ropeX={m041Rope}, exitPlatformX={m041Platform}..{m041Platform + 2}, platformY={floorY - 10}. " +
+                   $"Arena tile origin=({originX},{floorY}); autosave is disabled until /bot mobility preview clear. " +
+                   "Connect to the test server to inspect; disconnect before clearing.";
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                foreach (TileBackup backup in tileBackups)
+                    backup.Target.CopyFrom(backup.Snapshot);
+            }
+            catch (Exception restoreEx)
+            {
+                Plugin.Log($"[mobility-test] preview rollback failed: {restoreEx}");
+            }
+            finally
+            {
+                Main.autoSave = originalAutoSave;
+            }
+
+            return $"could not build visual preview: {ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
+    internal static string ClearPreview()
+    {
+        PreviewSession? preview = _preview;
+        if (preview == null)
+            return "no visual mobility preview is active";
+        if (Main.netMode != 2 ||
+            !string.Equals(Main.worldName, "TerrariaBotTest", StringComparison.OrdinalIgnoreCase))
+            return "preview can only be cleared from the TerrariaBotTest dedicated server";
+
+        for (int i = 0; i < Main.player.Length; i++)
+        {
+            if (Main.player[i]?.active == true)
+                return $"disconnect player slot {i} before clearing the preview";
+        }
+
+        string? activeEntity = FindActiveEntityInArena(GetArenaBounds(preview.OriginX, preview.FloorY));
+        if (activeEntity != null)
+            return $"preview area is occupied by {activeEntity}; clear it only after the entity leaves";
+
+        try
+        {
+            RestorePreview(preview);
+            Plugin.Log($"[mobility-test] visual preview cleared origin=({preview.OriginX},{preview.FloorY})");
+            return $"visual preview cleared; restored {preview.TileBackups.Count} original tile cells and autosave state";
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log($"[mobility-test] preview restore failed: {ex}");
+            return $"preview restore failed: {ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
+    internal static void Shutdown()
+    {
+        if (_session != null)
+            Stop();
+
+        PreviewSession? preview = _preview;
+        if (preview != null)
+        {
+            try
+            {
+                RestorePreview(preview);
+                Plugin.Log($"[mobility-test] visual preview restored during plugin unload origin=({preview.OriginX},{preview.FloorY})");
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log($"[mobility-test] visual preview cleanup during plugin unload failed: {ex}");
+            }
+        }
+    }
+
+    private static void RestorePreview(PreviewSession preview)
+    {
+        foreach (TileBackup backup in preview.TileBackups)
+            backup.Target.CopyFrom(backup.Snapshot);
+
+        Main.autoSave = preview.OriginalAutoSave;
+        if (ReferenceEquals(_preview, preview))
+            _preview = null;
+    }
+
     internal static string Status()
     {
         Session? session = _session;
         if (session == null)
-            return "no mobility test is running";
+            return _preview == null
+                ? "no mobility test is running"
+                : $"no mobility test is running; visual preview active at tile origin=({_preview.OriginX},{_preview.FloorY}); clear with /bot mobility preview clear";
 
         string current = session.ScenarioIndex < Scenarios.Length
             ? Scenarios[session.ScenarioIndex].Id
@@ -472,7 +659,9 @@ internal static class MobilityTestRunner
     {
         Session? session = _session;
         if (session == null)
-            return "no mobility test is running";
+            return _preview == null
+                ? "no mobility test is running"
+                : "no mobility test is running; visual preview remains active, use /bot mobility preview clear to restore the area";
 
         try
         {
