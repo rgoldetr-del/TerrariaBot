@@ -845,7 +845,7 @@ internal static class GenuineClientManager
         float effectiveStopDistance = GenuineClientSteering.GetBrakingStopDistance(
             horizontalStopDistance, dx, clientVelocityX);
         int direction = Math.Abs(dx) <= effectiveStopDistance ? 0 : dx > 0f ? 1 : -1;
-        bool obstacle = direction != 0 && HasObstacleAhead(player, clientX, clientY, direction);
+        bool obstacle = moveKind == SurfaceMoveKind.Walk && direction != 0 && HasObstacleAhead(player, clientX, clientY, direction);
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
             clientCenterX, clientCenterY, targetX, targetY, clientVelocityY,
             effectiveStopDistance, grounded, obstacle, now,
@@ -864,6 +864,9 @@ internal static class GenuineClientManager
             input = input with { Up = targetY < clientCenterY, Down = targetY > clientCenterY };
         return input;
     }
+
+    internal static bool IsGrounded(Player player, float clientX, float clientY)
+        => IsGrounded(player, clientX, clientY, 0f);
 
     internal static bool IsGrounded(Player player, float clientX, float clientY, float verticalVelocity)
     {
