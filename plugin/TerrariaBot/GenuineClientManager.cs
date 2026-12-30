@@ -821,7 +821,7 @@ internal static class GenuineClientManager
         return plan.Input;
     }
 
-    private static bool IsGrounded(Player player, float clientX, float clientY)
+    internal static bool IsGrounded(Player player, float clientX, float clientY)
     {
         int feetY = (int)Math.Floor((clientY + player.height + 1f) / 16f);
         int leftX = (int)Math.Floor((clientX + 3f) / 16f);
