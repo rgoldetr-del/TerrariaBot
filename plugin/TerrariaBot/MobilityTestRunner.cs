@@ -339,8 +339,7 @@ internal static class MobilityTestRunner
         if (Plugin.Config.AutoStart)
             return "disable AutoStart in the test-server plugin config before running mobility tests";
 
-        if (string.IsNullOrWhiteSpace(Main.worldName) ||
-            !Main.worldName.Contains("TerrariaBotTest", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(Main.worldName, "TerrariaBotTest", StringComparison.OrdinalIgnoreCase))
             return "refusing to modify this world; load the separate TerrariaBotTest.wld test world first";
 
         for (int i = 0; i < Main.player.Length; i++)
@@ -465,8 +464,7 @@ internal static class MobilityTestRunner
         try
         {
             if (Main.netMode != 2 ||
-                string.IsNullOrWhiteSpace(Main.worldName) ||
-                !Main.worldName.Contains("TerrariaBotTest", StringComparison.OrdinalIgnoreCase))
+                !string.Equals(Main.worldName, "TerrariaBotTest", StringComparison.OrdinalIgnoreCase))
             {
                 Abort(session, "server mode or world changed during the run");
                 return;

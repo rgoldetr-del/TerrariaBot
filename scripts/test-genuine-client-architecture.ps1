@@ -104,6 +104,13 @@ try {
         $mobilityRunner -notmatch 'scenario\.StartVelocityX' -or
         $mobilityRunner -notmatch 'ScenarioTime\(session\)' -or
         $mobilityRunner -notmatch 'RouteIntermediateSegment' -or
+        $mobilityRunner -notmatch 'bool RequireStopped = false' -or
+        $mobilityRunner -notmatch 'Action<int, int, int>\? BeforeTick' -or
+        $mobilityRunner -notmatch 'scenario\.BeforeTick\?\.Invoke' -or
+        $mobilityRunner -notmatch 'scenario\.RequireStopped' -or
+        $mobilityRunner -notmatch 'Math\.Abs\(player\.velocity\.X\) <= 0\.8f' -or
+        $mobilityRunner -notmatch 'scenario\.Seed' -or
+        $mobilityRunner -notmatch 'session\.RecoveryReplans' -or
         $mobilityRunner -notmatch 'ScenarioIndex > 0' -or
         $mobilityRunner -notmatch 'CreateBarePlayer\(session\.PlayerSlot\)' -or
         $mobilityRunner -notmatch 'snapshot\.CopyFrom\(target\)' -or
@@ -112,6 +119,7 @@ try {
         $mobilityRunner -notmatch 'ArenaAboveTiles = 24' -or
         $mobilityRunner -notmatch 'ArenaBelowTiles = 48' -or
         $mobilityRunner -notmatch 'FindActiveEntityInArena' -or
+        $mobilityRunner -notmatch 'string\.Equals\(Main\.worldName, "TerrariaBotTest"' -or
         $mobilityRunner -notmatch 'Main\.npc\.Length' -or
         $mobilityRunner -notmatch 'Main\.projectile\.Length' -or
         $mobilityRunner -notmatch 'SetRopeColumn' -or
