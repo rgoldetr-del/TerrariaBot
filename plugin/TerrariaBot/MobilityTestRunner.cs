@@ -21,7 +21,7 @@ internal static class MobilityTestRunner
     private const int ArenaAboveTiles = 24;
     private const int ArenaBelowTiles = 48;
     private const int ArenaHeight = ArenaAboveTiles + ArenaBelowTiles + 1;
-    private const int ScenarioTickLimit = 720;
+    private const int ScenarioTickLimit = 900; // 140-tile straight routes need more than 720 vanilla ticks.
     private const int StuckTickLimit = 156;
     private const int RouteRefreshTicks = 42; // 700 ms at the 60 Hz server update cadence.
     private const int MaxRecoveryReplans = GenuineClientSteering.MaxStuckRouteReplans;
@@ -41,7 +41,8 @@ internal static class MobilityTestRunner
         float StartVelocityX = 0f,
         bool RequireStopped = false,
         int Seed = 0,
-        Action<int, int, int>? BeforeTick = null);
+        Action<int, int, int>? BeforeTick = null,
+        bool RequireClimb = false);
 
     private sealed record TileBackup(
         Tile Target,
@@ -219,13 +220,14 @@ internal static class MobilityTestRunner
             for (int tileX = x + 15; tileX <= x + 21; tileX++)
                 SetPlatform(tileX, y - 10);
             SetRopeColumn(x + 18, y - 9, y - 1);
-        }, TargetFloorDelta: -10),
+        }, TargetFloorDelta: -10, RequireClimb: true),
         new("M042-rope-climb-down", 18, true, static (x, y) =>
         {
-            for (int tileX = x + 15; tileX <= x + 21; tileX++)
-                SetPlatform(tileX, y - 10);
+            // Start inside the rope column, not on a platform above it. This
+            // forces a genuine Climb edge instead of passing Down+Jump through
+            // a one-way platform and incorrectly claiming a rope-down PASS.
             SetRopeColumn(x + 18, y - 9, y - 1);
-        }, StartCenterOffset: 18.5f, StartFloorDelta: -10),
+        }, StartCenterOffset: 18.5f, StartFloorDelta: -5, RequireClimb: true),
         new("M028-zigzag-maze", 44, true, static (x, y) =>
         {
             SetMazeGate(x + 10, y, highOpening: false);
@@ -584,6 +586,13 @@ internal static class MobilityTestRunner
             return;
         }
 
+        if (scenario.RequireClimb &&
+            !session.Waypoints.Any(waypoint => waypoint.MoveKind == SurfaceMoveKind.Climb))
+        {
+            CompleteScenario(session, false, "planner returned a route without a genuine rope-climb edge");
+            return;
+        }
+
         Plugin.Log($"[mobility-test] scenario={scenario.Id} planned waypoints={session.Waypoints.Count} expanded={route.ExpandedNodes} surfaces={route.SurfaceCount} startedAirborne={route.StartedAirborne}");
     }
 
@@ -701,9 +710,12 @@ internal static class MobilityTestRunner
             SurfaceWaypoint waypoint = session.Waypoints[session.WaypointIndex];
             float dx = waypoint.CenterX - centerX;
             float dy = waypoint.FootY - feetY;
-            float horizontalTolerance = waypoint.MoveKind == SurfaceMoveKind.RunUp
-                ? 10f
-                : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
+            float horizontalTolerance = waypoint.MoveKind switch
+            {
+                SurfaceMoveKind.RunUp => 10f,
+                SurfaceMoveKind.Climb => GenuineClientSteering.ClimbHorizontalArrivalTolerance,
+                _ => GenuineClientSteering.WaypointHorizontalArrivalTolerance
+            };
             float verticalTolerance = waypoint.MoveKind is SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough
                 ? 12f
                 : 8f;
@@ -822,8 +834,11 @@ internal static class MobilityTestRunner
     {
         Player player = session.Player;
         float dx = waypoint.CenterX - centerX;
+        float baseStopDistance = waypoint.MoveKind == SurfaceMoveKind.Climb
+            ? GenuineClientSteering.ClimbHorizontalStopDistance
+            : 16f;
         float stopDistance = GenuineClientSteering.GetWaypointBrakingStopDistance(
-            16f, dx, player.velocity.X);
+            baseStopDistance, dx, player.velocity.X);
 
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
             centerX,
