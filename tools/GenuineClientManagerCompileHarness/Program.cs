@@ -7,6 +7,7 @@ internal static class Program
         try
         {
             RunSelfTest();
+            RunJumpPhysicsModelSelfTest();
             RunNavigationGeometrySelfTest();
             RunGatherSurfaceApproachSelfTest();
             RunSurfaceNavigationSelfTest();
@@ -168,6 +169,12 @@ internal static class Program
         Require(!GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(3) &&
                 GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(4),
             "a stalled physical route must stop after its bounded recovery budget");
+    }
+
+    private static void RunJumpPhysicsModelSelfTest()
+    {
+        Require(Math.Abs(SurfaceNavigator.BaseJumpHeightPixels - 98.07f) < 0.001f,
+            "the discrete vanilla base-jump phases (16 held ticks, then 11 gravity ticks) must sum to 98.07px");
     }
 
     private static void RunGatherSurfaceApproachSelfTest()
