@@ -110,6 +110,8 @@ try {
         $mobilityRunner -notmatch 'FindActiveEntityInArena' -or
         $mobilityRunner -notmatch 'Main\.npc\.Length' -or
         $mobilityRunner -notmatch 'Main\.projectile\.Length' -or
+        $mobilityRunner -notmatch 'SetRopeColumn' -or
+        $mobilityRunner -notmatch 'Main\.tileRope' -or
         $mobilityRunner -match 'player\.position\s*=' -or
         $mobilityRunner -match 'player\.velocity\s*=' -or
         $mobilityRunner -match 'Terraria\.exe|Process\.Start') {
