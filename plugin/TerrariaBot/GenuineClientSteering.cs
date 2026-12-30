@@ -203,7 +203,10 @@ internal static class GenuineClientSteering
         float coastDistance = velocityTowardTarget * velocityTowardTarget /
                               (2f * HorizontalNoInputDeceleration);
         float brakingMargin = Math.Min(MaximumBrakingMarginPixels, coastDistance);
-        return baseStopDistance + brakingMargin;
+        // Arrival tolerance and passive coast are alternative constraints, not
+        // additive distances: adding them made a normal 3px/tick run brake
+        // about 61px before the target although its measured coast is ~45px.
+        return Math.Max(baseStopDistance, brakingMargin);
     }
 
     internal static float GetWaypointSteeringStopDistance(
