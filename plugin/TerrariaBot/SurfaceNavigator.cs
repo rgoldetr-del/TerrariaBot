@@ -563,9 +563,13 @@ internal static class SurfaceNavigator
 
         if (dy > 8f && dy <= MaxSafeDrop)
         {
-            if (CanFall(player, map, from, to, liveVelocityY, out string fallRejection))
+            if (CanFall(
+                player, map, from, to, liveVelocityX, liveVelocityY,
+                out string fallRejection, out bool runsOffSupport))
             {
-                move = from.Platform ? SurfaceMoveKind.DropThrough : SurfaceMoveKind.Fall;
+                move = from.Platform && !runsOffSupport
+                    ? SurfaceMoveKind.DropThrough
+                    : SurfaceMoveKind.Fall;
                 cost = 10f + dy / 16f + Math.Abs(dx) / 12f;
                 return true;
             }
@@ -784,10 +788,13 @@ internal static class SurfaceNavigator
         NavigationMap map,
         Node from,
         Node to,
+        float initialHorizontalVelocity,
         float initialVerticalVelocity,
-        out string rejection)
+        out string rejection,
+        out bool runsOffSupport)
     {
         rejection = string.Empty;
+        runsOffSupport = false;
         // Landing on a rope is not a physical landing. Rope access is modeled by
         // dedicated climb edges only.
         if (to.Rope)
@@ -796,10 +803,43 @@ internal static class SurfaceNavigator
             return false;
         }
 
-        float drop = to.FootY - from.FootY;
         float dx = to.X - from.X;
-        float initialFallSpeed = Math.Clamp(
-            initialVerticalVelocity, -MaxFallSpeed, MaxFallSpeed);
+        float direction = Math.Sign(dx);
+        float launchX = from.X;
+        float launchFootY = from.FootY;
+        float runOffDistance = 0f;
+
+        bool startsSupported = map.HasSupportBelow(
+            new Vector2(from.X - player.width * 0.5f, from.FootY - 1f),
+            player.width, 4);
+        if (startsSupported && !from.Platform)
+        {
+            if (direction == 0f)
+            {
+                rejection = "solid support requires a horizontal ledge exit";
+                return false;
+            }
+
+            if (!TryFindRunOffLaunch(
+                player, map, from, direction,
+                out launchX, out launchFootY, out runOffDistance,
+                out rejection))
+                return false;
+
+            runsOffSupport = runOffDistance > 0f;
+        }
+
+        float drop = to.FootY - launchFootY;
+        float flightDx = to.X - launchX;
+        float initialFallSpeed = startsSupported
+            ? 0f
+            : Math.Clamp(initialVerticalVelocity, -MaxFallSpeed, MaxFallSpeed);
+        if (drop <= 8f)
+        {
+            rejection = $"fall launch does not descend: drop={drop:0.0}";
+            return false;
+        }
+
         float accelerationTime = (MaxFallSpeed - initialFallSpeed) / GravityEnvelope;
         float accelerationDistance =
             initialFallSpeed * accelerationTime +
@@ -811,26 +851,43 @@ internal static class SurfaceNavigator
         float frames = timeToTarget <= accelerationTime
             ? timeToTarget
             : accelerationTime + (drop - accelerationDistance) / MaxFallSpeed;
-        if (frames <= 0f || frames > MaxFallFrames || Math.Abs(dx) > RunSpeedEnvelope * frames + 12f)
+
+        float horizontalDirection = Math.Sign(flightDx);
+        if (horizontalDirection != 0f && direction != 0f &&
+            horizontalDirection != direction)
         {
-            rejection = $"fall envelope drop={drop:0.0} frames={frames:0.0} dx={dx:0.0}";
+            rejection = $"landing target is before the ledge exit: runOff={runOffDistance:0.0} flightDx={flightDx:0.0}";
+            return false;
+        }
+
+        float edgeSpeed = Math.Clamp(
+            initialHorizontalVelocity * direction, 0f, RunSpeedEnvelope);
+        if (runOffDistance > 0f)
+            edgeSpeed = GetHorizontalSpeedAfterRunOff(runOffDistance, edgeSpeed);
+
+        float availableHorizontal = CalculateBaseJumpHorizontalDistance(edgeSpeed, frames);
+        if (frames <= 0f || frames > MaxFallFrames ||
+            Math.Abs(flightDx) > availableHorizontal + 12f)
+        {
+            rejection = $"fall envelope drop={drop:0.0} runOff={runOffDistance:0.0} " +
+                $"frames={frames:0.0} flightDx={flightDx:0.0} reach={availableHorizontal:0.0}";
             return false;
         }
 
         int samples = Math.Max(8, (int)Math.Ceiling(frames));
-        float previousFootY = from.FootY;
+        float previousFootY = launchFootY;
         for (int i = 1; i <= samples; i++)
         {
             float u = i / (float)samples;
             float time = frames * u;
-            float x = Lerp(from.X, to.X, u);
+            float x = Lerp(launchX, to.X, u);
             float fallDistance = time <= accelerationTime
                 ? initialFallSpeed * time + 0.5f * GravityEnvelope * time * time
                 : accelerationDistance + MaxFallSpeed * (time - accelerationTime);
-            float footY = from.FootY + fallDistance;
+            float footY = launchFootY + fallDistance;
             if (CrossesOneWayPlatform(
                 map, x, player.width, previousFootY, footY,
-                from.FootY, to.FootY))
+                launchFootY, to.FootY))
             {
                 rejection = $"intermediate platform sample={i}/{samples} foot={footY:0.0}";
                 return false;
@@ -838,12 +895,7 @@ internal static class SurfaceNavigator
 
             FindSupportTile(map, x, footY, player.width,
                 out int supportX, out int supportY, out _, out _);
-            if (i < samples * 0.12f)
-            {
-                supportX = from.SupportX;
-                supportY = from.SupportY;
-            }
-            else if (i > samples * 0.88f)
+            if (i > samples * 0.88f)
             {
                 supportX = to.SupportX;
                 supportY = to.SupportY;
@@ -861,6 +913,91 @@ internal static class SurfaceNavigator
         if (!supported)
             rejection = $"no stable landing x={to.X:0.0} foot={to.FootY:0.0}";
         return supported;
+    }
+
+    private static bool TryFindRunOffLaunch(
+        Player player,
+        NavigationMap map,
+        Node from,
+        float direction,
+        out float launchX,
+        out float launchFootY,
+        out float runOffDistance,
+        out string rejection)
+    {
+        launchX = from.X;
+        launchFootY = from.FootY;
+        runOffDistance = 0f;
+        rejection = string.Empty;
+        float previousFootY = from.FootY;
+
+        // Walk along the real support contour until the complete foot probe
+        // clears the ledge. The game still performs every movement tick; this
+        // only validates the run-off phase before the ballistic fall.
+        const float maxRunOffDistance = 64f;
+        for (int step = 1; step <= (int)maxRunOffDistance; step++)
+        {
+            float x = from.X + direction * step;
+            float footY = HighestSurfaceUnderHitbox(
+                map, x, player.width, previousFootY);
+            if (Math.Abs(footY - previousFootY) > WalkHeightDelta + 4f)
+            {
+                rejection = $"run-off surface discontinuity at x={x:0.0}";
+                return false;
+            }
+
+            FindSupportTile(map, x, footY, player.width,
+                out int supportX, out int supportY, out _, out _);
+            if (!PoseClear(player, map, x, footY, supportX, supportY))
+            {
+                rejection = $"run-off body collision at x={x:0.0} foot={footY:0.0}";
+                return false;
+            }
+
+            bool stillSupported = map.HasSupportBelow(
+                new Vector2(x - player.width * 0.5f, footY - 1f),
+                player.width, 4);
+            if (!stillSupported)
+            {
+                launchX = x;
+                launchFootY = footY;
+                runOffDistance = step;
+                return true;
+            }
+
+            previousFootY = footY;
+        }
+
+        rejection = $"no clear ledge exit within {maxRunOffDistance:0}px";
+        return false;
+    }
+
+    private static float GetHorizontalSpeedAfterRunOff(
+        float runOffDistance,
+        float initialSpeed)
+    {
+        float speed = Math.Clamp(initialSpeed, 0f, RunSpeedEnvelope);
+        float travelled = 0f;
+        int ticks = 0;
+        while (travelled < runOffDistance && ticks < (int)MaxFallFrames)
+        {
+            speed = Math.Min(RunSpeedEnvelope, speed + BaseRunAcceleration);
+            float stepDistance = speed;
+            if (stepDistance <= 0.001f)
+                break;
+
+            float remaining = runOffDistance - travelled;
+            if (stepDistance >= remaining)
+            {
+                travelled = runOffDistance;
+                break;
+            }
+
+            travelled += stepDistance;
+            ticks++;
+        }
+
+        return speed;
     }
 
     private static bool CrossesOneWayPlatform(
