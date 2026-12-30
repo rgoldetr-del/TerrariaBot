@@ -336,6 +336,20 @@ internal static class Program
 
     private static void RunSurfaceNavigationSelfTest()
     {
+        // A long, clear floor corridor should remain a walk route. It must not
+        // generate dozens of optional jumps between supported surface nodes.
+        ResetSurfaceWorld();
+        for (int x = 0; x < 96; x++)
+            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        var corridorPlayer = PlayerOnFloor(10, 40);
+        var corridorRoute = SurfaceNavigator.FindRoute(
+            corridorPlayer, corridorPlayer.position.X, corridorPlayer.position.Y, 0f, 0f,
+            70 * 16f + 8f, 38 * 16f + 8f, 12f, 16f);
+        Require(corridorRoute != null &&
+                corridorRoute.Waypoints.Count > 0 &&
+                corridorRoute.Waypoints.All(x => x.MoveKind == SurfaceMoveKind.Walk),
+            "long supported floor corridor must be planned as continuous Walk edges without unnecessary jump arcs");
+
         // The live pose overlaps the only supporting block by exactly 2px.
         // The shared collision probe must agree with the route planner, which can
         // now begin from a marginal/airborne pose and find the lower landing.
