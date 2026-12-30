@@ -211,11 +211,11 @@ try {
         $steering -notmatch 'deltaToLaunch \* launchDirection < -RunUpOvershootTolerance') {
         throw 'Run-up movement must reach the planned take-off marker at launch speed and correct overshoots.'
     }
-    if ($steering -notmatch 'if \(!climbHeld && !releasedClimbThisTick && grounded' -or
-        $manager -match 'HasObstacleAhead' -or
-        $manager -match 'CompactRoute' -or
-        $steering -match 'CompactRoute|obstacleAhead|ShortJumpPulse') {
-        throw 'Movement execution must follow explicit surface-graph jump edges and must not retain reactive obstacle jumps or tile-route compaction.'
+    if ($steering -notmatch 'if \(!jumpHeld && !releasedJumpThisTick && grounded' -or
+        $steering -notmatch 'reachedApex = jumpAirborne && verticalVelocity >= -0.15f' -or
+        $manager -match 'HasObstacleAhead|CompactRoute|JumpPulseUntilUtc|ClimbTargetY|ClimbStartY' -or
+        $steering -match 'CompactRoute|obstacleAhead|ShortJumpPulse|reachedTargetHeight') {
+        throw 'Jump execution must follow explicit surface-graph edges and hold the validated vanilla arc until the observed apex.'
     }
     if ($manager -match 'PathFinder\.' -or $needs -match 'PathFinder\.') {
         throw 'The legacy tile-center A* planner must not remain in any live navigation or goal-selection path.'

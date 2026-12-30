@@ -4,11 +4,9 @@ namespace FakePlayer;
 
 internal readonly record struct GenuineSteeringMemory(
     DateTime NextJumpUtc,
-    bool ClimbJumpHeld,
-    bool ClimbJumpAirborne,
-    DateTime ClimbJumpStartedUtc,
-    float ClimbTargetY,
-    float ClimbStartY);
+    bool JumpHeld,
+    bool JumpAirborne,
+    DateTime JumpStartedUtc);
 
 internal readonly record struct GenuineSteeringPlan(
     AdapterInput Input,
@@ -21,8 +19,8 @@ internal readonly record struct GenuineSteeringPlan(
 /// </summary>
 internal static class GenuineClientSteering
 {
-    private static readonly TimeSpan ClimbJumpRetryDelay = TimeSpan.FromMilliseconds(300);
-    private static readonly TimeSpan ClimbJumpSafetyTimeout = TimeSpan.FromMilliseconds(900);
+    private static readonly TimeSpan JumpRetryDelay = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan JumpSafetyTimeout = TimeSpan.FromMilliseconds(900);
     private const float MinimumRunUpLaunchSpeed = 2.5f;
     private const float RunUpLaunchTolerance = 18f;
     private const float RunUpOvershootTolerance = 6f;
@@ -72,9 +70,7 @@ internal static class GenuineClientSteering
 
     internal static GenuineSteeringPlan Compute(
         float currentX,
-        float currentY,
         float targetX,
-        float targetY,
         float verticalVelocity,
         float horizontalStopDistance,
         bool grounded,
@@ -88,55 +84,49 @@ internal static class GenuineClientSteering
             : dx > 0f ? 1 : -1;
 
         DateTime nextJump = memory.NextJumpUtc;
-        bool climbHeld = memory.ClimbJumpHeld;
-        bool climbAirborne = memory.ClimbJumpAirborne;
-        DateTime climbStarted = memory.ClimbJumpStartedUtc;
-        float climbTargetY = memory.ClimbTargetY;
-        float climbStartY = memory.ClimbStartY;
-        bool releasedClimbThisTick = false;
+        bool jumpHeld = memory.JumpHeld;
+        bool jumpAirborne = memory.JumpAirborne;
+        DateTime jumpStarted = memory.JumpStartedUtc;
+        bool releasedJumpThisTick = false;
 
-        if (climbHeld)
+        if (jumpHeld)
         {
             if (!grounded)
-                climbAirborne = true;
+                jumpAirborne = true;
 
-            bool hasVerticalTarget = climbTargetY < climbStartY - 16f;
-            bool reachedTargetHeight = hasVerticalTarget && currentY <= climbTargetY + 12f;
-            bool reachedApex = climbAirborne && verticalVelocity >= -0.15f;
-            bool safetyTimeout = climbStarted != DateTime.MinValue &&
-                                 now - climbStarted >= ClimbJumpSafetyTimeout;
+            // The planner validates the complete vanilla held-jump trajectory.
+            // Keep the key down until the real client reaches its observed apex;
+            // reaching the target's height early is not a safe release condition.
+            bool reachedApex = jumpAirborne && verticalVelocity >= -0.15f;
+            bool safetyTimeout = jumpStarted != DateTime.MinValue &&
+                                 now - jumpStarted >= JumpSafetyTimeout;
 
-            if (reachedTargetHeight || reachedApex || safetyTimeout)
+            if (reachedApex || safetyTimeout)
             {
-                climbHeld = false;
-                climbAirborne = false;
-                climbStarted = DateTime.MinValue;
-                climbTargetY = 0f;
-                climbStartY = 0f;
-                releasedClimbThisTick = true;
+                jumpHeld = false;
+                jumpAirborne = false;
+                jumpStarted = DateTime.MinValue;
+                releasedJumpThisTick = true;
             }
         }
 
         // A new jump is permitted only by an explicit graph edge and a real
         // grounded observation. There is no reactive obstacle-jump fallback.
-        if (!climbHeld && !releasedClimbThisTick && grounded &&
+        if (!jumpHeld && !releasedJumpThisTick && grounded &&
             now >= nextJump && jumpRequested)
         {
-            climbHeld = true;
-            climbAirborne = false;
-            climbStarted = now;
-            climbTargetY = targetY;
-            climbStartY = currentY;
-            nextJump = now + ClimbJumpRetryDelay;
+            jumpHeld = true;
+            jumpAirborne = false;
+            jumpStarted = now;
+            nextJump = now + JumpRetryDelay;
         }
 
         var input = new AdapterInput(
             Left: direction < 0,
             Right: direction > 0,
-            Jump: climbHeld);
+            Jump: jumpHeld);
         var nextMemory = new GenuineSteeringMemory(
-            nextJump, climbHeld, climbAirborne, climbStarted,
-            climbTargetY, climbStartY);
+            nextJump, jumpHeld, jumpAirborne, jumpStarted);
         return new GenuineSteeringPlan(input, nextMemory);
     }
 

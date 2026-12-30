@@ -54,11 +54,9 @@ internal static class GenuineClientManager
         internal long LastReportedOrderSeq = -1;
         internal long LastBrainReportUtcTicks;
         internal DateTime NextJumpUtc;
-        internal bool ClimbJumpHeld;
-        internal bool ClimbJumpAirborne;
-        internal DateTime ClimbJumpStartedUtc;
-        internal float ClimbTargetY;
-        internal float ClimbStartY;
+        internal bool JumpHeld;
+        internal bool JumpAirborne;
+        internal DateTime JumpStartedUtc;
         internal List<SurfaceWaypoint>? Route;
         internal int RouteIndex;
         internal bool RoutePlanned;
@@ -916,23 +914,17 @@ internal static class GenuineClientManager
         // edge may be a vanilla StepUp/slope contour, so do not inject a second,
         // reactive jump that would fight Terraria's own collision response.
         // Jump keys are requested only by explicit Jump waypoints.
-        float steeringTargetY = moveKind is SurfaceMoveKind.Walk or SurfaceMoveKind.RunUp or SurfaceMoveKind.Climb
-            ? clientCenterY
-            : targetY;
         GenuineSteeringPlan plan = GenuineClientSteering.Compute(
-            clientCenterX, clientCenterY, targetX, steeringTargetY, clientVelocityY,
+            clientCenterX, targetX, clientVelocityY,
             effectiveStopDistance, grounded, now,
             new GenuineSteeringMemory(
                 entry.NextJumpUtc,
-                entry.ClimbJumpHeld, entry.ClimbJumpAirborne, entry.ClimbJumpStartedUtc,
-                entry.ClimbTargetY, entry.ClimbStartY),
+                entry.JumpHeld, entry.JumpAirborne, entry.JumpStartedUtc),
             jumpRequested);
         entry.NextJumpUtc = plan.Memory.NextJumpUtc;
-        entry.ClimbJumpHeld = plan.Memory.ClimbJumpHeld;
-        entry.ClimbJumpAirborne = plan.Memory.ClimbJumpAirborne;
-        entry.ClimbJumpStartedUtc = plan.Memory.ClimbJumpStartedUtc;
-        entry.ClimbTargetY = plan.Memory.ClimbTargetY;
-        entry.ClimbStartY = plan.Memory.ClimbStartY;
+        entry.JumpHeld = plan.Memory.JumpHeld;
+        entry.JumpAirborne = plan.Memory.JumpAirborne;
+        entry.JumpStartedUtc = plan.Memory.JumpStartedUtc;
 
         AdapterInput input = plan.Input;
         if (moveKind == SurfaceMoveKind.Climb)
