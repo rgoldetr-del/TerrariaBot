@@ -77,7 +77,7 @@ internal static class Program
                 if (!File.Exists(path))
                     throw new FileNotFoundException("Game assembly was not found.", path);
 
-                AssemblyReport report = ScanAssembly(path);
+                AssemblyReport report = ScanAssembly(path, options.SearchDirectories);
                 reports.Add(report);
 
                 string fileName = $"{SanitizeFileName(report.AssemblyName)}-{SanitizeFileName(report.AssemblyVersion)}.json";
@@ -126,6 +126,11 @@ internal static class Program
                         throw new ArgumentException("Missing path after --out.");
                     options.OutputDirectory = args[index];
                     break;
+                case "--search-dir":
+                    if (++index >= args.Length)
+                        throw new ArgumentException("Missing path after --search-dir.");
+                    options.SearchDirectories.Add(args[index]);
+                    break;
                 case "--help":
                 case "-h":
                     PrintUsage();
@@ -139,14 +144,22 @@ internal static class Program
         return options;
     }
 
-    private static AssemblyReport ScanAssembly(string path)
+    private static AssemblyReport ScanAssembly(string path, IEnumerable<string> extraSearchDirectories)
     {
+        string[] searchDirectories = BuildSearchDirectories(path, extraSearchDirectories);
+        using var resolver = new DefaultAssemblyResolver();
+        foreach (string directory in searchDirectories)
+            resolver.AddSearchDirectory(directory);
+
+        Console.WriteLine($"  Assembly resolver directories: {string.Join("; ", searchDirectories)}");
+
         using ModuleDefinition module = ModuleDefinition.ReadModule(
             path,
             new ReaderParameters
             {
+                AssemblyResolver = resolver,
                 InMemory = true,
-                ReadingMode = ReadingMode.Immediate,
+                ReadingMode = ReadingMode.Deferred,
                 ReadSymbols = false
             });
 
@@ -218,6 +231,50 @@ internal static class Program
             DateTimeOffset.UtcNow,
             typeReports.ToArray(),
             references);
+    }
+
+    private static string[] BuildSearchDirectories(
+        string assemblyPath,
+        IEnumerable<string> extraSearchDirectories)
+    {
+        var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddDirectory(string? directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory))
+                return;
+
+            string fullPath = Path.GetFullPath(directory);
+            if (Directory.Exists(fullPath))
+                directories.Add(fullPath);
+        }
+
+        string assemblyDirectory = Path.GetDirectoryName(assemblyPath)
+            ?? Directory.GetCurrentDirectory();
+        AddDirectory(assemblyDirectory);
+
+        // Terraria's client/server distributions keep most managed dependencies
+        // beside the main assembly. TShock layouts may put them one level above,
+        // or in sibling folders such as ServerPlugins and Libraries.
+        string? parentDirectory = Directory.GetParent(assemblyDirectory)?.FullName;
+        AddDirectory(parentDirectory);
+
+        if (Directory.Exists(assemblyDirectory))
+        {
+            foreach (string child in Directory.EnumerateDirectories(assemblyDirectory))
+                AddDirectory(child);
+        }
+
+        if (!string.IsNullOrWhiteSpace(parentDirectory) && Directory.Exists(parentDirectory))
+        {
+            foreach (string sibling in Directory.EnumerateDirectories(parentDirectory))
+                AddDirectory(sibling);
+        }
+
+        foreach (string directory in extraSearchDirectories)
+            AddDirectory(directory);
+
+        return directories.OrderBy(directory => directory, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     private static MethodReport DescribeMethod(MethodDefinition method)
@@ -371,6 +428,7 @@ internal static class Program
         Console.WriteLine("  --client <path>  Inspect the installed Terraria.exe assembly.");
         Console.WriteLine("  --server <path>  Inspect TerrariaServer.dll / TerrariaServer.exe.");
         Console.WriteLine("  --out <folder>   Output directory (default: local/tests/engine-api).");
+        Console.WriteLine("  --search-dir <folder> Add an extra managed assembly search directory (repeatable).");
         Console.WriteLine("  --self-test      Run probe self-tests without game assemblies.");
     }
 
@@ -379,6 +437,7 @@ internal static class Program
         internal bool SelfTest { get; set; }
         internal string OutputDirectory { get; set; } = Path.Combine("local", "tests", "engine-api");
         internal List<string> Assemblies { get; } = [];
+        internal List<string> SearchDirectories { get; } = [];
     }
 
     private sealed record TypeSpec(string FullName, string Purpose);
