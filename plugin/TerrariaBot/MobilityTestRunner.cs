@@ -90,7 +90,7 @@ internal static class MobilityTestRunner
         internal required int FloorY { get; init; }
         internal required int PlayerSlot { get; init; }
         internal required Player? OriginalPlayer { get; init; }
-        internal required Player Player { get; init; }
+        internal required Player Player { get; set; }
         internal required List<TileBackup> TileBackups { get; init; }
         internal readonly List<ScenarioResult> Results = [];
         internal readonly List<MobilityFrame> Frames = [];
@@ -120,7 +120,8 @@ internal static class MobilityTestRunner
 
     private static readonly Scenario[] Scenarios =
     [
-        new("M002-flat-walk", 30, true, static (_, _) => { }),
+        new("M002-flat-walk-right", 30, true, static (_, _) => { }),
+        new("M003-flat-walk-left", 1, true, static (_, _) => { }),
         new("M009-one-block", 30, true, static (x, y) => SetSolid(x + 12, y - 1)),
         new("M010-two-block-wall", 30, true, static (x, y) =>
         {
@@ -135,6 +136,17 @@ internal static class MobilityTestRunner
             SetSolid(x + 12, y - 1);
             SetSolid(x + 12, y - 2);
             SetSolid(x + 12, y - 3);
+        }),
+        new("M014-staggered-parkour", 36, true, static (x, y) =>
+        {
+            SetSolid(x + 10, y - 1);
+            SetSolid(x + 14, y - 1);
+            SetSolid(x + 14, y - 2);
+            SetSolid(x + 19, y - 1);
+            SetSolid(x + 19, y - 2);
+            SetSolid(x + 19, y - 3);
+            SetSolid(x + 25, y - 1);
+            SetSolid(x + 25, y - 2);
         }),
         new("M015-one-tile-gap", 30, true, static (x, y) => SetFloorGap(x, y, 12, 1)),
         new("M016-two-tile-gap", 30, true, static (x, y) => SetFloorGap(x, y, 12, 2)),
@@ -199,21 +211,7 @@ internal static class MobilityTestRunner
             return "could not reserve a safe in-world test arena";
 
         Player? originalPlayer = Main.player[slot];
-        var player = new Player
-        {
-            whoAmI = slot,
-            name = "TerrariaBotMobilityTest",
-            active = false,
-            dead = false,
-            direction = 1,
-            gravDir = 1f,
-            width = 20,
-            height = 42,
-            statLifeMax = 100,
-            statLife = 100,
-            statManaMax = 20,
-            statMana = 20
-        };
+        Player player = CreateBarePlayer(slot);
 
         // Snapshot the actual loaded world tile objects before touching any cell.
         // The player slot and every tile field are restored when the run ends.
@@ -342,6 +340,15 @@ internal static class MobilityTestRunner
         }
 
         Scenario scenario = Scenarios[session.ScenarioIndex];
+        if (session.ScenarioIndex > 0)
+        {
+            // A fresh vanilla object per case prevents old jump/fall/liquid and
+            // accessory-effect state from contaminating later scenarios.
+            Player freshPlayer = CreateBarePlayer(session.PlayerSlot);
+            session.Player = freshPlayer;
+            Main.player[session.PlayerSlot] = freshPlayer;
+        }
+
         ResetArena(session.OriginX, session.FloorY);
         scenario.Build(session.OriginX, session.FloorY);
 
@@ -639,6 +646,27 @@ internal static class MobilityTestRunner
         session.ExpandedNodes = route.ExpandedNodes;
         session.SteeringMemory = new GenuineSteeringMemory(DateTime.MinValue, false, false, DateTime.MinValue);
         return true;
+    }
+
+    private static Player CreateBarePlayer(int slot)
+    {
+        // Terraria's constructor creates the vanilla inventory/buff/mount state;
+        // no items, accessories, mounts, hooks or mobility buffs are installed.
+        return new Player
+        {
+            whoAmI = slot,
+            name = "TerrariaBotMobilityTest",
+            active = false,
+            dead = false,
+            direction = 1,
+            gravDir = 1f,
+            width = 20,
+            height = 42,
+            statLifeMax = 100,
+            statLife = 100,
+            statManaMax = 20,
+            statMana = 20
+        };
     }
 
     private static void ResetPlayer(Player player, float x, float y)
