@@ -70,6 +70,10 @@ jobs:
           $orchestrator = Get-Content 'scripts/update-build-deploy.ps1' -Raw
           foreach ($required in @(
             'function Get-PanelManagedTShockProcess {',
+            "Name='TShock.Server.exe' OR Name='dotnet.exe'",
+            '$expectedServerDll',
+            '$expectedWorldPath',
+            "candidateName -ieq 'dotnet.exe'",
             'function Ensure-ControlPanelOpen {',
             'function Invoke-PanelRestCommand {',
             'function Invoke-VanillaMobilityTestsThroughPanel {',
