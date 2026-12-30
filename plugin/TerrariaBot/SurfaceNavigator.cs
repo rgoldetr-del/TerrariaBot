@@ -409,6 +409,11 @@ internal static class SurfaceNavigator
         Node to,
         float liveVelocityX)
     {
+        // Ropes are traversal surfaces, not collision-supported landing surfaces.
+        // A jump must never "land" in mid-air on a rope node.
+        if (to.Rope)
+            return false;
+
         float up = Math.Max(0f, from.FootY - to.FootY);
         if (up > MaxJumpHeight)
             return false;
@@ -466,6 +471,11 @@ internal static class SurfaceNavigator
 
     private static bool CanFall(Player player, NavigationMap map, Node from, Node to)
     {
+        // Landing on a rope is not a physical landing. Rope access is modeled by
+        // dedicated climb edges only.
+        if (to.Rope)
+            return false;
+
         float drop = to.FootY - from.FootY;
         float dx = to.X - from.X;
         float frames = (float)Math.Sqrt(2f * drop / GravityEnvelope);
