@@ -484,7 +484,7 @@ function Invoke-VanillaMobilityTestsThroughPanel {
                     $passedCount = [regex]::Matches($logText, '\[mobility-test\]\s+PASS\s+M\d{3}-').Count
                     $failedCount = [regex]::Matches($logText, '\[mobility-test\]\s+FAIL\s+M\d{3}-').Count
                 }
-                Write-Host "Mobility run $runId: PASS=$passedCount FAIL=$failedCount / 40" -ForegroundColor DarkCyan
+                Write-Host "Mobility run ${runId}: PASS=$passedCount FAIL=$failedCount / 40" -ForegroundColor DarkCyan
                 $lastProgress = Get-Date
             }
             Start-Sleep -Seconds 3
