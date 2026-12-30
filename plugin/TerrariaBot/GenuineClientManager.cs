@@ -1098,10 +1098,13 @@ internal static class GenuineClientManager
         bool walkingOffEdge = moveKind is SurfaceMoveKind.Fall or SurfaceMoveKind.Jump &&
             GenuineClientSteering.ShouldWalkOffEdgeForFall(
                 grounded, clientCenterY, targetY, dx);
+        bool walkingDownStep = GenuineClientSteering.ShouldWalkOffSupportForLowerWalkWaypoint(
+            moveKind == SurfaceMoveKind.Walk, grounded, clientCenterY, targetY, dx);
         bool landingPending = moveKind == SurfaceMoveKind.Jump &&
             GenuineClientSteering.IsJumpLandingPending(
                 targetY - clientCenterY, clientVelocityY);
-        float effectiveStopDistance = moveKind == SurfaceMoveKind.RunUp || walkingOffEdge
+        float effectiveStopDistance = moveKind == SurfaceMoveKind.RunUp ||
+            walkingOffEdge || walkingDownStep
             ? 0f
             : GenuineClientSteering.GetWaypointSteeringStopDistance(
                 horizontalStopDistance, dx, clientVelocityX,
