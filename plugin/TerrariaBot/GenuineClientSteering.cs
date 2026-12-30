@@ -37,6 +37,12 @@ internal static class GenuineClientSteering
     internal static bool ShouldTerminateRouteAfterPlanningFailure(int failures)
         => failures >= MaxRoutePlanFailures;
 
+    // A terminal graph node may be consumed while the player is still inside
+    // this waypoint tolerance. Reserve that margin inside the requested target
+    // envelope so consuming the last waypoint cannot leave the player outside it.
+    internal static float GetRouteTerminalRange(float requestedRange, float waypointArrivalTolerance)
+        => Math.Max(0f, requestedRange - Math.Max(0f, waypointArrivalTolerance));
+
     internal static bool ShouldTerminateRouteAfterStuckReplan(int replanAttempts)
         => replanAttempts >= MaxStuckRouteReplans;
 
