@@ -368,7 +368,14 @@ internal static class SurfaceNavigator
     {
         int xKey = (int)Math.Round(node.X / HorizontalCellStep);
         int yKey = (int)Math.Round(node.FootY / 4f);
-        long key = ((long)xKey << 32) | (uint)yKey;
+        long surfaceFlags =
+            (node.Platform ? 1L : 0L) |
+            (node.Rope ? 2L : 0L) |
+            (node.Slope ? 4L : 0L);
+        // Two geometrically coincident stances may have different transition
+        // semantics (e.g. a slope next to a rope, or a platform over a block).
+        // Keep those nodes distinct instead of silently losing a drop/climb edge.
+        long key = ((long)xKey << 40) | ((long)yKey << 8) | surfaceFlags;
         if (!force && !unique.Add(key))
             return;
         if (force)
