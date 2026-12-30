@@ -8,7 +8,8 @@ internal static class Program
         {
             RunSelfTest();
             RunPathfinderSelfTest();
-            Console.WriteLine("Genuine client navigation selftest passed (direction, short jumps, held climb jumps, apex release, chained jumps, A* obstacle detour and solid-wall rejection).");
+            RunNavigationGeometrySelfTest();
+            Console.WriteLine("Genuine client navigation selftest passed (steering, A* obstacle routing, hammered half-block and slope geometry).");
             return 0;
         }
         catch (Exception ex)
@@ -226,6 +227,56 @@ internal static class Program
         var legacyRoute = PathFinder.FindPath(player, start, farTarget, allowDigging: true);
         Require(legacyRoute != null, "legacy dig-capable A* should keep its prior ability to plan through breakable solids");
     }
+
+    private static void RunNavigationGeometrySelfTest()
+    {
+        Terraria.Main.tileSolid[1] = true;
+
+        var half = NavigationTile.Capture(new Terraria.Tile
+        {
+            type = 1,
+            HasTile = true,
+            HalfBrick = true
+        });
+        Require(half.Shape == NavigationTileShape.HalfBlock,
+            "hammered half-block must retain its half-block geometry");
+        Require(!half.IntersectsLocalRect(0f, 0f, 16f, 7f),
+            "the empty upper half of a half-block must remain traversable");
+        Require(half.IntersectsLocalRect(0f, 9f, 16f, 16f),
+            "the lower half of a half-block must block the player");
+
+        var downRight = CaptureSlope(1);
+        Require(downRight.Shape == NavigationTileShape.SlopeDownRight &&
+                downRight.IntersectsLocalRect(0f, 12f, 4f, 16f) &&
+                !downRight.IntersectsLocalRect(12f, 0f, 16f, 4f),
+            "slope 1 must preserve its lower-left triangle");
+
+        var downLeft = CaptureSlope(2);
+        Require(downLeft.Shape == NavigationTileShape.SlopeDownLeft &&
+                downLeft.IntersectsLocalRect(12f, 12f, 16f, 16f) &&
+                !downLeft.IntersectsLocalRect(0f, 0f, 4f, 4f),
+            "slope 2 must preserve its lower-right triangle");
+
+        var upRight = CaptureSlope(3);
+        Require(upRight.Shape == NavigationTileShape.SlopeUpRight &&
+                upRight.IntersectsLocalRect(0f, 0f, 4f, 4f) &&
+                !upRight.IntersectsLocalRect(12f, 12f, 16f, 16f),
+            "slope 3 must preserve its upper-left triangle");
+
+        var upLeft = CaptureSlope(4);
+        Require(upLeft.Shape == NavigationTileShape.SlopeUpLeft &&
+                upLeft.IntersectsLocalRect(12f, 0f, 16f, 4f) &&
+                !upLeft.IntersectsLocalRect(0f, 12f, 4f, 16f),
+            "slope 4 must preserve its upper-right triangle");
+    }
+
+    private static NavigationTile CaptureSlope(byte slope)
+        => NavigationTile.Capture(new Terraria.Tile
+        {
+            type = 1,
+            HasTile = true,
+            Slope = slope
+        });
 
     private static void Require(bool condition, string message)
     {
