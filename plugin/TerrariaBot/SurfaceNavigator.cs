@@ -115,6 +115,7 @@ internal static class SurfaceNavigator
         return distance;
     }
     private const float MaxJumpHorizontal = 176f;
+    private const float JumpLandingBacktrackProbePixels = 8f;
     private const float MaxSafeDrop = 320f;
     private const float WalkHeightDelta = 18f;
     // The route model uses the same conservative minimum speed that the live
@@ -540,7 +541,11 @@ internal static class SurfaceNavigator
 
         float dx = to.X - from.X;
         float dy = to.FootY - from.FootY;
-        if (from.Rope || to.Rope)
+        // Rope entry and vertical travel are Climb edges. Leaving a rope for a
+        // supported surface is a real jump, not simultaneous horizontal+vertical
+        // rope steering: Terraria keeps the player attached to the rope while
+        // Up/Right are pressed together at a side platform.
+        if (to.Rope)
         {
             if (!CanClimb(player, map, from, to))
                 return false;
@@ -548,6 +553,21 @@ internal static class SurfaceNavigator
             move = SurfaceMoveKind.Climb;
             cost = 12f + Math.Abs(dy) / 16f + Math.Abs(dx) / 8f;
             return true;
+        }
+
+        if (from.Rope)
+        {
+            if (dy <= 8f && dy >= -MaxJumpHeight &&
+                Math.Abs(dx) <= MaxJumpHorizontal &&
+                CanJump(player, map, from, to, liveVelocityX, out string ropeJumpRejection))
+            {
+                move = SurfaceMoveKind.Jump;
+                cost = 24f + Math.Abs(dx) / 8f + Math.Max(0f, -dy) / 10f;
+                return true;
+            }
+
+            rejection = "rope exit jump: " + ropeJumpRejection;
+            return false;
         }
 
         // Prefer one collision-checked continuous walk edge across the whole
@@ -641,11 +661,12 @@ internal static class SurfaceNavigator
         out string rejection)
     {
         rejection = string.Empty;
-        // Ropes are traversal surfaces, not collision-supported landing surfaces.
-        // A jump must never "land" in mid-air on a rope node.
-        if (from.Rope || to.Rope)
+        // A rope is a valid jump launch surface, but never a landing surface.
+        // The caller only offers this edge when the destination is a supported
+        // block/platform stance and the swept vanilla jump arc is collision-clear.
+        if (to.Rope)
         {
-            rejection = "rope endpoint is not a grounded landing";
+            rejection = "rope cannot be a jump landing";
             return false;
         }
 
@@ -658,7 +679,7 @@ internal static class SurfaceNavigator
 
         float totalDx = to.X - from.X;
         int runUpDirection = Math.Sign(totalDx);
-        float runUp = CalculateRunUpDistance(from, to);
+        float runUp = from.Rope ? 0f : CalculateRunUpDistance(from, to);
         float runUpMarkerX = from.X + runUpDirection * runUp;
         float initialHorizontalSpeed = Math.Min(
             Math.Max(0f, liveVelocityX * runUpDirection),
@@ -803,6 +824,27 @@ internal static class SurfaceNavigator
             rejection = $"target x={to.X:0.0} foot={to.FootY:0.0} is not pose-clear";
             return false;
         }
+
+        // A landing node immediately beside a wall is technically collision-free,
+        // but the live controller can arrive one or two pixels short, be caught
+        // by the wall, and then reverse back into it on the next airborne update.
+        // Require the player-sized body to have been clear 8px before the landing
+        // point in the direction of travel. This moves the selected landing stance
+        // beyond narrow obstacle lips without changing the vanilla jump physics.
+        if (Math.Abs(totalDx) > 0.01f)
+        {
+            float approachProbeX = to.X -
+                Math.Sign(totalDx) * JumpLandingBacktrackProbePixels;
+            if (!PoseClear(
+                player, map, approachProbeX, to.FootY,
+                to.SupportX, to.SupportY))
+            {
+                rejection = $"landing at x={to.X:0.0} has less than " +
+                    $"{JumpLandingBacktrackProbePixels:0}px approach clearance";
+                return false;
+            }
+        }
+
         return true;
     }
 
