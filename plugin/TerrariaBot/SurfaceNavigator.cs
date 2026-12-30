@@ -541,24 +541,37 @@ internal static class SurfaceNavigator
 
     private static bool CanClimb(NavigationMap map, Node from, Node to)
     {
-        if (Math.Abs(to.X - from.X) > 16f || Math.Abs(to.FootY - from.FootY) > 40f)
+        if (Math.Abs(to.X - from.X) > 16f ||
+            Math.Abs(to.FootY - from.FootY) > 40f)
             return false;
 
-        float centerX = (from.X + to.X) * 0.5f;
-        int tileX = (int)Math.Floor(centerX / 16f);
-        float low = Math.Min(from.FootY, to.FootY) - 48f;
-        float high = Math.Max(from.FootY, to.FootY) + 8f;
-        bool ropeFound = false;
-        for (int y = (int)Math.Floor(low / 16f); y <= (int)Math.Floor(high / 16f); y++)
+        // Both endpoints on a rope must belong to the same actual rope column,
+        // and every intervening tile row must contain rope. Never bridge a gap.
+        if (from.Rope && to.Rope)
         {
-            NavigationTile tile = map.Get(tileX, y);
-            if (tile.Active && !tile.Actuated && tile.Rope)
+            int fromTileX = (int)Math.Floor(from.X / 16f);
+            int toTileX = (int)Math.Floor(to.X / 16f);
+            if (fromTileX != toTileX)
+                return false;
+
+            int fromTileY = (int)Math.Floor(from.FootY / 16f);
+            int toTileY = (int)Math.Floor(to.FootY / 16f);
+            for (int y = Math.Min(fromTileY, toTileY); y <= Math.Max(fromTileY, toTileY); y++)
             {
-                ropeFound = true;
-                break;
+                NavigationTile ropeTile = map.Get(fromTileX, y);
+                if (!ropeTile.Active || ropeTile.Actuated || !ropeTile.Rope)
+                    return false;
             }
+            return true;
         }
-        return ropeFound;
+
+        // When entering or leaving a rope, validate the rope endpoint itself;
+        // the other endpoint must already be a real supported surface.
+        Node ropeNode = from.Rope ? from : to;
+        int ropeX = (int)Math.Floor(ropeNode.X / 16f);
+        int ropeY = (int)Math.Floor(ropeNode.FootY / 16f);
+        NavigationTile endpoint = map.Get(ropeX, ropeY);
+        return endpoint.Active && !endpoint.Actuated && endpoint.Rope;
     }
 
     private static bool TryGetSurfaceOffset(
