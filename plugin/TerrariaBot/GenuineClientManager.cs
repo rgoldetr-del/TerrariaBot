@@ -841,18 +841,6 @@ internal static class GenuineClientManager
             : $"[genuine-client] surface route planned name='{entry.Name}' kind='{kind}' points={waypoints!.Count}{metrics} from=({startX},{startY}) to=({target.X},{target.Y})");
     }
 
-    // Kept as a legacy helper for tile-A* regression coverage only. Genuine
-    // client movement no longer calls this method; all live routes use SurfaceNavigator.
-    internal static List<Microsoft.Xna.Framework.Point>? FindApproachPath(
-        Player player,
-        Microsoft.Xna.Framework.Point start,
-        Microsoft.Xna.Framework.Point target)
-        => PathFinder.FindPathToRange(
-            player, start, target,
-            horizontalReachTiles: 7,
-            verticalReachTiles: 7,
-            out _);
-
     private static AdapterInput SteerToward(
         RuntimeEntry entry,
         Player player,
