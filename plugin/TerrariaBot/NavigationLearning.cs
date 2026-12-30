@@ -212,7 +212,11 @@ internal sealed class NavigationLearningStore
                             continue;
 
                         document.Frontiers.TryGetValue(key, out NavigationFrontierMemory? memory);
-                        double score = -Math.Min(64d, radius) * 0.35d +
+                        // Prefer a useful nearby exploration horizon (28 tiles),
+                        // while retaining shorter probes and long candidates as fallbacks.
+                        // This avoids selecting the farthest frontier before testing a
+                        // smaller safe route in an unfamiliar or obstacle-dense region.
+                        double score = Math.Abs(radius - 28d) * 0.5d +
                                        Math.Abs(vertical) * 0.12d;
                         if (memory != null)
                         {

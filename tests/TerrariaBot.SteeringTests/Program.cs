@@ -719,6 +719,9 @@ internal static class Program
             "bot-a", world, 100, 200).ToArray();
         Require(initialFrontiers.Length >= 60,
             "frontier planning must expose candidates in both directions and multiple height bands");
+        Require(Math.Abs(Math.Abs(initialFrontiers[0].X - 100) - 28) == 0 &&
+                initialFrontiers[0].Y == 200,
+            "the first exploration horizon must prefer a reachable-scale 28-tile frontier, not the farthest available candidate");
         NavigationFrontierCandidate selected = initialFrontiers[0];
 
         store.RecordFrontierAttempt(

@@ -443,6 +443,9 @@ try {
         $surfaceNavigator -notmatch 'terminalRangeY = Math\.Max') {
         throw 'Long-trip segments must accept reachable nearby detour stances and replan toward the original goal.'
     }
+    if ($learning -notmatch 'Math\.Abs\(radius - 28d\) \* 0\.5d') {
+        throw 'Exploration must prefer a moderate frontier horizon before testing the farthest candidate.'
+    }
     if ($manager -match 'PathFinder\.' -or $needs -match 'PathFinder\.') {
         throw 'The legacy tile-center A* planner must not remain in any live navigation or goal-selection path.'
     }
