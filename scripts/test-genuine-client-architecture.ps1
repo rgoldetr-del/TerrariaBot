@@ -97,6 +97,11 @@ try {
     }
 
     $mobilityRunner = Get-Content 'plugin/TerrariaBot/MobilityTestRunner.cs' -Raw
+    if ($mobilityRunner -notmatch 'private static IEnumerable<FieldInfo> GetInstanceFields\(Type type\)' -or
+        $mobilityRunner -notmatch 'BindingFlags\.DeclaredOnly' -or
+        $mobilityRunner -notmatch 'current = current\.BaseType') {
+        throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
+    }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
     if ($mobilityScenarioIds.Count -ne 40) {
         throw "Expected 40 vanilla mobility scenarios, found $($mobilityScenarioIds.Count)."
