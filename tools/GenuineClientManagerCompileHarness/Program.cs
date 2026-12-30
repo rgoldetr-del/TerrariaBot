@@ -477,9 +477,10 @@ internal static class Program
         // An 18-tile drop stays within the conservative safe budget and must
         // be planned using gravity plus the vanilla terminal fall speed.
         ResetSurfaceWorld();
+        Terraria.Main.tileSolidTop[2] = true;
         for (int x = 20; x <= 40; x++)
         {
-            Terraria.Main.tile[x, 10] = new Terraria.Tile { type = 1, HasTile = true };
+            Terraria.Main.tile[x, 10] = new Terraria.Tile { type = 2, HasTile = true };
             Terraria.Main.tile[x, 28] = new Terraria.Tile { type = 1, HasTile = true };
         }
         var safeDropPlayer = PlayerOnFloor(30, 10);
@@ -492,16 +493,17 @@ internal static class Program
             : "moves=" + string.Join(",", safeDropRoute.Waypoints.Select(
                 x => $"{x.MoveKind}@{x.CenterX:0},{x.FootY:0}"));
         Require(safeDropRoute != null &&
-                safeDropRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.Fall),
-            "surface graph must plan a safe 18-tile fall using the capped vanilla fall-speed profile; " +
+                safeDropRoute.Waypoints.Any(x => x.MoveKind == SurfaceMoveKind.DropThrough),
+            "surface graph must plan a safe 18-tile platform drop using the capped vanilla fall-speed profile; " +
             safeDropDiagnostic + " " + safeDropMoves);
 
         // A 25-tile vertical fall is above the conservative 20-tile navigation
         // budget (320px). Do not trade an accessible lower floor for fall damage.
         ResetSurfaceWorld();
+        Terraria.Main.tileSolidTop[2] = true;
         for (int x = 20; x <= 40; x++)
         {
-            Terraria.Main.tile[x, 10] = new Terraria.Tile { type = 1, HasTile = true };
+            Terraria.Main.tile[x, 10] = new Terraria.Tile { type = 2, HasTile = true };
             Terraria.Main.tile[x, 35] = new Terraria.Tile { type = 1, HasTile = true };
         }
         var highDropPlayer = PlayerOnFloor(30, 10);
