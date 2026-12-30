@@ -193,8 +193,10 @@ internal static class Program
         // dx/2.5 shortcut incorrectly admitted this 64px transition.
         ResetSurfaceWorld();
         Terraria.Main.tileSolidTop[2] = true;
-        for (int x = 0; x <= 19; x++)
-            Terraria.Main.tile[x, 40] = new Terraria.Tile { type = 1, HasTile = true };
+        // Only one floor tile remains beneath the start. Its player-sized
+        // support corridor is shorter than 48px, so the graph cannot invent
+        // a backward walk to manufacture a run-up before this jump.
+        Terraria.Main.tile[19, 40] = new Terraria.Tile { type = 1, HasTile = true };
         for (int x = 24; x <= 30; x++)
             Terraria.Main.tile[x, 34] = new Terraria.Tile { type = 2, HasTile = true };
 
