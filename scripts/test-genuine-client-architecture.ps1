@@ -180,6 +180,7 @@ try {
         'SurfaceMoveKind\.Climb',
         'CalculateRunUpDistance',
         'MaxJumpHeight = 98.07f',
+        'RunSpeedEnvelope = 2.5f',
         'MaxFallSpeed = 10f',
         'MaxFallFrames = 90f',
         'MaxSafeDrop = 320f',

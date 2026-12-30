@@ -174,7 +174,7 @@ internal static class Program
                 !GenuineClientSteering.IsRunUpReady(8f, 0f, 2.6f, 1, grounded: false),
             "opposite velocity or an airborne stance must never satisfy the launch gate");
         Require(GenuineClientSteering.SteerForRunUp(20f, 1, grounded: true).Right &&
-                GenuineClientSteering.SteerForRunUp(20f, -1, grounded: true).Left,
+                GenuineClientSteering.SteerForRunUp(-20f, -1, grounded: true).Left,
             "run-up steering must accelerate in the direction of the following jump");
         Require(GenuineClientSteering.SteerForRunUp(-12f, 1, grounded: true).Left,
             "run-up steering must correct a missed take-off marker instead of running farther off the ledge");

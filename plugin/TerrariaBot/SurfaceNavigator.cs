@@ -71,7 +71,9 @@ internal static class SurfaceNavigator
     private const float MaxJumpHorizontal = 176f;
     private const float MaxSafeDrop = 320f;
     private const float WalkHeightDelta = 18f;
-    private const float RunSpeedEnvelope = 3f;
+    // The route model uses the same conservative minimum speed that the live
+    // controller requires before releasing a run-up waypoint into a jump.
+    private const float RunSpeedEnvelope = 2.5f;
     private const float MaxFallSpeed = 10f;
     private const float MaxFallFrames = 90f;
     private readonly record struct Node(
@@ -1062,8 +1064,10 @@ internal static class SurfaceNavigator
         if (horizontal < 72f && rise < 64f)
             return 0f;
 
-        float runUp = Math.Min(48f, horizontal * 0.30f);
-        return runUp >= 24f ? runUp : 0f;
+        // A naked character needs a real acceleration corridor. Small markers
+        // can be reached before the client reaches launch speed, so long jumps
+        // use a full 48px run-up; short/high jumps may still launch from rest.
+        return horizontal >= 72f ? 48f : 0f;
     }
 
     private static List<SurfaceWaypoint> Reconstruct(
