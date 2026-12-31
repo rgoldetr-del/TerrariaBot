@@ -1196,6 +1196,43 @@ internal static class MobilityTestRunner
         session.NextDropPulseTick = 0;
         session.NeedsScenarioSetup = false;
 
+        if (scenario.RequireNoLavaContact &&
+            !TryReadPlayerBooleanField(player, "lavaWet", out _))
+        {
+            CompleteScenario(session, false,
+                "Terraria Player.lavaWet telemetry is unavailable; lava avoidance cannot be verified");
+            return;
+        }
+
+        if (scenario.RequireWorldBoundaryRejection)
+        {
+            NavigationMap boundaryMap = NavigationMap.Capture(
+                session.OriginX + 10, session.FloorY - 6,
+                session.OriginX + 20, session.FloorY + 6);
+            Vector2 outsideSnapshotPose = new(
+                (session.OriginX + 22) * 16f,
+                session.FloorY * 16f - player.height);
+            bool snapshotBoundaryBlocks =
+                boundaryMap.IntersectsUnknown(outsideSnapshotPose, player.width, player.height);
+
+            float outsideWorldX = (Main.maxTilesX + 4) * 16f;
+            SurfaceRouteResult? outsideWorldRoute = SurfaceNavigator.FindRoute(
+                player, outsideWorldX, session.StartY,
+                0f, 0f, session.GoalX, session.GoalY,
+                TargetRangeX, TargetRangeY, out string outsideWorldDiagnostic);
+            if (!snapshotBoundaryBlocks || outsideWorldRoute != null)
+            {
+                CompleteScenario(session, false,
+                    $"world boundary contract failed: snapshotBlocks={snapshotBoundaryBlocks} " +
+                    $"outsideWorldRoute={(outsideWorldRoute != null)} diagnostic=({outsideWorldDiagnostic})");
+                return;
+            }
+
+            session.TerrainDiagnostic =
+                $"snapshotBoundaryBlocks={snapshotBoundaryBlocks} " +
+                $"outsideWorldRouteRejected=true diagnostic=({outsideWorldDiagnostic})";
+        }
+
         if (scenario.RequireTripCheckpoint)
         {
             int tripTargetTileX = session.OriginX + scenario.TargetOffset;
@@ -1482,6 +1519,11 @@ internal static class MobilityTestRunner
 
         bool groundedAfterUpdate = GenuineClientManager.IsGrounded(
             player, player.position.X, player.position.Y, player.velocity.Y);
+        if (TryReadPlayerBooleanField(player, "lavaWet", out bool lavaWet))
+        {
+            session.LavaTelemetryAvailable = true;
+            session.LavaContactObserved |= lavaWet;
+        }
         session.HasGroundedSample = true;
         session.LastGroundedSample = groundedAfterUpdate;
 
@@ -1734,6 +1776,7 @@ internal static class MobilityTestRunner
             input.Jump,
             groundedBeforeUpdate,
             groundedAfterUpdate,
+            TryReadPlayerBooleanField(player, "lavaWet", out bool lavaWet) && lavaWet,
             waypointIndex,
             waypointCenterX,
             waypointFootY,
@@ -2149,6 +2192,71 @@ internal static class MobilityTestRunner
                     edge.MoveKind.ToString()),
                 transitionKey,
                 StringComparison.Ordinal));
+
+    private static void BuildSeededMixedTerrain(int originX, int floorY, int seed)
+    {
+        var random = new Random(seed);
+
+        // Interleaved one-to-three-block stacks create a repeatable but varied
+        // player-sized obstacle field without making the arena impossible.
+        for (int index = 0; index < 11; index++)
+        {
+            int tileX = originX + 12 + index * 9;
+            if (random.Next(100) >= 72)
+                continue;
+            int height = random.Next(1, 4);
+            for (int row = 1; row <= height; row++)
+                SetSolid(tileX, floorY - row);
+        }
+
+        // A fixed four-block stack guarantees at least one genuine jump edge.
+        for (int row = 1; row <= 4; row++)
+            SetSolid(originX + 63, floorY - row);
+
+        SetFloorGap(originX, floorY, 34, 2);
+        SetFloorGap(originX, floorY, 77, 3);
+        SetFloorGap(originX, floorY, 116, 2);
+        SetLava(originX + 43, floorY);
+        SetLava(originX + 44, floorY);
+        SetLava(originX + 91, floorY);
+        SetLava(originX + 92, floorY);
+
+        // Intermediate platforms create alternate landing surfaces above the
+        // mixed gaps and liquids; every route is still validated by A*.
+        if ((seed & 1) == 1)
+        {
+            for (int tileX = originX + 41; tileX <= originX + 46; tileX++)
+                SetPlatform(tileX, floorY - 5);
+        }
+        for (int tileX = originX + 88; tileX <= originX + 94; tileX++)
+            SetPlatform(tileX, floorY - 6);
+
+        // Vary a low overhead shelf across seeds, limiting which jump arcs fit.
+        if (seed % 2 == 0)
+        {
+            for (int tileX = originX + 24; tileX <= originX + 31; tileX++)
+                SetSolid(tileX, floorY - 4);
+        }
+    }
+
+    private static bool TryReadPlayerBooleanField(
+        Player player, string fieldName, out bool value)
+    {
+        value = false;
+        FieldInfo? field = GetInstanceFields(player.GetType())
+            .FirstOrDefault(candidate =>
+                candidate.FieldType == typeof(bool) &&
+                string.Equals(candidate.Name, fieldName, StringComparison.OrdinalIgnoreCase));
+        if (field == null)
+            return false;
+
+        object? raw = field.GetValue(player);
+        if (raw is not bool booleanValue)
+            return false;
+
+        value = booleanValue;
+        return true;
+    }
 
     private static string DescribeRandomParkourTerrain(Session session)
     {
@@ -2845,6 +2953,14 @@ internal static class MobilityTestRunner
             reason = $"{reason}; recovery route did not contain a genuine Jump edge";
         }
 
+        if (scenario.RequireNoLavaContact &&
+            (!session.LavaTelemetryAvailable || session.LavaContactObserved ||
+             scenarioFrames.Any(frame => frame.LavaWet)))
+        {
+            passed = false;
+            reason = $"{reason}; lava contact must remain false throughout every genuine Player.Update frame";
+        }
+
         if (scenario.RequireTripCheckpoint)
         {
             if (!session.NavigationMemory.TryGetTripProgress(
@@ -2933,6 +3049,7 @@ internal static class MobilityTestRunner
             fallMotion.FirstDropLandingTick,
             fallMotion.MaximumDropPulseTicks,
             fallMotion.Diagnostic,
+            session.LavaContactObserved,
             session.RouteDiagnostic,
             string.Join(";", session.Waypoints.Select(waypoint =>
                 $"{waypoint.MoveKind}@{waypoint.CenterX:0.0},{waypoint.FootY:0.0}")),
