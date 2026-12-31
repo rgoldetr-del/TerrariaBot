@@ -78,6 +78,13 @@ internal static class GenuineClientManager
         internal float RouteBestWaypointDistance = float.PositiveInfinity;
         internal int RouteReplans;
         internal int RoutePlanFailures;
+        internal ulong RouteSignature;
+        internal readonly HashSet<ulong> FailedRouteSignatures = [];
+        internal bool HasGroundedSample;
+        internal bool LastGroundedSample;
+        internal bool JumpFlightObserved;
+        internal GenuineRecoveryCause LastRecoveryCause;
+        internal int RecoveryEventCount;
         internal bool RouteTerminalFailure;
         internal bool RecoveryGoalActive;
         internal Microsoft.Xna.Framework.Point RecoveryGoal;
@@ -577,6 +584,13 @@ internal static class GenuineClientManager
             entry.RouteTerminalFailure = false;
             entry.RoutePlanFailures = 0;
             entry.RouteReplans = 0;
+            entry.RouteSignature = 0UL;
+            entry.FailedRouteSignatures.Clear();
+            entry.HasGroundedSample = false;
+            entry.LastGroundedSample = false;
+            entry.JumpFlightObserved = false;
+            entry.LastRecoveryCause = GenuineRecoveryCause.None;
+            entry.RecoveryEventCount = 0;
             entry.RecoveryGoalActive = false;
             entry.RouteWorldFingerprint = 0UL;
             entry.RouteLastFingerprintCheckUtcTicks = 0;
@@ -602,6 +616,8 @@ internal static class GenuineClientManager
             entry.RouteLastProgressY = clientCenterY;
             entry.DropPulseUntilUtc = DateTime.MinValue;
             entry.NextDropUtc = DateTime.MinValue;
+            entry.HasGroundedSample = false;
+            entry.JumpFlightObserved = false;
             QueueInput(entry, pipe, default, 0, null, null, now);
             return;
         }
@@ -612,6 +628,8 @@ internal static class GenuineClientManager
             string.Equals(order.Kind, "idle", StringComparison.OrdinalIgnoreCase) ||
             (order.HasTtl && order.TtlTicks <= 0))
         {
+            entry.HasGroundedSample = false;
+            entry.JumpFlightObserved = false;
             QueueInput(entry, pipe, default, 0, null, null, now);
             if (order.Seq > 0 && order.HasTtl && order.TtlTicks <= 0)
                 ReportOrder(entry, order, "expired", "idle", true, body, clientX, clientY, now);
@@ -620,7 +638,13 @@ internal static class GenuineClientManager
 
         if (order.Seq != entry.LastReportedOrderSeq)
         {
+            entry.RouteReplans = 0;
             entry.RoutePlanFailures = 0;
+            entry.RouteSignature = 0UL;
+            entry.FailedRouteSignatures.Clear();
+            entry.LastRecoveryCause = GenuineRecoveryCause.None;
+            entry.HasGroundedSample = false;
+            entry.JumpFlightObserved = false;
             entry.RouteTerminalFailure = false;
             entry.RoutePlanned = false;
             entry.RecoveryGoalActive = false;
@@ -652,6 +676,11 @@ internal static class GenuineClientManager
             float dx = order.X * 16f + 8f - clientCenterX;
             float dy = order.Y * 16f + 8f - clientCenterY;
             done = Math.Abs(dx) <= 28f && Math.Abs(dy) <= 40f;
+            if (done)
+            {
+                entry.HasGroundedSample = false;
+                entry.JumpFlightObserved = false;
+            }
 
             AdapterInput routeInput = default;
             bool routeArrived = false;
@@ -693,6 +722,11 @@ internal static class GenuineClientManager
                     float dx = npc.Center.X - clientCenterX;
                     float dy = npc.Center.Y - clientCenterY;
                     bool inRange = Math.Abs(dx) <= 420f && Math.Abs(dy) <= 280f;
+                    if (inRange)
+                    {
+                        entry.HasGroundedSample = false;
+                        entry.JumpFlightObserved = false;
+                    }
                     AdapterInput routeInput = default;
                     bool routeOk = inRange || TryFollowRoute(
                         entry, body, clientX, clientY, clientVelocityX, clientVelocityY,
@@ -743,6 +777,11 @@ internal static class GenuineClientManager
                     bool inReach =
                         Math.Abs(dx) <= GenuineClientSteering.ResourceInteractionRangePixels &&
                         Math.Abs(dy) <= GenuineClientSteering.ResourceInteractionRangePixels;
+                    if (inReach)
+                    {
+                        entry.HasGroundedSample = false;
+                        entry.JumpFlightObserved = false;
+                    }
                     AdapterInput routeInput = default;
                     bool routeOk = inReach || TryFollowRoute(
                         entry, body, clientX, clientY, clientVelocityX, clientVelocityY,
@@ -842,6 +881,11 @@ internal static class GenuineClientManager
         {
             entry.RouteReplans = 0;
             entry.RoutePlanFailures = 0;
+            entry.RouteSignature = 0UL;
+            entry.FailedRouteSignatures.Clear();
+            entry.HasGroundedSample = false;
+            entry.JumpFlightObserved = false;
+            entry.LastRecoveryCause = GenuineRecoveryCause.None;
             entry.RouteTerminalFailure = false;
             PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
                 kind, target, approach, now);
@@ -856,6 +900,8 @@ internal static class GenuineClientManager
 
         if (entry.RouteTerminalFailure || entry.Route == null)
         {
+            entry.HasGroundedSample = false;
+            entry.JumpFlightObserved = false;
             if (!entry.RecoveryGoalActive &&
                 TryStartSafeRecovery(entry, player, clientX, clientY,
                     clientVelocityX, clientVelocityY, target, now))
@@ -887,48 +933,68 @@ internal static class GenuineClientManager
             }
         }
 
-        // A jump may land on an intermediate raised surface even when the
-        // planned destination is lower. That is a valid new stance, not a
-        // reason to keep steering into the old landing waypoint until timeout.
-        // Rebuild the graph from the observed grounded pose immediately.
+        // Recovery observations are built only from consecutive live client poses.
+        // Paused input and target changes invalidate the previous sample, so UI time
+        // and unrelated orders cannot be mistaken for lost support or a failed jump.
+        bool groundedNow = IsGrounded(player, clientX, clientY, clientVelocityY);
+        bool previouslyGrounded = entry.HasGroundedSample && entry.LastGroundedSample;
+        entry.HasGroundedSample = true;
+        entry.LastGroundedSample = groundedNow;
+
         if (entry.RouteIndex < entry.Route.Count)
         {
             SurfaceWaypoint activeWaypoint = entry.Route[entry.RouteIndex];
-            bool groundedOnCurrentSurface = IsGrounded(
-                player, clientX, clientY, clientVelocityY);
-            if (GenuineClientSteering.ShouldReplanAfterUnexpectedJumpLanding(
-                activeWaypoint.MoveKind == SurfaceMoveKind.Jump,
-                groundedOnCurrentSurface,
-                clientFeetY,
-                activeWaypoint.FootY))
-            {
-                NavigationLearning.RecordLandingOutcome(
-                    entry.Name,
-                    NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY),
-                    activeWaypoint.CenterX, activeWaypoint.FootY,
-                    activeWaypoint.MoveKind.ToString(), success: false);
+            float waypointCenterY = activeWaypoint.FootY - player.height * 0.5f;
+            float waypointDx = activeWaypoint.CenterX - clientCenterX;
+            bool lowerWalkDeparture = activeWaypoint.MoveKind == SurfaceMoveKind.Walk &&
+                GenuineClientSteering.ShouldWalkOffSupportForLowerWalkWaypoint(
+                    walkWaypoint: true,
+                    grounded: groundedNow,
+                    currentCenterY: clientCenterY,
+                    targetCenterY: waypointCenterY,
+                    horizontalDelta: waypointDx);
+            bool expectedSupportLoss = activeWaypoint.MoveKind is
+                SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or
+                SurfaceMoveKind.DropThrough or SurfaceMoveKind.Climb ||
+                lowerWalkDeparture;
 
-                if (GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(entry.RouteReplans))
-                {
-                    if (TryStartSafeRecovery(entry, player, clientX, clientY,
-                        clientVelocityX, clientVelocityY, target, now))
-                        return false;
+            if (activeWaypoint.MoveKind == SurfaceMoveKind.Jump &&
+                !groundedNow &&
+                (entry.JumpHeld || entry.JumpAirborne))
+                entry.JumpFlightObserved = true;
 
-                    entry.Route = null;
-                    entry.RouteTerminalFailure = true;
-                    entry.RouteLastPlanUtcTicks = now.Ticks;
-                    NeedsDriver.MarkNavigationBlocked(entry.Name, target.X, target.Y);
-                    Plugin.Log($"[genuine-client] route blocked after {entry.RouteReplans} unexpected jump landings name='{entry.Name}' kind='{kind}' target=({target.X},{target.Y})");
-                    return false;
-                }
+            bool unexpectedJumpLanding = GenuineClientSteering.IsUnexpectedJumpLanding(
+                jumpWaypoint: activeWaypoint.MoveKind == SurfaceMoveKind.Jump,
+                jumpWasAirborne: entry.JumpFlightObserved,
+                grounded: groundedNow,
+                currentCenterX: clientCenterX,
+                currentFootY: clientFeetY,
+                targetCenterX: activeWaypoint.CenterX,
+                targetFootY: activeWaypoint.FootY);
 
-                entry.RouteReplans++;
-                Plugin.Log($"[genuine-client] replanning after unexpected jump landing name='{entry.Name}' waypoint=({activeWaypoint.CenterX:0},{activeWaypoint.FootY:0}) landedFootY={clientFeetY:0.0} target=({target.X},{target.Y})");
-                PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
-                    kind, target, approach, now);
-                if (entry.RouteTerminalFailure || entry.Route == null)
-                    return false;
-            }
+            DateTime lastProgressUtc = entry.RouteLastProgressUtcTicks > 0
+                ? new DateTime(entry.RouteLastProgressUtcTicks, DateTimeKind.Utc)
+                : DateTime.MinValue;
+            GenuineRecoveryCause recoveryCause = GenuineClientSteering.DetectRecoveryCause(
+                new GenuineRecoveryObservation(
+                    MovementExpected: entry.RouteIndex < entry.Route.Count,
+                    AdapterBlocked: false,
+                    PreviouslyGrounded: previouslyGrounded,
+                    Grounded: groundedNow,
+                    ExpectedSupportLoss: expectedSupportLoss,
+                    JumpWaypoint: activeWaypoint.MoveKind == SurfaceMoveKind.Jump,
+                    JumpHeld: entry.JumpHeld,
+                    JumpAirborne: entry.JumpFlightObserved,
+                    JumpStartedUtc: entry.JumpStartedUtc,
+                    LastProgressUtc: lastProgressUtc,
+                    Now: now,
+                    UnexpectedJumpLanding: unexpectedJumpLanding));
+
+            if (recoveryCause != GenuineRecoveryCause.None &&
+                !TryRecoverFromRouteFailure(
+                    entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
+                    kind, target, approach, now, recoveryCause))
+                return false;
         }
 
         // Consume waypoints by physical position, not by tile-center proximity.
@@ -976,6 +1042,8 @@ internal static class GenuineClientManager
                     grounded: IsGrounded(player, clientX, clientY, clientVelocityY));
 
             entry.RouteIndex++;
+            entry.RouteReplans = 0;
+            entry.JumpFlightObserved = false;
             entry.RouteLastProgressUtcTicks = now.Ticks;
             entry.RouteLastProgressX = clientCenterX;
             entry.RouteLastProgressY = clientCenterY;
@@ -1054,39 +1122,7 @@ internal static class GenuineClientManager
                 entry.RouteLastProgressUtcTicks = now.Ticks;
                 entry.RouteLastProgressX = clientCenterX;
                 entry.RouteLastProgressY = clientCenterY;
-                entry.RouteReplans = 0;
             }
-        }
-
-        if (now.Ticks - entry.RouteLastProgressUtcTicks > TimeSpan.FromMilliseconds(2600).Ticks)
-        {
-            if (entry.RouteIndex < entry.Route.Count)
-            {
-                SurfaceWaypoint failedWaypoint = entry.Route[entry.RouteIndex];
-                NavigationLearning.RecordLandingOutcome(
-                    entry.Name,
-                    NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY),
-                    failedWaypoint.CenterX, failedWaypoint.FootY,
-                    failedWaypoint.MoveKind.ToString(), success: false);
-            }
-
-            if (GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(entry.RouteReplans))
-            {
-                if (TryStartSafeRecovery(entry, player, clientX, clientY,
-                    clientVelocityX, clientVelocityY, target, now))
-                    return false;
-
-                entry.Route = null;
-                entry.RouteTerminalFailure = true;
-                entry.RouteLastPlanUtcTicks = now.Ticks;
-                NeedsDriver.MarkNavigationBlocked(entry.Name, target.X, target.Y);
-                Plugin.Log($"[genuine-client] route blocked after {entry.RouteReplans} recovery replans name='{entry.Name}' kind='{kind}' target=({target.X},{target.Y})");
-                return false;
-            }
-
-            entry.RouteReplans++;
-            PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
-                kind, target, approach, now);
         }
 
         if (entry.Route != null && entry.RouteIndex < entry.Route.Count)
@@ -1095,6 +1131,136 @@ internal static class GenuineClientManager
                 horizontalStopDistance, now);
 
         return entry.Route != null;
+    }
+
+    private static bool TryRecoverFromRouteFailure(
+        RuntimeEntry entry,
+        Player player,
+        float clientX,
+        float clientY,
+        float clientVelocityX,
+        float clientVelocityY,
+        string kind,
+        Microsoft.Xna.Framework.Point target,
+        bool approach,
+        DateTime now,
+        GenuineRecoveryCause cause)
+    {
+        if (cause == GenuineRecoveryCause.None ||
+            entry.Route == null ||
+            entry.RouteIndex < 0 ||
+            entry.RouteIndex >= entry.Route.Count)
+            return false;
+
+        SurfaceWaypoint failedWaypoint = entry.Route[entry.RouteIndex];
+        NavigationLearning.RecordLandingOutcome(
+            entry.Name,
+            NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY),
+            failedWaypoint.CenterX,
+            failedWaypoint.FootY,
+            failedWaypoint.MoveKind.ToString(),
+            success: false);
+
+        bool repeatedFailedRoute = false;
+        if (entry.RouteSignature != 0UL)
+        {
+            repeatedFailedRoute = entry.FailedRouteSignatures.Contains(entry.RouteSignature);
+            if (!repeatedFailedRoute)
+            {
+                if (entry.FailedRouteSignatures.Count >= 32)
+                    entry.FailedRouteSignatures.Clear();
+                entry.FailedRouteSignatures.Add(entry.RouteSignature);
+            }
+        }
+
+        entry.LastRecoveryCause = cause;
+        entry.RecoveryEventCount++;
+        Plugin.Log(
+            $"[genuine-client] tactical recovery cause={cause} attempt={entry.RouteReplans + 1} " +
+            $"repeatedRoute={repeatedFailedRoute} route={entry.RouteSignature:X16} " +
+            $"name='{entry.Name}' kind='{kind}' pose=({clientX:0.0},{clientY:0.0}) " +
+            $"velocity=({clientVelocityX:0.00},{clientVelocityY:0.00}) " +
+            $"waypoint={failedWaypoint.MoveKind}@({failedWaypoint.CenterX:0.0},{failedWaypoint.FootY:0.0})");
+
+        if (GenuineClientSteering.ShouldEscalateRecovery(
+            entry.RouteReplans, repeatedFailedRoute))
+        {
+            if (!entry.RecoveryGoalActive &&
+                TryStartSafeRecovery(entry, player, clientX, clientY,
+                    clientVelocityX, clientVelocityY, target, now))
+                return false;
+
+            Microsoft.Xna.Framework.Point blockedGoal = entry.RecoveryGoalActive
+                ? entry.RecoveryBlockedGoal
+                : target;
+            entry.RecoveryGoalActive = false;
+            entry.Route = null;
+            entry.RouteIndex = 0;
+            entry.RouteTerminalFailure = true;
+            entry.RouteLastPlanUtcTicks = now.Ticks;
+            NeedsDriver.MarkNavigationBlocked(entry.Name, blockedGoal.X, blockedGoal.Y);
+            Plugin.Log(
+                $"[genuine-client] route blocked after tactical recovery cause={cause} " +
+                $"attempts={entry.RouteReplans} repeatedRoute={repeatedFailedRoute} " +
+                $"name='{entry.Name}' target=({blockedGoal.X},{blockedGoal.Y})");
+            return false;
+        }
+
+        entry.RouteReplans++;
+        if (cause is GenuineRecoveryCause.FailedJumpTakeoff or GenuineRecoveryCause.UnexpectedJumpLanding)
+        {
+            // A failed takeoff is not retried in the same tick. Clear stale jump
+            // memory and impose a short cooldown before a newly planned Jump edge.
+            entry.JumpHeld = false;
+            entry.JumpAirborne = false;
+            entry.JumpStartedUtc = DateTime.MinValue;
+            entry.JumpFlightObserved = false;
+            entry.NextJumpUtc = now + GenuineClientSteering.FailedJumpTakeoffTimeout;
+        }
+        else if (cause == GenuineRecoveryCause.UnexpectedSupportLoss)
+        {
+            // Keep the airborne pose and vanilla velocity. The planner receives
+            // this exact live state and can only steer from the resulting route.
+            entry.JumpFlightObserved = false;
+        }
+
+        PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
+            kind, target, approach, now);
+        if (entry.Route == null || entry.RouteTerminalFailure)
+        {
+            if (!entry.RecoveryGoalActive &&
+                TryStartSafeRecovery(entry, player, clientX, clientY,
+                    clientVelocityX, clientVelocityY, target, now))
+                return false;
+            return false;
+        }
+
+        // The new route is consumed in this same drive tick from the observed pose;
+        // no synthetic movement, teleport or physics integration is performed.
+        return true;
+    }
+
+    private static ulong CalculateRouteSignature(IReadOnlyList<SurfaceWaypoint>? route)
+    {
+        if (route == null || route.Count == 0)
+            return 0UL;
+
+        const ulong offsetBasis = 14695981039346656037UL;
+        const ulong prime = 1099511628211UL;
+        ulong hash = offsetBasis;
+        foreach (SurfaceWaypoint waypoint in route)
+        {
+            hash ^= (byte)waypoint.MoveKind;
+            hash *= prime;
+            hash ^= unchecked((uint)BitConverter.SingleToInt32Bits(waypoint.CenterX));
+            hash *= prime;
+            hash ^= unchecked((uint)BitConverter.SingleToInt32Bits(waypoint.FootY));
+            hash *= prime;
+        }
+
+        hash ^= (uint)route.Count;
+        hash *= prime;
+        return hash == 0UL ? 1UL : hash;
     }
 
     private static bool TryStartSafeRecovery(
@@ -1259,6 +1425,7 @@ internal static class GenuineClientManager
         List<SurfaceWaypoint>? waypoints = result?.Waypoints.ToList();
 
         entry.Route = waypoints;
+        entry.RouteSignature = CalculateRouteSignature(waypoints);
         if (result == null)
         {
             entry.RoutePlanFailures++;
