@@ -73,6 +73,7 @@ internal static class GenuineClientManager
         internal long RouteLastPlanUtcTicks;
         internal long RouteLastProgressUtcTicks;
         internal List<SurfaceRouteEdge>? RouteEdges;
+        internal int RouteEdgeProgressIndex;
         internal float RouteLastProgressX;
         internal float RouteLastProgressY;
         internal int RouteProgressWaypointIndex = -1;
@@ -1061,15 +1062,23 @@ internal static class GenuineClientManager
             {
                 string worldKey = NavigationLearning.WorldKey(
                     Main.worldName, Main.maxTilesX, Main.maxTilesY);
-                if (TryGetWaypointTransition(
-                    entry.RouteEdges, waypoint,
-                    out SurfaceRouteEdge transition))
+                if (TryGetWaypointTransitionIndex(
+                    entry.RouteEdges, waypoint, entry.RouteEdgeProgressIndex,
+                    out int completedEdgeIndex))
                 {
-                    NavigationLearning.RecordTransitionOutcome(
-                        entry.Name, worldKey,
-                        transition.FromCenterX, transition.FromFootY,
-                        transition.ToCenterX, transition.ToFootY,
-                        transition.MoveKind.ToString(), success: true);
+                    for (int edgeIndex = entry.RouteEdgeProgressIndex;
+                         edgeIndex <= completedEdgeIndex;
+                         edgeIndex++)
+                    {
+                        SurfaceRouteEdge transition = entry.RouteEdges![edgeIndex];
+                        NavigationLearning.RecordTransitionOutcome(
+                            entry.Name, worldKey,
+                            transition.FromCenterX, transition.FromFootY,
+                            transition.ToCenterX, transition.ToFootY,
+                            transition.MoveKind.ToString(), success: true);
+                    }
+
+                    entry.RouteEdgeProgressIndex = completedEdgeIndex + 1;
                 }
 
                 NavigationLearning.RecordLandingOutcome(
@@ -1174,23 +1183,26 @@ internal static class GenuineClientManager
         return entry.Route != null;
     }
 
-    private static bool TryGetWaypointTransition(
+    private static bool TryGetWaypointTransitionIndex(
         IReadOnlyList<SurfaceRouteEdge>? routeEdges,
         SurfaceWaypoint waypoint,
-        out SurfaceRouteEdge transition)
+        int firstEdgeIndex,
+        out int transitionIndex)
     {
-        transition = default;
+        transitionIndex = -1;
         if (routeEdges == null || routeEdges.Count == 0)
             return false;
 
-        for (int index = routeEdges.Count - 1; index >= 0; index--)
+        for (int index = Math.Clamp(firstEdgeIndex, 0, routeEdges.Count);
+             index < routeEdges.Count;
+             index++)
         {
             SurfaceRouteEdge candidate = routeEdges[index];
             if (candidate.MoveKind == waypoint.MoveKind &&
                 Math.Abs(candidate.ToCenterX - waypoint.CenterX) <= 1f &&
                 Math.Abs(candidate.ToFootY - waypoint.FootY) <= 1f)
             {
-                transition = candidate;
+                transitionIndex = index;
                 return true;
             }
         }
@@ -1198,8 +1210,25 @@ internal static class GenuineClientManager
         return false;
     }
 
+    private static bool TryGetWaypointTransition(
+        IReadOnlyList<SurfaceRouteEdge>? routeEdges,
+        SurfaceWaypoint waypoint,
+        int firstEdgeIndex,
+        out SurfaceRouteEdge transition)
+    {
+        transition = default;
+        if (!TryGetWaypointTransitionIndex(
+                routeEdges, waypoint, firstEdgeIndex, out int index) ||
+            routeEdges == null)
+            return false;
+
+        transition = routeEdges[index];
+        return true;
+    }
+
     private static bool TryGetFailedRouteTransition(
         IReadOnlyList<SurfaceRouteEdge>? routeEdges,
+        int firstEdgeIndex,
         SurfaceWaypoint failedWaypoint,
         float clientCenterX,
         float clientFootY,
@@ -1208,7 +1237,8 @@ internal static class GenuineClientManager
         if ((failedWaypoint.MoveKind is SurfaceMoveKind.Jump or
              SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough or
              SurfaceMoveKind.Climb) &&
-            TryGetWaypointTransition(routeEdges, failedWaypoint, out transition))
+            TryGetWaypointTransition(
+                routeEdges, failedWaypoint, firstEdgeIndex, out transition))
             return true;
 
         transition = default;
@@ -1217,8 +1247,11 @@ internal static class GenuineClientManager
 
         float bestDistanceSquared = float.PositiveInfinity;
         bool found = false;
-        foreach (SurfaceRouteEdge candidate in routeEdges)
+        for (int edgeIndex = Math.Clamp(firstEdgeIndex, 0, routeEdges.Count);
+             edgeIndex < routeEdges.Count;
+             edgeIndex++)
         {
+            SurfaceRouteEdge candidate = routeEdges[edgeIndex];
             float dx = candidate.ToCenterX - candidate.FromCenterX;
             float dy = candidate.ToFootY - candidate.FromFootY;
             float lengthSquared = dx * dx + dy * dy;
@@ -1272,7 +1305,7 @@ internal static class GenuineClientManager
              GenuineRecoveryCause.FailedJumpTakeoff or
              GenuineRecoveryCause.UnexpectedJumpLanding) &&
             TryGetFailedRouteTransition(
-                entry.RouteEdges, failedWaypoint,
+                entry.RouteEdges, entry.RouteEdgeProgressIndex, failedWaypoint,
                 clientX + player.width * 0.5f, clientY + player.height,
                 out SurfaceRouteEdge failedTransition))
         {
@@ -1569,6 +1602,7 @@ internal static class GenuineClientManager
 
         entry.Route = waypoints;
         entry.RouteEdges = result?.TransitionEdges.ToList();
+        entry.RouteEdgeProgressIndex = 0;
         entry.RouteSignature = CalculateRouteSignature(waypoints, kind, target);
         if (result == null)
         {
