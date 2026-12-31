@@ -180,6 +180,7 @@ try {
         'RequiredRecoveryCause: GenuineRecoveryCause.UnexpectedSupportLoss',
         'M070-recover-after-stalled-waypoint',
         'RequiredRecoveryCause: GenuineRecoveryCause.StalledWaypoint',
+        'RequireJumpInRecoveryRoute: true',
         'MinimumRecoveryEvents: 1',
         'ValidateFallMotionSequence',
         'FallMotionSample',
@@ -467,6 +468,8 @@ try {
         $mobilityRunner -notmatch 'GenuineClientSteering\.DetectRecoveryCause' -or
         $mobilityRunner -notmatch 'session\.FailedRouteSignatures' -or
         $mobilityRunner -notmatch 'session\.TotalRecoveryReplans' -or
+        $mobilityRunner -notmatch 'session\.RecoveryRouteHadJump' -or
+        $mobilityRunner -notmatch 'scenario\.RequireJumpInRecoveryRoute' -or
         $mobilityRunner -notmatch 'RecoveryCauses' -or
         $steeringTests -notmatch 'TestRecoveryCauseDetection' -or
         $steeringTests -notmatch 'TestUnexpectedJumpLandingDetection' -or
