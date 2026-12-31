@@ -72,6 +72,7 @@ internal static class MobilityTestRunner
         GenuineRecoveryCause RequiredRecoveryCause = GenuineRecoveryCause.None,
         int MinimumRecoveryEvents = 0,
         bool RequireJumpInRecoveryRoute = false,
+        bool RequireTripCheckpoint = false,
         bool SeedFailedFirstTransition = false,
         bool RequireAvoidFailedTransition = false,
         bool SeedVisitedFrontier = false,
@@ -214,6 +215,7 @@ internal static class MobilityTestRunner
         internal float LastProgressY;
         internal List<SurfaceRouteEdge> RouteEdges = [];
         internal int RouteEdgeProgressIndex;
+        internal int TripCheckpointCount;
         internal string? FailedTransitionKey;
         internal NavigationLearningStore NavigationMemory = new(rootPath: null);
         internal float GoalX;
@@ -695,7 +697,28 @@ internal static class MobilityTestRunner
             ExpectedHorizontalDirection: -1,
             RequireNoJump: true,
             RequireGroundedThroughout: true,
-            SeedSafeSpotFallback: true)
+            SeedSafeSpotFallback: true),
+        new("M074-long-trip-checkpoints-survive-mid-route-change", 140, true,
+            static (_, _) => { },
+            BeforeTick: static (x, y, tick) =>
+            {
+                if (tick == 480)
+                {
+                    // A new three-block obstacle appears after the first long
+                    // route segment should have been consumed. The second segment
+                    // must replan from the current pose and keep the original goal.
+                    for (int row = 1; row <= 3; row++)
+                        SetSolid(x + 105, y - row);
+                }
+            },
+            TickLimit: 1800,
+            RequireTripCheckpoint: true,
+            MinimumJumpCount: 1,
+            MinimumJumpRisePixels: 25f,
+            MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true,
+            RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3)
     ];
 
     internal static string Start()
@@ -1116,6 +1139,7 @@ internal static class MobilityTestRunner
         session.FailedTransitionKey = null;
         session.RouteEdges.Clear();
         session.RouteEdgeProgressIndex = 0;
+        session.TripCheckpointCount = 0;
         session.HasGroundedSample = true;
         session.LastGroundedSample = session.ScenarioStartGrounded;
         session.WaypointIndex = 0;
@@ -1127,6 +1151,18 @@ internal static class MobilityTestRunner
         session.DropPulseUntilTick = 0;
         session.NextDropPulseTick = 0;
         session.NeedsScenarioSetup = false;
+
+        if (scenario.RequireTripCheckpoint)
+        {
+            int tripTargetTileX = session.OriginX + scenario.TargetOffset;
+            int tripTargetTileY = session.FloorY + scenario.TargetFloorDelta - 1;
+            session.NavigationMemory.BeginOrResumeTrip(
+                "mobility-test", "stage6-trip-fixture",
+                scenario.Id, tripTargetTileX, tripTargetTileY,
+                orderSequence: 1,
+                startCenterX, startFootY,
+                ScenarioTime(session));
+        }
 
         if (scenario.SeedSafeSpotFallback)
         {
@@ -1290,6 +1326,16 @@ internal static class MobilityTestRunner
             TargetRangeY,
             out string diagnostic,
             session.NavigationMemory.GetSnapshot("mobility-test", "stage3-detour-fixture"));
+        if (Scenarios[session.ScenarioIndex].RequireTripCheckpoint)
+        {
+            session.NavigationMemory.RecordTripObservation(
+                "mobility-test", "stage6-trip-fixture",
+                orderSequence: 1,
+                player.position.X + player.width * 0.5f,
+                player.position.Y + player.height,
+                replanned: true,
+                utcNow: ScenarioTime(session));
+        }
 
         session.RouteFound = route != null;
         session.RouteDiagnostic = diagnostic;
@@ -1397,6 +1443,14 @@ internal static class MobilityTestRunner
 
         float centerX = player.position.X + player.width * 0.5f;
         float feetY = player.position.Y + player.height;
+        Scenario activeScenario = Scenarios[session.ScenarioIndex];
+        if (activeScenario.RequireTripCheckpoint)
+        {
+            session.NavigationMemory.RecordTripObservation(
+                "mobility-test", "stage6-trip-fixture",
+                orderSequence: 1, centerX, feetY,
+                utcNow: ScenarioTime(session));
+        }
         bool goalEnvelopeReached = groundedAfterUpdate &&
             Math.Abs(session.GoalX - centerX) <= TargetRangeX &&
             Math.Abs(session.GoalY - (player.position.Y + player.height * 0.5f)) <= TargetRangeY;
@@ -1693,6 +1747,15 @@ internal static class MobilityTestRunner
             if (!reached)
                 break;
 
+            if (Scenarios[session.ScenarioIndex].RequireTripCheckpoint)
+            {
+                session.NavigationMemory.RecordTripObservation(
+                    "mobility-test", "stage6-trip-fixture",
+                    orderSequence: 1, centerX, feetY,
+                    confirmedWaypoint: true,
+                    utcNow: ScenarioTime(session));
+            }
+
             if (waypoint.MoveKind != SurfaceMoveKind.RunUp &&
                 TryGetScenarioTransitionIndex(
                     session.RouteEdges, waypoint, session.RouteEdgeProgressIndex,
@@ -1735,6 +1798,17 @@ internal static class MobilityTestRunner
              segment < 4;
              segment++)
         {
+            if (scenario.RequireTripCheckpoint)
+            {
+                session.NavigationMemory.RecordTripObservation(
+                    "mobility-test", "stage6-trip-fixture",
+                    orderSequence: 1,
+                    centerX, feetY,
+                    completedSegment: true,
+                    utcNow: ScenarioTime(session));
+                session.TripCheckpointCount++;
+            }
+
             if (!Replan(session))
                 return default;
         }
