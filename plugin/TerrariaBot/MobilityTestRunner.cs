@@ -1798,7 +1798,7 @@ internal static class MobilityTestRunner
              segment < 4;
              segment++)
         {
-            if (scenario.RequireTripCheckpoint)
+            if (Scenarios[session.ScenarioIndex].RequireTripCheckpoint)
             {
                 session.NavigationMemory.RecordTripObservation(
                     "mobility-test", "stage6-trip-fixture",
