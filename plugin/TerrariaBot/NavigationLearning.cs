@@ -432,17 +432,18 @@ internal sealed class NavigationLearningStore
     internal static string LandingKey(float centerX, float footY, string moveKind)
         => $"{(int)MathF.Round(centerX / 8f)}:{(int)MathF.Round(footY / 8f)}:{moveKind}";
 
-    // The failed source is the live pose at recovery time and may move slightly
-    // before the next search. Key the remembered transition by destination stance,
-    // direction and movement kind so a replan from that new pose still matches it.
+    // The failed source and next graph node can shift by a few pixels after
+    // replanning from live telemetry. Use the destination tile plus travel
+    // direction and movement kind so nearby stances share a stable failure area.
     internal static string TransitionKey(
         float fromCenterX, float fromFootY,
         float toCenterX, float toFootY, string moveKind)
     {
+        int destinationTileX = (int)MathF.Floor(toCenterX / 16f);
+        int destinationTileY = (int)MathF.Floor(toFootY / 16f);
         int directionX = Math.Sign(toCenterX - fromCenterX);
         int directionY = Math.Sign(toFootY - fromFootY);
-        return $"{(int)MathF.Round(toCenterX / 8f)}:{(int)MathF.Round(toFootY / 8f)}:" +
-               $"{directionX}:{directionY}:{moveKind}";
+        return $"{destinationTileX}:{destinationTileY}:{directionX}:{directionY}:{moveKind}";
     }
 
     private static string FrontierKey(int tileX, int tileY) => $"{tileX}:{tileY}";
