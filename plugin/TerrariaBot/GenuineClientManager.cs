@@ -1205,9 +1205,9 @@ internal static class GenuineClientManager
         float clientFootY,
         out SurfaceRouteEdge transition)
     {
-        if (failedWaypoint.MoveKind is SurfaceMoveKind.Jump or
-            SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough or
-            SurfaceMoveKind.Climb &&
+        if ((failedWaypoint.MoveKind is SurfaceMoveKind.Jump or
+             SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough or
+             SurfaceMoveKind.Climb) &&
             TryGetWaypointTransition(routeEdges, failedWaypoint, out transition))
             return true;
 
