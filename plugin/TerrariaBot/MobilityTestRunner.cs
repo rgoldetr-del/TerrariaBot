@@ -23,9 +23,7 @@ internal static class MobilityTestRunner
     private const int ArenaHeight = ArenaAboveTiles + ArenaBelowTiles + 1;
     private const int ScenarioTickLimit = 900; // 140-tile straight routes need more than 720 vanilla ticks.
     private const int M040ScenarioTickLimit = 1200;
-    private const int StuckTickLimit = 156;
     private const int RouteRefreshTicks = 42; // 700 ms at the 60 Hz server update cadence.
-    private const int MaxRecoveryReplans = GenuineClientSteering.MaxStuckRouteReplans;
     private const float TargetRangeX = 28f;
     private const float TargetRangeY = 40f;
 
@@ -1182,8 +1180,12 @@ internal static class MobilityTestRunner
 
         float centerX = player.position.X + player.width * 0.5f;
         float feetY = player.position.Y + player.height;
+        bool goalEnvelopeReached = groundedAfterUpdate &&
+            Math.Abs(session.GoalX - centerX) <= TargetRangeX &&
+            Math.Abs(session.GoalY - (player.position.Y + player.height * 0.5f)) <= TargetRangeY;
         GenuineRecoveryCause recoveryCause = GenuineRecoveryCause.None;
-        if (!player.dead && player.statLife > 0 && observedWaypoint != null)
+        if (!player.dead && player.statLife > 0 &&
+            observedWaypoint != null && !goalEnvelopeReached)
         {
             float waypointCenterY = observedWaypoint.FootY - player.height * 0.5f;
             bool lowerWalkDeparture = observedWaypoint.MoveKind == SurfaceMoveKind.Walk &&
@@ -1316,9 +1318,7 @@ internal static class MobilityTestRunner
             return;
         }
 
-        bool arrived = Math.Abs(session.GoalX - centerX) <= TargetRangeX &&
-                       Math.Abs(session.GoalY - (player.position.Y + player.height * 0.5f)) <= TargetRangeY &&
-                       groundedAfterUpdate;
+        bool arrived = goalEnvelopeReached;
 
         bool stopped = Math.Abs(player.velocity.X) <= 0.8f &&
                        Math.Abs(player.velocity.Y) <= 0.65f;
@@ -1445,6 +1445,7 @@ internal static class MobilityTestRunner
 
             session.WaypointIndex++;
             session.RecoveryReplans = 0;
+            session.FailedRouteSignatures.Clear();
             session.JumpFlightObserved = false;
         }
 
