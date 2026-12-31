@@ -395,7 +395,7 @@ try {
         $manager -notmatch 'jumpRequested' -or
         $manager -notmatch 'GenuineClientSteering\.IsRunUpReady' -or
         $manager -notmatch 'GenuineClientSteering\.SteerForRunUp' -or
-        $manager -notmatch 'Down = dropPressed' -or
+        $manager -notmatch 'GenuineClientSteering\.ApplyDropThroughPulse' -or
         $manager -notmatch 'Up = targetY' -or
         $manager -notmatch 'intermediateSegment' -or
         $manager -notmatch 'verticalVelocity < -0.15f || verticalVelocity > 0.65f') {
