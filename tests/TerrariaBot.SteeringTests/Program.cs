@@ -1027,7 +1027,7 @@ internal static class Program
         float tripStartDistance = trip.StartDistancePixels;
         store.RecordTripObservation(
             "bot-a", tripWorld, 10,
-            currentCenterX: 960f, currentFootY: 320f,
+            currentCenterX: 2400f, currentFootY: 320f,
             confirmedWaypoint: true, completedSegment: true,
             replanned: true, utcNow: now.AddMinutes(1));
         Require(store.TryGetTripProgress("bot-a", tripWorld, out NavigationTripProgress progressedTrip) &&
@@ -1124,7 +1124,7 @@ internal static class Program
                 orderSequence: 7, currentCenterX: 400f, currentFootY: 320f, utcNow: now);
             persistent.RecordTripObservation(
                 "persisted", tripWorld, 7,
-                currentCenterX: 320f, currentFootY: 320f,
+                currentCenterX: 1200f, currentFootY: 320f,
                 confirmedWaypoint: true, completedSegment: true, utcNow: now.AddMinutes(1));
             persistent.SaveAll();
 
