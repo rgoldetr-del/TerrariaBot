@@ -1341,7 +1341,7 @@ internal static class MobilityTestRunner
             {
                 session.NavigationMemory.RecordTransitionOutcome(
                     "mobility-test", "stage3-detour-fixture",
-                    failedFromX, failedFromY,
+                    centerX, feetY,
                     failedDestination.CenterX, failedDestination.FootY,
                     failedDestination.MoveKind.ToString(), success: false,
                     utcNow: ScenarioTime(session));
