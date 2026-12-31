@@ -217,7 +217,7 @@ jobs:
           }
 
       - name: Compile asynchronous control panel HTTP helper
-        shell: pwsh
+        shell: powershell
         run: |
           Add-Type -Path scripts/TerrariaBotPanelAsyncHttp.cs -ErrorAction Stop
           if (-not ('TerrariaBotPanelAsyncHttp' -as [type])) {
