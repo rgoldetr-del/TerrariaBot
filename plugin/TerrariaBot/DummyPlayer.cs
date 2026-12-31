@@ -119,7 +119,7 @@ internal class DummyPlayer
                 slot.Item = item;
             }
 
-            TSPlayer.SendData(PacketTypes.PlayerSlot, "", PlayerSlot, equipment.ItemSlot);
+            TSPlayer?.SendData(PacketTypes.PlayerSlot, "", PlayerSlot, equipment.ItemSlot);
             return;
         }
 
@@ -155,7 +155,7 @@ internal class DummyPlayer
         if (previousLife >= 0 && life < previousLife)
             Plugin.Log($"[combat] server HP for {Name}: {previousLife}->{life}/{lifeMax}");
 
-        TSPlayer.SendData(PacketTypes.PlayerHp, "", PlayerSlot);
+        TSPlayer?.SendData(PacketTypes.PlayerHp, "", PlayerSlot);
     }
 
     public void Close()
