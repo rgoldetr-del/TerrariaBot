@@ -514,7 +514,7 @@ try {
         $learning -notmatch 'File.Move\(temporary, path, overwrite: true\)' -or
         $manager -notmatch 'NavigationLearning\.GetSnapshot' -or
         $manager -notmatch 'NavigationLearning\.RecordLandingOutcome' -or
-        $surfaceNavigator -notmatch 'learningAdjustment' -or
+        $surfaceNavigator -notmatch 'landingAdjustment' -or
         $needs -notmatch 'GetFrontierCandidates' -or
         $needs -match 'Main\.rand\.Next\(2\)') {
         throw 'Navigation memory must persist per bot/world, bias but never override physical route checks, and replace random exploration with learned frontier candidates.'
