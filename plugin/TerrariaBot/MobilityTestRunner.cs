@@ -1205,43 +1205,44 @@ internal static class MobilityTestRunner
             Math.Abs(session.GoalY - (player.position.Y + player.height * 0.5f)) <= TargetRangeY;
         GenuineRecoveryCause recoveryCause = GenuineRecoveryCause.None;
         if (!player.dead && player.statLife > 0 &&
-            observedWaypoint != null && !goalEnvelopeReached)
+            observedWaypoint is SurfaceWaypoint activeWaypoint &&
+            !goalEnvelopeReached)
         {
-            float waypointCenterY = observedWaypoint.FootY - player.height * 0.5f;
-            bool lowerWalkDeparture = observedWaypoint.MoveKind == SurfaceMoveKind.Walk &&
+            float waypointCenterY = activeWaypoint.FootY - player.height * 0.5f;
+            bool lowerWalkDeparture = activeWaypoint.MoveKind == SurfaceMoveKind.Walk &&
                 GenuineClientSteering.ShouldWalkOffSupportForLowerWalkWaypoint(
                     walkWaypoint: true,
                     grounded: groundedBeforeUpdate || previouslyGrounded,
                     currentCenterY: footYBeforeUpdate - player.height * 0.5f,
                     targetCenterY: waypointCenterY,
-                    horizontalDelta: observedWaypoint.CenterX - centerXBeforeUpdate);
-            bool expectedSupportLoss = observedWaypoint.MoveKind is
+                    horizontalDelta: activeWaypoint.CenterX - centerXBeforeUpdate);
+            bool expectedSupportLoss = activeWaypoint.MoveKind is
                 SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or
                 SurfaceMoveKind.DropThrough or SurfaceMoveKind.Climb ||
                 lowerWalkDeparture;
 
-            if (observedWaypoint.MoveKind == SurfaceMoveKind.Jump &&
+            if (activeWaypoint.MoveKind == SurfaceMoveKind.Jump &&
                 !groundedAfterUpdate &&
                 (input.Jump || session.SteeringMemory.JumpHeld ||
                  session.SteeringMemory.JumpAirborne))
                 session.JumpFlightObserved = true;
 
             bool unexpectedJumpLanding = GenuineClientSteering.IsUnexpectedJumpLanding(
-                jumpWaypoint: observedWaypoint.MoveKind == SurfaceMoveKind.Jump,
+                jumpWaypoint: activeWaypoint.MoveKind == SurfaceMoveKind.Jump,
                 jumpWasAirborne: session.JumpFlightObserved,
                 grounded: groundedAfterUpdate,
                 currentCenterX: centerX,
                 currentFootY: feetY,
-                targetCenterX: observedWaypoint.CenterX,
-                targetFootY: observedWaypoint.FootY);
+                targetCenterX: activeWaypoint.CenterX,
+                targetFootY: activeWaypoint.FootY);
 
-            float currentWaypointDistance = GetActiveWaypointDistance(session, player);
+            float recoveryWaypointDistance = GetActiveWaypointDistance(session, player);
             if (session.WaypointIndex != session.LastProgressWaypointIndex ||
                 GenuineClientSteering.IsMeaningfulWaypointProgress(
-                    session.LastBestWaypointDistance, currentWaypointDistance))
+                    session.LastBestWaypointDistance, recoveryWaypointDistance))
             {
                 session.LastProgressWaypointIndex = session.WaypointIndex;
-                session.LastBestWaypointDistance = currentWaypointDistance;
+                session.LastBestWaypointDistance = recoveryWaypointDistance;
                 session.LastProgressTick = session.ScenarioTicks;
                 session.LastProgressX = centerX;
                 session.LastProgressY = feetY;
@@ -1250,12 +1251,12 @@ internal static class MobilityTestRunner
             DateTime lastProgressUtc = ScenarioTimeForTick(session, session.LastProgressTick);
             recoveryCause = GenuineClientSteering.DetectRecoveryCause(
                 new GenuineRecoveryObservation(
-                    MovementExpected: observedWaypoint != null,
+                    MovementExpected: true,
                     AdapterBlocked: false,
                     PreviouslyGrounded: previouslyGrounded,
                     Grounded: groundedAfterUpdate,
                     ExpectedSupportLoss: expectedSupportLoss,
-                    JumpWaypoint: observedWaypoint.MoveKind == SurfaceMoveKind.Jump,
+                    JumpWaypoint: activeWaypoint.MoveKind == SurfaceMoveKind.Jump,
                     JumpHeld: session.SteeringMemory.JumpHeld,
                     JumpAirborne: session.JumpFlightObserved,
                     JumpStartedUtc: session.SteeringMemory.JumpStartedUtc,
@@ -1385,10 +1386,10 @@ internal static class MobilityTestRunner
         float? waypointCenterX = waypoint?.CenterX;
         float? waypointFootY = waypoint?.FootY;
         float? waypointDistance = null;
-        if (waypoint != null)
+        if (waypoint is SurfaceWaypoint activeWaypoint)
         {
-            float dx = waypoint.CenterX - (player.position.X + player.width * 0.5f);
-            float dy = waypoint.FootY - player.height * 0.5f -
+            float dx = activeWaypoint.CenterX - (player.position.X + player.width * 0.5f);
+            float dy = activeWaypoint.FootY - player.height * 0.5f -
                        (player.position.Y + player.height * 0.5f);
             waypointDistance = MathF.Sqrt(dx * dx + dy * dy);
         }
