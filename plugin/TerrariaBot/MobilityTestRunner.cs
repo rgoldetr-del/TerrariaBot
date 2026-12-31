@@ -73,7 +73,8 @@ internal static class MobilityTestRunner
         int MinimumRecoveryEvents = 0,
         bool RequireJumpInRecoveryRoute = false,
         bool SeedFailedFirstTransition = false,
-        bool RequireAvoidFailedTransition = false);
+        bool RequireAvoidFailedTransition = false,
+        bool SeedVisitedFrontier = false);
 
     private sealed record TileBackup(
         Tile Target,
@@ -673,7 +674,14 @@ internal static class MobilityTestRunner
         new("M071-alternate-route-after-failed-edge", 30, true,
             static (_, _) => { },
             SeedFailedFirstTransition: true,
-            RequireAvoidFailedTransition: true)
+            RequireAvoidFailedTransition: true),
+        new("M072-frontier-expands-into-unvisited-sector", 30, true,
+            static (_, _) => { },
+            StartCenterOffset: 5.5f,
+            RequireNoJump: true,
+            RequireGroundedThroughout: true,
+            ExpectedHorizontalDirection: 1,
+            SeedVisitedFrontier: true)
     ];
 
     internal static string Start()
@@ -1105,6 +1113,59 @@ internal static class MobilityTestRunner
         session.DropPulseUntilTick = 0;
         session.NextDropPulseTick = 0;
         session.NeedsScenarioSetup = false;
+
+        if (scenario.SeedVisitedFrontier)
+        {
+            int originTileX = (int)Math.Floor(startCenterX / 16f);
+            int originTileY = (int)Math.Floor(
+                (startFootY - player.height * 0.5f) / 16f);
+            const string frontierWorld = "stage4-frontier-fixture";
+
+            NavigationFrontierCandidate[] beforeVisit =
+                session.NavigationMemory.GetFrontierCandidates(
+                    "mobility-test", frontierWorld,
+                    originTileX, originTileY, ScenarioTime(session)).ToArray();
+            if (beforeVisit.Length == 0)
+            {
+                CompleteScenario(session, false,
+                    "frontier planner returned no candidate before the visited-sector fixture");
+                return;
+            }
+
+            NavigationFrontierCandidate exploredFrontier = beforeVisit[0];
+            session.NavigationMemory.RecordFrontierVisited(
+                "mobility-test", frontierWorld,
+                exploredFrontier.X, exploredFrontier.Y,
+                ScenarioTime(session));
+
+            NavigationFrontierCandidate[] afterVisit =
+                session.NavigationMemory.GetFrontierCandidates(
+                    "mobility-test", frontierWorld,
+                    originTileX, originTileY,
+                    ScenarioTime(session).AddMinutes(1)).ToArray();
+            NavigationFrontierCandidate? nextFrontier = afterVisit
+                .Cast<NavigationFrontierCandidate?>()
+                .FirstOrDefault(candidate =>
+                    candidate.HasValue &&
+                    candidate.Value.X > originTileX &&
+                    candidate.Value.X != exploredFrontier.X &&
+                    Math.Sqrt(
+                        Math.Pow(candidate.Value.X - exploredFrontier.X, 2) +
+                        Math.Pow(candidate.Value.Y - exploredFrontier.Y, 2)) >= 18d);
+            if (!nextFrontier.HasValue)
+            {
+                CompleteScenario(session, false,
+                    "frontier planner did not find an unvisited sector beyond the explored footprint");
+                return;
+            }
+
+            session.GoalX = nextFrontier.Value.X * 16f + 8f;
+            session.GoalY = nextFrontier.Value.Y * 16f + 8f;
+            session.TerrainDiagnostic =
+                $"frontierOrigin=({originTileX},{originTileY}) " +
+                $"previouslyVisited=({exploredFrontier.X},{exploredFrontier.Y}) " +
+                $"selected=({nextFrontier.Value.X},{nextFrontier.Value.Y})";
+        }
 
         if (scenario.SeedFailedFirstTransition)
         {
