@@ -1,4 +1,6 @@
 using TShockAPI;
+using System.Text.Json;
+using TerrariaBot.Contracts;
 using static FakePlayer.Plugin;
 
 namespace FakePlayer;
@@ -92,6 +94,32 @@ internal static class BotCmd
                     Reply(args, $"bot '{pendingName}' not found");
                 break;
             }
+            case "tasks":
+            {
+                var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < Fakes.Length; i++)
+                {
+                    var fake = Fakes[i];
+                    if (fake == null || fake.TSPlayer == null)
+                        continue;
+                    string name = fake.TSPlayer.Name;
+                    reported.Add(name);
+                    Reply(args, BuildTaskLine(i, name,
+                        fake.Active && fake.IsPlaying ? "playing" : "offline",
+                        IsBodyRunning(name)));
+                }
+
+                foreach (string name in HybridBodies.Names.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (!reported.Add(name))
+                        continue;
+                    Reply(args, BuildTaskLine(-1, name, "pending", IsBodyRunning(name)));
+                }
+
+                if (reported.Count == 0)
+                    Reply(args, "TASK|none");
+                break;
+            }
             case "list":
             {
                 var items = new List<string>();
@@ -174,9 +202,41 @@ internal static class BotCmd
                 break;
             }
             default:
-                Reply(args, "usage: /bot add [count] | /bot remove <index> | /bot list | /bot creds [name] | /bot mobility start|status|stop|preview [clear] | /bot route start|finish|approach|run|status|stop|clear (permission: fake.admin)");
+                Reply(args, "usage: /bot add [count] | /bot remove <index> | /bot list | /bot tasks | /bot creds [name] | /bot mobility start|status|stop|preview [clear] | /bot route start|finish|approach|run|status|stop|clear (permission: fake.admin)");
                 break;
         }
+    }
+
+    private static string BuildTaskLine(int index, string name, string botState, bool bodyRunning)
+    {
+        static string Safe(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return "-";
+            return value.Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ').Trim();
+        }
+
+        BrainOrderEnvelope order = BrainHttp.CurrentOrder(name);
+        BrainTelemetryEnvelope? telemetry = null;
+        string? telemetryJson = BrainHttp.Tel(name);
+        if (!string.IsNullOrWhiteSpace(telemetryJson))
+        {
+            try { telemetry = JsonSerializer.Deserialize<BrainTelemetryEnvelope>(telemetryJson); }
+            catch (JsonException) { }
+        }
+
+        BotState memory = BotMemory.Get(name);
+        string posX = telemetry?.PosTile is { Length: 2 } ? telemetry.PosTile[0].ToString() : "-";
+        string posY = telemetry?.PosTile is { Length: 2 } ? telemetry.PosTile[1].ToString() : "-";
+        string orderKind = Safe(order.Kind);
+        string taskState = Safe(telemetry?.State ?? "waiting");
+        string action = Safe(telemetry?.Action ?? "idle");
+        string done = telemetry?.Done == true ? "true" : "false";
+        string goal = Safe(memory.CurrentGoal);
+        string stage = Safe(memory.CurrentStage);
+        string body = bodyRunning ? "running" : "stopped";
+
+        return $"TASK|{index}|{Safe(name)}|{botState}|{body}|{orderKind}|{order.X}|{order.Y}|" +
+               $"{taskState}|{action}|{done}|{posX}|{posY}|{goal}|{stage}";
     }
 
     private static string FormatCreds(FInfo f)
