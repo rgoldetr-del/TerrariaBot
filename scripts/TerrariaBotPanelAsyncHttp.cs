@@ -27,9 +27,7 @@ public static class TerrariaBotPanelAsyncHttp
             HttpWebRequest request = null;
             try
             {
-#pragma warning disable SYSLIB0014
                 request = (HttpWebRequest)WebRequest.Create(url);
-#pragma warning restore SYSLIB0014
                 request.Method = "GET";
                 request.Timeout = Math.Max(250, timeoutMilliseconds);
                 request.ReadWriteTimeout = Math.Max(250, timeoutMilliseconds);
