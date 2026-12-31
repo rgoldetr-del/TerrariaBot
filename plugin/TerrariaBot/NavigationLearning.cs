@@ -287,7 +287,7 @@ internal sealed class NavigationLearningStore
             NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
             NavigationSafeSpot[] spots = document.Landings.Values
                 .Where(memory => memory.IsSafeSurface &&
-                    memory.Successes > 0 &&
+                    memory.Successes > memory.Failures &&
                     float.IsFinite(memory.CenterX) &&
                     float.IsFinite(memory.FootY) &&
                     memory.LastSuccessUtc != DateTime.MinValue &&
@@ -371,8 +371,6 @@ internal sealed class NavigationLearningStore
 
             memory.CenterX = centerX;
             memory.FootY = footY;
-            if (grounded && moveKind is "Walk" or "Jump" or "Fall" or "DropThrough")
-                memory.IsSafeSurface = true;
 
             if (success)
             {
@@ -382,6 +380,7 @@ internal sealed class NavigationLearningStore
 
                 if (grounded && moveKind is "Walk" or "Jump" or "Fall" or "DropThrough")
                 {
+                    memory.IsSafeSurface = true;
                     document.LastSafeSpot = new NavigationSafeSpotMemory
                     {
                         CenterX = centerX,
