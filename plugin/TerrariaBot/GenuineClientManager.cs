@@ -1238,9 +1238,9 @@ internal static class GenuineClientManager
         SurfaceWaypoint failedWaypoint = entry.Route[entry.RouteIndex];
         string worldKey = NavigationLearning.WorldKey(
             Main.worldName, Main.maxTilesX, Main.maxTilesY);
-        if (cause is GenuineRecoveryCause.StalledWaypoint or
-            GenuineRecoveryCause.FailedJumpTakeoff or
-            GenuineRecoveryCause.UnexpectedJumpLanding &&
+        if ((cause is GenuineRecoveryCause.StalledWaypoint or
+             GenuineRecoveryCause.FailedJumpTakeoff or
+             GenuineRecoveryCause.UnexpectedJumpLanding) &&
             TryGetPlannedTransition(
                 entry.Route, entry.RouteIndex,
                 entry.RouteStartCenterX, entry.RouteStartFootY,
