@@ -96,6 +96,43 @@ try {
         throw 'Control panel does not recognize genuine Terraria client startup.'
     }
 
+    $botCommands = Get-Content 'plugin/TerrariaBot/BotCmd.cs' -Raw
+    $panelAsyncHttp = Get-Content 'scripts/TerrariaBotPanelAsyncHttp.cs' -Raw
+    if ($panel -notmatch 'System\.Windows\.Forms\.TabControl' -or
+        $panel -notmatch 'Консоль TShock' -or
+        $panel -notmatch 'Задачи бота' -or
+        $panel -notmatch 'Логи' -or
+        $panel -notmatch 'function Flush-PanelLogQueue' -or
+        $panel -notmatch 'function Complete-PanelHttpRequests' -or
+        $panel -notmatch 'TerrariaBotPanelAsyncHttp\]::GetAsync' -or
+        $panel -notmatch 'bot tasks' -or
+        $panel -notmatch 'LOCALAPPDATA.*TerrariaBot\\Logs' -or
+        $panel -notmatch 'BotLogPath') {
+        throw 'Control panel must provide separate overview, TShock console, bot task and log tabs, persistent log paths, and queued/async UI updates.'
+    }
+    $timerStart = $panel.IndexOf('$timer.Add_Tick({')
+    $timerEnd = $panel.IndexOf('$script:Form.Add_FormClosed({', $timerStart)
+    if ($timerStart -lt 0 -or $timerEnd -lt 0) {
+        throw 'Control panel timer block could not be located.'
+    }
+    $timerBody = $panel.Substring($timerStart, $timerEnd - $timerStart)
+    foreach ($blockingCall in @('Test-LlmHealth', 'Find-ProjectLlmProcess', 'Get-ExternalTShockProcess', 'Invoke-TShockRestRequest')) {
+        if ($timerBody.Contains($blockingCall)) {
+            throw "Control panel timer must not perform blocking operation: $blockingCall"
+        }
+    }
+    if ($botCommands -notmatch 'case "tasks"' -or
+        $botCommands -notmatch 'TASK\\|' -or
+        $botCommands -notmatch 'BrainHttp\.CurrentOrder' -or
+        $botCommands -notmatch 'BrainHttp\.Tel') {
+        throw 'The /bot tasks command must expose the current order and live genuine-client telemetry.'
+    }
+    if ($panelAsyncHttp -notmatch 'GetResponseAsync' -or
+        $panelAsyncHttp -notmatch 'Task\.WhenAny' -or
+        $panelAsyncHttp -notmatch 'request\.Abort') {
+        throw 'The panel HTTP helper must use async requests with a bounded timeout and cancellation.'
+    }
+
     $navigationMap = Get-Content 'plugin/TerrariaBot/NavigationMap.cs' -Raw
     if ($navigationMap -notmatch 'internal readonly bool Known;' -or
         $navigationMap -notmatch 'if \(active && !validType\)' -or
