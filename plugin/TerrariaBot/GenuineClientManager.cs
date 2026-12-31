@@ -975,6 +975,27 @@ internal static class GenuineClientManager
             DateTime lastProgressUtc = entry.RouteLastProgressUtcTicks > 0
                 ? new DateTime(entry.RouteLastProgressUtcTicks, DateTimeKind.Utc)
                 : DateTime.MinValue;
+            if (entry.RouteIndex != entry.RouteProgressWaypointIndex)
+            {
+                entry.RouteProgressWaypointIndex = entry.RouteIndex;
+                entry.RouteBestWaypointDistance = GetRouteWaypointDistance(
+                    activeWaypoint, clientCenterX, clientCenterY, player.height);
+                entry.RouteLastProgressUtcTicks = now.Ticks;
+            }
+            else
+            {
+                float observedWaypointDistance = GetRouteWaypointDistance(
+                    activeWaypoint, clientCenterX, clientCenterY, player.height);
+                if (GenuineClientSteering.IsMeaningfulWaypointProgress(
+                    entry.RouteBestWaypointDistance, observedWaypointDistance))
+                {
+                    entry.RouteBestWaypointDistance = observedWaypointDistance;
+                    entry.RouteLastProgressUtcTicks = now.Ticks;
+                    entry.RouteLastProgressX = clientCenterX;
+                    entry.RouteLastProgressY = clientCenterY;
+                }
+            }
+
             GenuineRecoveryCause recoveryCause = GenuineClientSteering.DetectRecoveryCause(
                 new GenuineRecoveryObservation(
                     MovementExpected: entry.RouteIndex < entry.Route.Count,
