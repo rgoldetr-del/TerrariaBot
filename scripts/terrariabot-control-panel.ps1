@@ -1274,15 +1274,21 @@ $script:TaskGrid.MultiSelect = $false
 $script:TaskGrid.SelectionMode = [System.Windows.Forms.DataGridViewSelectionMode]::FullRowSelect
 $script:TaskGrid.RowHeadersVisible = $false
 $script:TaskGrid.AutoSizeColumnsMode = [System.Windows.Forms.DataGridViewAutoSizeColumnsMode]::Fill
-foreach ($column in @(
-    @('Index', '#', 35), @('Name', 'Бот', 90), @('Presence', 'Состояние', 100),
-    @('Order', 'Задача', 115), @('State', 'Исполнение', 105), @('Position', 'Позиция', 65),
-    @('Goal', 'Цель', 150), @('Stage', 'Этап', 80)
-)) {
+$taskColumnSpecs = @(
+    [pscustomobject]@{ Name = 'Index'; Header = '#'; FillWeight = 35 }
+    [pscustomobject]@{ Name = 'Name'; Header = 'Бот'; FillWeight = 90 }
+    [pscustomobject]@{ Name = 'Presence'; Header = 'Состояние'; FillWeight = 100 }
+    [pscustomobject]@{ Name = 'Order'; Header = 'Задача'; FillWeight = 115 }
+    [pscustomobject]@{ Name = 'State'; Header = 'Исполнение'; FillWeight = 105 }
+    [pscustomobject]@{ Name = 'Position'; Header = 'Позиция'; FillWeight = 65 }
+    [pscustomobject]@{ Name = 'Goal'; Header = 'Цель'; FillWeight = 150 }
+    [pscustomobject]@{ Name = 'Stage'; Header = 'Этап'; FillWeight = 80 }
+)
+foreach ($columnSpec in $taskColumnSpecs) {
     $col = New-Object System.Windows.Forms.DataGridViewTextBoxColumn
-    $col.Name = $column[0]
-    $col.HeaderText = $column[1]
-    $col.FillWeight = [single]$column[2]
+    $col.Name = $columnSpec.Name
+    $col.HeaderText = $columnSpec.Header
+    $col.FillWeight = [single]$columnSpec.FillWeight
     [void]$script:TaskGrid.Columns.Add($col)
 }
 $tasksPage.Controls.Add($script:TaskGrid)
