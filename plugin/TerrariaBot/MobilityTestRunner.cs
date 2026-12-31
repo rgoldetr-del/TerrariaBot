@@ -2316,6 +2316,17 @@ internal static class MobilityTestRunner
         { passed = false; reason = $"{reason}; {jumpMotion.Diagnostic}"; }
         if (passed && !fallMotion.Passed)
         { passed = false; reason = $"{reason}; {fallMotion.Diagnostic}"; }
+        if (passed && session.RecoveryCauses.Count < scenario.MinimumRecoveryEvents)
+        {
+            passed = false;
+            reason = $"{reason}; required at least {scenario.MinimumRecoveryEvents} tactical recovery events, observed {session.RecoveryCauses.Count}";
+        }
+        if (passed && scenario.RequiredRecoveryCause != GenuineRecoveryCause.None &&
+            !session.RecoveryCauses.Contains(scenario.RequiredRecoveryCause))
+        {
+            passed = false;
+            reason = $"{reason}; required recovery cause {scenario.RequiredRecoveryCause} was not observed";
+        }
 
         ScenarioResult result = new(
             scenario.Id,
@@ -2326,7 +2337,10 @@ internal static class MobilityTestRunner
             reason,
             session.ScenarioTicks,
             scenario.TickLimit,
-            session.RecoveryReplans,
+            session.TotalRecoveryReplans,
+            session.RecoveryCauses.Count,
+            string.Join("->", session.RecoveryCauses),
+            session.FirstRecoveryTick,
             session.StartX,
             session.StartY,
             player.width,
@@ -2373,7 +2387,7 @@ internal static class MobilityTestRunner
             session.TerrainDiagnostic);
 
         session.Results.Add(result);
-        Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; jump={jumpMotion.Diagnostic}; fall={fallMotion.Diagnostic}; ticks={session.ScenarioTicks} pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
+        Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; recovery={session.RecoveryCauses.Count}[{string.Join("->", session.RecoveryCauses)}]; replans={session.TotalRecoveryReplans}; jump={jumpMotion.Diagnostic}; fall={fallMotion.Diagnostic}; ticks={session.ScenarioTicks} pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
         session.ScenarioIndex++;
         session.NeedsScenarioSetup = true;
     }
