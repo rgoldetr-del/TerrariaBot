@@ -1016,6 +1016,23 @@ internal static class Program
         Require(afterVisit[0].X != selected.X || afterVisit[0].Y != selected.Y,
             "a completed frontier must be deprioritized on the next exploration decision");
 
+        var frontierStore = new NavigationLearningStore(rootPath: null);
+        const string frontierWorld = "frontier-world|4200x1200";
+        NavigationFrontierCandidate firstFrontier = frontierStore.GetFrontierCandidates(
+            "explorer", frontierWorld, 100, 200, now).First();
+        Require(firstFrontier.X < 100,
+            "equal-scored initial frontiers must have deterministic coordinate ordering");
+        frontierStore.RecordFrontierVisited(
+            "explorer", frontierWorld, firstFrontier.X, firstFrontier.Y, now);
+        NavigationFrontierCandidate nextFrontier = frontierStore.GetFrontierCandidates(
+            "explorer", frontierWorld, 100, 200, now.AddMinutes(1)).First();
+        Require(nextFrontier.X > 100 && nextFrontier.X != firstFrontier.X,
+            "after visiting the west frontier the explorer must prefer a safe, unvisited frontier in another direction");
+        Require(Math.Sqrt(
+                    Math.Pow(nextFrontier.X - firstFrontier.X, 2) +
+                    Math.Pow(nextFrontier.Y - firstFrontier.Y, 2)) >= 18d,
+            "the next frontier must be outside the recently explored 18-tile footprint");
+
         float otherBot = store.GetSnapshot("bot-b", world)
             .GetLandingCostAdjustment(160f, 320f, "Fall", now);
         float otherWorld = store.GetSnapshot("bot-a", "world-b|4200x1200")
