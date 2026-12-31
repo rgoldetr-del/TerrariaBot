@@ -566,7 +566,9 @@ function Send-ServerCommand {
     param([string]$Command, [string]$Purpose = 'general')
     $settings = Get-ActiveTShockRestSettings
     if (-not $settings) {
-        Add-PanelLog 'Команда не отправлена: для этого экземпляра TShock нет проверенного REST-токена.'
+        $message = 'Команда не отправлена: панель не подключена к TShock с REST-токеном. Запусти TShock переключателем на вкладке «Обзор» и дождись статуса «готов».'
+        Add-PanelLog $message
+        if ($Purpose -eq 'console') { Append-TShockConsole $message }
         return $false
     }
     $rawCommand = $Command.Trim()
@@ -1236,28 +1238,46 @@ $openLogsButton.Location = New-Object System.Drawing.Point(255, 16)
 $openLogsButton.Size = New-Object System.Drawing.Size(170, 30)
 $logsPage.Controls.Add($openLogsButton)
 
+$consoleCommandLabel = New-Object System.Windows.Forms.Label
+$consoleCommandLabel.Text = 'КОМАНДА TSHOCK — вводи сюда и нажми Enter'
+$consoleCommandLabel.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
+$consoleCommandLabel.Location = New-Object System.Drawing.Point(20, 14)
+$consoleCommandLabel.Size = New-Object System.Drawing.Size(600, 24)
+$consolePage.Controls.Add($consoleCommandLabel)
+$script:TShockCommandInput = New-Object System.Windows.Forms.TextBox
+$script:TShockCommandInput.Location = New-Object System.Drawing.Point(20, 40)
+$script:TShockCommandInput.Size = New-Object System.Drawing.Size(870, 34)
+$script:TShockCommandInput.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$script:TShockCommandInput.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+$script:TShockCommandInput.BackColor = [System.Drawing.Color]::White
+$script:TShockCommandInput.ForeColor = [System.Drawing.Color]::Black
+$script:TShockCommandInput.MaxLength = 1024
+$script:TShockCommandInput.TabStop = $true
+$script:TShockCommandInput.Enabled = $true
+$consolePage.Controls.Add($script:TShockCommandInput)
+$script:TShockSendButton = New-Object System.Windows.Forms.Button
+$script:TShockSendButton.Text = 'Выполнить'
+$script:TShockSendButton.Location = New-Object System.Drawing.Point(905, 40)
+$script:TShockSendButton.Size = New-Object System.Drawing.Size(135, 34)
+$script:TShockSendButton.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
+$consolePage.Controls.Add($script:TShockSendButton)
+$consoleOutputLabel = New-Object System.Windows.Forms.Label
+$consoleOutputLabel.Text = 'ОТВЕТЫ СЕРВЕРА TSHOCK (только чтение)'
+$consoleOutputLabel.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
+$consoleOutputLabel.Location = New-Object System.Drawing.Point(20, 82)
+$consoleOutputLabel.Size = New-Object System.Drawing.Size(600, 22)
+$consolePage.Controls.Add($consoleOutputLabel)
 $script:TShockConsoleBox = New-Object System.Windows.Forms.RichTextBox
-$script:TShockConsoleBox.Location = New-Object System.Drawing.Point(20, 18)
-$script:TShockConsoleBox.Size = New-Object System.Drawing.Size(1020, 540)
+$script:TShockConsoleBox.Location = New-Object System.Drawing.Point(20, 106)
+$script:TShockConsoleBox.Size = New-Object System.Drawing.Size(1020, 500)
 $script:TShockConsoleBox.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
 $script:TShockConsoleBox.ReadOnly = $true
 $script:TShockConsoleBox.DetectUrls = $false
 $script:TShockConsoleBox.WordWrap = $false
 $script:TShockConsoleBox.Font = New-Object System.Drawing.Font('Consolas', 9)
 $consolePage.Controls.Add($script:TShockConsoleBox)
-$script:TShockCommandInput = New-Object System.Windows.Forms.TextBox
-$script:TShockCommandInput.Location = New-Object System.Drawing.Point(20, 575)
-$script:TShockCommandInput.Size = New-Object System.Drawing.Size(870, 28)
-$script:TShockCommandInput.Anchor = [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
-$consolePage.Controls.Add($script:TShockCommandInput)
-$script:TShockSendButton = New-Object System.Windows.Forms.Button
-$script:TShockSendButton.Text = 'Выполнить'
-$script:TShockSendButton.Location = New-Object System.Drawing.Point(905, 572)
-$script:TShockSendButton.Size = New-Object System.Drawing.Size(135, 32)
-$script:TShockSendButton.Anchor = [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Right
-$consolePage.Controls.Add($script:TShockSendButton)
 $consoleHint = New-Object System.Windows.Forms.Label
-$consoleHint.Text = 'Любые команды TShock: /help, /who, /bot list, /bot tasks, /bt status 0. Enter — выполнить, ↑/↓ — история.'
+$consoleHint.Text = 'Примеры: /help, /who, /bot list, /bot tasks, /bt status 0. Enter — отправить; ↑/↓ — история команд.'
 $consoleHint.Location = New-Object System.Drawing.Point(20, 615)
 $consoleHint.Size = New-Object System.Drawing.Size(1000, 28)
 $consolePage.Controls.Add($consoleHint)
@@ -1381,7 +1401,10 @@ $findServerButton.Add_Click({
 })
 $script:LogSource.Add_SelectedIndexChanged({ $script:LastLogViewerKey = ''; Update-LogViewer })
 $tabs.Add_SelectedIndexChanged({
-    if ($tabs.SelectedTab -eq $tasksPage) { $script:NextTaskRefreshUtc = [DateTime]::MinValue }
+    if ($tabs.SelectedTab -eq $consolePage) {
+        [void]$script:TShockCommandInput.Focus()
+    }
+    elseif ($tabs.SelectedTab -eq $tasksPage) { $script:NextTaskRefreshUtc = [DateTime]::MinValue }
     elseif ($tabs.SelectedTab -eq $logsPage) { $script:LastLogViewerKey = ''; Update-LogViewer }
 })
 $refreshTasksButton.Add_Click({
@@ -1407,7 +1430,12 @@ $stopTaskButton.Add_Click({
 $script:TShockSendButton.Add_Click({
     $command = $script:TShockCommandInput.Text.Trim()
     if ([string]::IsNullOrWhiteSpace($command)) { return }
-    [void](Send-ServerCommand $command 'console')
+    $sent = Send-ServerCommand $command 'console'
+    if (-not $sent) {
+        $script:TShockCommandInput.Focus()
+        $script:TShockCommandInput.SelectionStart = $script:TShockCommandInput.TextLength
+        return
+    }
     if ($script:CommandHistory.Count -eq 0 -or $script:CommandHistory[$script:CommandHistory.Count - 1] -ne $command) {
         [void]$script:CommandHistory.Add($command)
     }
