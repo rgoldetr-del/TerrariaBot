@@ -644,6 +644,21 @@ internal static class MobilityTestRunner
                 }
             },
             RequiredRecoveryCause: GenuineRecoveryCause.UnexpectedSupportLoss,
+            MinimumRecoveryEvents: 1),
+        new("M070-recover-after-stalled-waypoint", 30, true, static (_, _) => { },
+            BeforeTick: static (x, y, tick) =>
+            {
+                if (tick == 35)
+                {
+                    // The route is initially a clear straight Walk. A two-block
+                    // wall appears only after planning, so the stale route stalls.
+                    // Recovery must observe 2.6 s without progress and build a
+                    // new real Jump edge around the changed geometry.
+                    SetSolid(x + 12, y - 1);
+                    SetSolid(x + 12, y - 2);
+                }
+            },
+            RequiredRecoveryCause: GenuineRecoveryCause.StalledWaypoint,
             MinimumRecoveryEvents: 1)
     ];
 
