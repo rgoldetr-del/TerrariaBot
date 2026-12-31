@@ -4,10 +4,16 @@ namespace FakePlayer;
 
 internal sealed class NavigationLandingMemory
 {
+    public float CenterX { get; set; }
+    public float FootY { get; set; }
+    public bool IsSafeSurface { get; set; }
     public int Successes { get; set; }
     public int Failures { get; set; }
     public DateTime LastSuccessUtc { get; set; }
     public DateTime LastFailureUtc { get; set; }
+    public string LastFailureReason { get; set; } = "";
+    public float FailureCenterX { get; set; }
+    public float FailureFootY { get; set; }
 }
 
 internal sealed class NavigationTransitionMemory
@@ -16,6 +22,9 @@ internal sealed class NavigationTransitionMemory
     public int Failures { get; set; }
     public DateTime LastSuccessUtc { get; set; }
     public DateTime LastFailureUtc { get; set; }
+    public string LastFailureReason { get; set; } = "";
+    public float FailureCenterX { get; set; }
+    public float FailureFootY { get; set; }
 }
 
 internal sealed class NavigationFrontierMemory
@@ -49,7 +58,12 @@ internal sealed class NavigationSafeSpotMemory
     public DateTime UpdatedUtc { get; set; }
 }
 
-internal readonly record struct NavigationSafeSpot(float CenterX, float FootY, DateTime UpdatedUtc);
+internal readonly record struct NavigationSafeSpot(
+    float CenterX, float FootY, DateTime UpdatedUtc,
+    int Successes = 0, int Failures = 0);
+
+internal readonly record struct NavigationFailureEvidence(
+    string Reason, float CenterX, float FootY, DateTime OccurredUtc);
 
 internal sealed class NavigationLearningDocument
 {
@@ -79,10 +93,16 @@ internal sealed class NavigationLearningSnapshot
             pair => pair.Key,
             pair => new NavigationLandingMemory
             {
+                CenterX = pair.Value.CenterX,
+                FootY = pair.Value.FootY,
+                IsSafeSurface = pair.Value.IsSafeSurface,
                 Successes = pair.Value.Successes,
                 Failures = pair.Value.Failures,
                 LastSuccessUtc = pair.Value.LastSuccessUtc,
-                LastFailureUtc = pair.Value.LastFailureUtc
+                LastFailureUtc = pair.Value.LastFailureUtc,
+                LastFailureReason = pair.Value.LastFailureReason,
+                FailureCenterX = pair.Value.FailureCenterX,
+                FailureFootY = pair.Value.FailureFootY
             },
             StringComparer.Ordinal);
         _transitions = transitions.ToDictionary(
@@ -92,9 +112,61 @@ internal sealed class NavigationLearningSnapshot
                 Successes = pair.Value.Successes,
                 Failures = pair.Value.Failures,
                 LastSuccessUtc = pair.Value.LastSuccessUtc,
-                LastFailureUtc = pair.Value.LastFailureUtc
+                LastFailureUtc = pair.Value.LastFailureUtc,
+                LastFailureReason = pair.Value.LastFailureReason,
+                FailureCenterX = pair.Value.FailureCenterX,
+                FailureFootY = pair.Value.FailureFootY
             },
             StringComparer.Ordinal);
+    }
+
+    internal bool TryGetLandingFailureEvidence(
+        float centerX, float footY, string moveKind,
+        out NavigationFailureEvidence evidence)
+    {
+        evidence = default;
+        if (!float.IsFinite(centerX) || !float.IsFinite(footY) ||
+            string.IsNullOrWhiteSpace(moveKind) ||
+            !_landings.TryGetValue(
+                NavigationLearningStore.LandingKey(centerX, footY, moveKind),
+                out NavigationLandingMemory? memory) ||
+            string.IsNullOrWhiteSpace(memory.LastFailureReason) ||
+            memory.LastFailureUtc == DateTime.MinValue)
+            return false;
+
+        evidence = new NavigationFailureEvidence(
+            memory.LastFailureReason,
+            memory.FailureCenterX,
+            memory.FailureFootY,
+            memory.LastFailureUtc);
+        return true;
+    }
+
+    internal bool TryGetTransitionFailureEvidence(
+        float fromCenterX, float fromFootY,
+        float toCenterX, float toFootY,
+        string moveKind,
+        out NavigationFailureEvidence evidence)
+    {
+        evidence = default;
+        if (!float.IsFinite(fromCenterX) || !float.IsFinite(fromFootY) ||
+            !float.IsFinite(toCenterX) || !float.IsFinite(toFootY) ||
+            string.IsNullOrWhiteSpace(moveKind))
+            return false;
+
+        string key = NavigationLearningStore.TransitionKey(
+            fromCenterX, fromFootY, toCenterX, toFootY, moveKind);
+        if (!_transitions.TryGetValue(key, out NavigationTransitionMemory? memory) ||
+            string.IsNullOrWhiteSpace(memory.LastFailureReason) ||
+            memory.LastFailureUtc == DateTime.MinValue)
+            return false;
+
+        evidence = new NavigationFailureEvidence(
+            memory.LastFailureReason,
+            memory.FailureCenterX,
+            memory.FailureFootY,
+            memory.LastFailureUtc);
+        return true;
     }
 
     internal float GetLandingCostAdjustment(
@@ -205,6 +277,54 @@ internal sealed class NavigationLearningStore
         }
     }
 
+    internal IReadOnlyList<NavigationSafeSpot> GetSafeSpots(
+        string botName, string worldKey, int maxCount = 16, DateTime? utcNow = null)
+    {
+        DateTime now = utcNow ?? DateTime.UtcNow;
+        int limit = Math.Clamp(maxCount, 1, 32);
+        lock (_gate)
+        {
+            NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
+            NavigationSafeSpot[] spots = document.Landings.Values
+                .Where(memory => memory.IsSafeSurface &&
+                    memory.Successes > 0 &&
+                    float.IsFinite(memory.CenterX) &&
+                    float.IsFinite(memory.FootY) &&
+                    memory.LastSuccessUtc != DateTime.MinValue &&
+                    now - memory.LastSuccessUtc <= TimeSpan.FromDays(30))
+                .GroupBy(memory => (
+                    X: (int)MathF.Round(memory.CenterX / 8f),
+                    Y: (int)MathF.Round(memory.FootY / 8f)))
+                .Select(group => group
+                    .OrderByDescending(memory => memory.LastSuccessUtc)
+                    .ThenByDescending(memory => memory.Successes)
+                    .First())
+                .OrderByDescending(memory => memory.LastSuccessUtc)
+                .ThenBy(memory => memory.Failures)
+                .ThenByDescending(memory => memory.Successes)
+                .Take(limit)
+                .Select(memory => new NavigationSafeSpot(
+                    memory.CenterX, memory.FootY, memory.LastSuccessUtc,
+                    memory.Successes, memory.Failures))
+                .ToArray();
+
+            if (spots.Length > 0)
+                return spots;
+
+            // Backward compatibility with documents written before safe surfaces
+            // were indexed individually.
+            NavigationSafeSpotMemory? legacy = document.LastSafeSpot;
+            if (legacy != null && float.IsFinite(legacy.CenterX) &&
+                float.IsFinite(legacy.FootY) &&
+                legacy.UpdatedUtc != DateTime.MinValue &&
+                now - legacy.UpdatedUtc <= TimeSpan.FromDays(30))
+                return [new NavigationSafeSpot(
+                    legacy.CenterX, legacy.FootY, legacy.UpdatedUtc, 1, 0)];
+
+            return Array.Empty<NavigationSafeSpot>();
+        }
+    }
+
     internal bool TryGetLastSafeSpot(
         string botName, string worldKey, out NavigationSafeSpot safeSpot)
     {
@@ -220,14 +340,17 @@ internal sealed class NavigationLearningStore
                 return false;
             }
 
-            safeSpot = new NavigationSafeSpot(memory.CenterX, memory.FootY, memory.UpdatedUtc);
+            safeSpot = new NavigationSafeSpot(
+                memory.CenterX, memory.FootY, memory.UpdatedUtc, 1, 0);
             return true;
         }
     }
 
     internal void RecordLandingOutcome(
         string botName, string worldKey, float centerX, float footY,
-        string moveKind, bool success, DateTime? utcNow = null, bool grounded = true)
+        string moveKind, bool success, DateTime? utcNow = null, bool grounded = true,
+        string? failureReason = null,
+        float? failureCenterX = null, float? failureFootY = null)
     {
         if (string.IsNullOrWhiteSpace(botName) ||
             !float.IsFinite(centerX) || !float.IsFinite(footY) ||
@@ -245,6 +368,11 @@ internal sealed class NavigationLearningStore
                 memory = new NavigationLandingMemory();
                 document.Landings[key] = memory;
             }
+
+            memory.CenterX = centerX;
+            memory.FootY = footY;
+            if (grounded && moveKind is "Walk" or "Jump" or "Fall" or "DropThrough")
+                memory.IsSafeSurface = true;
 
             if (success)
             {
@@ -266,6 +394,12 @@ internal sealed class NavigationLearningStore
             {
                 memory.Failures = Math.Min(1000, memory.Failures + 1);
                 memory.LastFailureUtc = now;
+                if (!string.IsNullOrWhiteSpace(failureReason))
+                    memory.LastFailureReason = failureReason.Trim();
+                memory.FailureCenterX = failureCenterX.HasValue &&
+                    float.IsFinite(failureCenterX.Value) ? failureCenterX.Value : centerX;
+                memory.FailureFootY = failureFootY.HasValue &&
+                    float.IsFinite(failureFootY.Value) ? failureFootY.Value : footY;
             }
 
             TrimLandings(document);
@@ -277,7 +411,9 @@ internal sealed class NavigationLearningStore
         string botName, string worldKey,
         float fromCenterX, float fromFootY,
         float toCenterX, float toFootY,
-        string moveKind, bool success, DateTime? utcNow = null)
+        string moveKind, bool success, DateTime? utcNow = null,
+        string? failureReason = null,
+        float? failureCenterX = null, float? failureFootY = null)
     {
         if (string.IsNullOrWhiteSpace(botName) ||
             !float.IsFinite(fromCenterX) || !float.IsFinite(fromFootY) ||
@@ -308,6 +444,12 @@ internal sealed class NavigationLearningStore
             {
                 memory.Failures = Math.Min(1000, memory.Failures + 1);
                 memory.LastFailureUtc = now;
+                if (!string.IsNullOrWhiteSpace(failureReason))
+                    memory.LastFailureReason = failureReason.Trim();
+                memory.FailureCenterX = failureCenterX.HasValue &&
+                    float.IsFinite(failureCenterX.Value) ? failureCenterX.Value : fromCenterX;
+                memory.FailureFootY = failureFootY.HasValue &&
+                    float.IsFinite(failureFootY.Value) ? failureFootY.Value : fromFootY;
             }
 
             TrimTransitions(document);
@@ -719,6 +861,13 @@ internal static class NavigationLearning
     {
         lock (Gate)
             return _store.GetFrontierCandidates(botName, worldKey, centerTileX, centerTileY);
+    }
+
+    internal static IReadOnlyList<NavigationSafeSpot> GetSafeSpots(
+        string botName, string worldKey, int maxCount = 16)
+    {
+        lock (Gate)
+            return _store.GetSafeSpots(botName, worldKey, maxCount);
     }
 
     internal static bool TryGetLastSafeSpot(
