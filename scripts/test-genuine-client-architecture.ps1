@@ -135,8 +135,8 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 71) {
-        throw "Expected 71 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 + 1 Stage 3 + 1 Stage 4 + 1 Stage 5 safe-surface case), found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 72) {
+        throw "Expected 72 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 + 1 Stage 3 + 1 Stage 4 + 1 Stage 5 + 1 Stage 6 long-trip case), found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
         'M005-brake-to-stop',
@@ -192,6 +192,10 @@ try {
         'SeedSafeSpotFallback: true',
         'newestUnsafeSafeSurface=',
         'selectedOlderSafeSurface=',
+        'M074-long-trip-checkpoints-survive-mid-route-change',
+        'RequireTripCheckpoint: true',
+        'completedSegment: true',
+        'TripCheckpointCount',
         'RecordTransitionOutcome',
         'TryGetScenarioTransitionForWaypoint',
         'TryGetFailedScenarioTransition',
@@ -541,6 +545,21 @@ try {
         $steeringTests -notmatch 'GetSafeSpots' -or
         $steeringTests -notmatch 'TryGetTransitionFailureEvidence') {
         throw 'Stage 5 must retain multiple verified safe surfaces, choose a reachable fallback, and persist failure reasons with observed poses.'
+    }
+
+    if ($navigationLearning -notmatch 'NavigationTripMemory' -or
+        $navigationLearning -notmatch 'BeginOrResumeTrip' -or
+        $navigationLearning -notmatch 'CompletedSegments' -or
+        $navigationLearning -notmatch 'BestDistancePixels' -or
+        $navigationLearning -notmatch 'RecordTripObservation' -or
+        $clientManager -notmatch 'NavigationLearning\.BeginOrResumeTrip' -or
+        $clientManager -notmatch 'NavigationLearning\.RecordTripObservation' -or
+        $clientManager -notmatch 'NavigationLearning\.CompleteTrip' -or
+        $mobilityRunner -notmatch 'BeginOrResumeTrip' -or
+        $mobilityRunner -notmatch 'completedSegment: true' -or
+        $steeringTests -notmatch 'long-trip memory must preserve confirmed waypoints' -or
+        $steeringTests -notmatch 'long-trip checkpoints and best progress must survive an atomic store reload') {
+        throw 'Stage 6 must persist resumable long-trip goals, monotonic progress, confirmed waypoints and intermediate segment checkpoints.'
     }
 
     if ($navigationMap -notmatch 'internal readonly bool Known' -or
