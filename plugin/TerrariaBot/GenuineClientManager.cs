@@ -1462,43 +1462,59 @@ internal static class GenuineClientManager
 
         string worldKey = NavigationLearning.WorldKey(
             Main.worldName, Main.maxTilesX, Main.maxTilesY);
-        if (!NavigationLearning.TryGetLastSafeSpot(entry.Name, worldKey, out NavigationSafeSpot safeSpot))
+        IReadOnlyList<NavigationSafeSpot> safeSpots =
+            NavigationLearning.GetSafeSpots(entry.Name, worldKey, maxCount: 16);
+        if (!SurfaceNavigator.TryFindSafeRecoveryRoute(
+                player, clientX, clientY, clientVelocityX, clientVelocityY,
+                safeSpots,
+                NavigationLearning.GetSnapshot(entry.Name, worldKey),
+                out NavigationSafeSpot safeSpot,
+                out Microsoft.Xna.Framework.Point safeTarget,
+                out SurfaceRouteResult? safeRoute,
+                out string recoveryDiagnostic) ||
+            safeRoute == null)
+        {
+            Plugin.Log(
+                $"[genuine-client] no remembered safe surface reachable name='{entry.Name}' " +
+                $"original-target=({blockedGoal.X},{blockedGoal.Y}) reason=({recoveryDiagnostic})");
             return false;
+        }
 
         float centerX = clientX + player.width * 0.5f;
         float feetY = clientY + player.height;
-        if (Math.Abs(safeSpot.CenterX - centerX) <= 28f &&
-            Math.Abs(safeSpot.FootY - feetY) <= 40f)
-            return false;
-
-        int safeTileX = (int)Math.Floor((safeSpot.CenterX - 8f) / 16f);
-        int safeTileY = (int)Math.Floor((safeSpot.FootY - player.height * 0.5f - 8f) / 16f);
-        if (!WorldGen.InWorld(safeTileX, safeTileY, 4))
-            return false;
-
-        var safeTarget = new Microsoft.Xna.Framework.Point(safeTileX, safeTileY);
         entry.RecoveryGoalActive = true;
         entry.RecoveryGoal = safeTarget;
         entry.RecoveryBlockedGoal = blockedGoal;
         entry.Route = null;
+        entry.RouteEdges = null;
+        entry.RouteEdgeProgressIndex = 0;
         entry.RoutePlanned = false;
         entry.RouteTerminalFailure = false;
         entry.RoutePlanFailures = 0;
         entry.RouteReplans = 0;
 
         PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
-            "recovery", safeTarget, approach: false, now);
+            "recovery", safeTarget, approach: false, now, precomputedResult: safeRoute);
         if (entry.RouteTerminalFailure || entry.Route == null)
         {
             entry.RecoveryGoalActive = false;
             entry.Route = null;
+            entry.RouteEdges = null;
             entry.RoutePlanned = false;
             entry.RouteTerminalFailure = false;
+            Plugin.Log(
+                $"[genuine-client] selected safe surface became unavailable name='{entry.Name}' " +
+                $"safe=({safeSpot.CenterX:0.0},{safeSpot.FootY:0.0}) reason=({recoveryDiagnostic})");
             return false;
         }
 
         NeedsDriver.MarkNavigationBlocked(entry.Name, blockedGoal.X, blockedGoal.Y);
-        Plugin.Log($"[genuine-client] recovery route planned name='{entry.Name}' from=({centerX:0.0},{feetY:0.0}) to-last-safe=({safeSpot.CenterX:0.0},{safeSpot.FootY:0.0}) original-target=({blockedGoal.X},{blockedGoal.Y})");
+        Plugin.Log(
+            $"[genuine-client] recovery route planned name='{entry.Name}' " +
+            $"from=({centerX:0.0},{feetY:0.0}) " +
+            $"to-safe=({safeSpot.CenterX:0.0},{safeSpot.FootY:0.0}) " +
+            $"safeSuccesses={safeSpot.Successes} safeFailures={safeSpot.Failures} " +
+            $"original-target=({blockedGoal.X},{blockedGoal.Y})");
         return true;
     }
 
@@ -1587,7 +1603,8 @@ internal static class GenuineClientManager
         string kind,
         Microsoft.Xna.Framework.Point target,
         bool approach,
-        DateTime now)
+        DateTime now,
+        SurfaceRouteResult? precomputedResult = null)
     {
         float clientCenterX = clientX + player.width * 0.5f;
         float clientCenterY = clientY + player.height * 0.5f;
@@ -1600,12 +1617,14 @@ internal static class GenuineClientManager
             ? GenuineClientSteering.ResourceInteractionRangePixels
             : kind == "fight" ? 280f : 40f;
 
-        SurfaceRouteResult? result = SurfaceNavigator.FindRoute(
+        SurfaceRouteResult? result = precomputedResult ?? SurfaceNavigator.FindRoute(
             player, clientX, clientY, clientVelocityX, clientVelocityY,
             target.X * 16f + 8f, target.Y * 16f + 8f, rangeX, rangeY,
             out string routeDiagnostic,
             NavigationLearning.GetSnapshot(
                 entry.Name, NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY)));
+        if (precomputedResult != null)
+            routeDiagnostic = "reused validated remembered-safe-surface route";
         List<SurfaceWaypoint>? waypoints = result?.Waypoints.ToList();
 
         entry.Route = waypoints;
