@@ -211,6 +211,7 @@ internal static class MobilityTestRunner
         internal float LastProgressX;
         internal float LastProgressY;
         internal List<SurfaceRouteEdge> RouteEdges = [];
+        internal int RouteEdgeProgressIndex;
         internal string? FailedTransitionKey;
         internal NavigationLearningStore NavigationMemory = new(rootPath: null);
         internal float GoalX;
@@ -1092,6 +1093,7 @@ internal static class MobilityTestRunner
         session.NavigationMemory = new NavigationLearningStore(rootPath: null);
         session.FailedTransitionKey = null;
         session.RouteEdges.Clear();
+        session.RouteEdgeProgressIndex = 0;
         session.HasGroundedSample = true;
         session.LastGroundedSample = session.ScenarioStartGrounded;
         session.WaypointIndex = 0;
@@ -1329,7 +1331,8 @@ internal static class MobilityTestRunner
                  GenuineRecoveryCause.UnexpectedJumpLanding) &&
                 observedWaypoint is SurfaceWaypoint failedWaypoint &&
                 TryGetFailedScenarioTransition(
-                    session.RouteEdges, failedWaypoint, centerX, feetY,
+                    session.RouteEdges, session.RouteEdgeProgressIndex,
+                    failedWaypoint, centerX, feetY,
                     out SurfaceRouteEdge failedTransition))
             {
                 session.NavigationMemory.RecordTransitionOutcome(
@@ -1538,16 +1541,24 @@ internal static class MobilityTestRunner
                 break;
 
             if (waypoint.MoveKind != SurfaceMoveKind.RunUp &&
-                TryGetScenarioTransitionForWaypoint(
-                    session.RouteEdges, waypoint,
-                    out SurfaceRouteEdge transition))
+                TryGetScenarioTransitionIndex(
+                    session.RouteEdges, waypoint, session.RouteEdgeProgressIndex,
+                    out int completedEdgeIndex))
             {
-                session.NavigationMemory.RecordTransitionOutcome(
-                    "mobility-test", "stage3-detour-fixture",
-                    transition.FromCenterX, transition.FromFootY,
-                    transition.ToCenterX, transition.ToFootY,
-                    transition.MoveKind.ToString(), success: true,
-                    utcNow: ScenarioTime(session));
+                for (int edgeIndex = session.RouteEdgeProgressIndex;
+                     edgeIndex <= completedEdgeIndex;
+                     edgeIndex++)
+                {
+                    SurfaceRouteEdge transition = session.RouteEdges[edgeIndex];
+                    session.NavigationMemory.RecordTransitionOutcome(
+                        "mobility-test", "stage3-detour-fixture",
+                        transition.FromCenterX, transition.FromFootY,
+                        transition.ToCenterX, transition.ToFootY,
+                        transition.MoveKind.ToString(), success: true,
+                        utcNow: ScenarioTime(session));
+                }
+
+                session.RouteEdgeProgressIndex = completedEdgeIndex + 1;
             }
 
             session.WaypointIndex++;
@@ -1750,6 +1761,7 @@ internal static class MobilityTestRunner
 
         session.Waypoints = route.Waypoints.ToList();
         session.RouteEdges = route.TransitionEdges.ToList();
+        session.RouteEdgeProgressIndex = 0;
         session.RouteSignature = CalculateRouteSignature(session.Waypoints);
         session.WaypointIndex = 0;
         session.ExpandedNodes = route.ExpandedNodes;
@@ -1762,20 +1774,23 @@ internal static class MobilityTestRunner
         return true;
     }
 
-    private static bool TryGetScenarioTransitionForWaypoint(
+    private static bool TryGetScenarioTransitionIndex(
         IReadOnlyList<SurfaceRouteEdge> routeEdges,
         SurfaceWaypoint waypoint,
-        out SurfaceRouteEdge transition)
+        int firstEdgeIndex,
+        out int transitionIndex)
     {
-        transition = default;
-        for (int index = routeEdges.Count - 1; index >= 0; index--)
+        transitionIndex = -1;
+        for (int index = Math.Clamp(firstEdgeIndex, 0, routeEdges.Count);
+             index < routeEdges.Count;
+             index++)
         {
             SurfaceRouteEdge candidate = routeEdges[index];
             if (candidate.MoveKind == waypoint.MoveKind &&
                 Math.Abs(candidate.ToCenterX - waypoint.CenterX) <= 1f &&
                 Math.Abs(candidate.ToFootY - waypoint.FootY) <= 1f)
             {
-                transition = candidate;
+                transitionIndex = index;
                 return true;
             }
         }
@@ -1783,8 +1798,24 @@ internal static class MobilityTestRunner
         return false;
     }
 
+    private static bool TryGetScenarioTransitionForWaypoint(
+        IReadOnlyList<SurfaceRouteEdge> routeEdges,
+        SurfaceWaypoint waypoint,
+        int firstEdgeIndex,
+        out SurfaceRouteEdge transition)
+    {
+        transition = default;
+        if (!TryGetScenarioTransitionIndex(
+                routeEdges, waypoint, firstEdgeIndex, out int index))
+            return false;
+
+        transition = routeEdges[index];
+        return true;
+    }
+
     private static bool TryGetFailedScenarioTransition(
         IReadOnlyList<SurfaceRouteEdge> routeEdges,
+        int firstEdgeIndex,
         SurfaceWaypoint failedWaypoint,
         float centerX,
         float feetY,
@@ -1794,14 +1825,17 @@ internal static class MobilityTestRunner
              SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough or
              SurfaceMoveKind.Climb) &&
             TryGetScenarioTransitionForWaypoint(
-                routeEdges, failedWaypoint, out transition))
+                routeEdges, failedWaypoint, firstEdgeIndex, out transition))
             return true;
 
         transition = default;
         float bestDistanceSquared = float.PositiveInfinity;
         bool found = false;
-        foreach (SurfaceRouteEdge candidate in routeEdges)
+        for (int edgeIndex = Math.Clamp(firstEdgeIndex, 0, routeEdges.Count);
+             edgeIndex < routeEdges.Count;
+             edgeIndex++)
         {
+            SurfaceRouteEdge candidate = routeEdges[edgeIndex];
             float dx = candidate.ToCenterX - candidate.FromCenterX;
             float dy = candidate.ToFootY - candidate.FromFootY;
             float lengthSquared = dx * dx + dy * dy;
