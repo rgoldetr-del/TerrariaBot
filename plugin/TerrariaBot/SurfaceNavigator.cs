@@ -21,9 +21,17 @@ internal readonly record struct SurfaceWaypoint(
     float FootY,
     SurfaceMoveKind MoveKind);
 
+internal readonly record struct SurfaceRouteEdge(
+    float FromCenterX,
+    float FromFootY,
+    float ToCenterX,
+    float ToFootY,
+    SurfaceMoveKind MoveKind);
+
 internal sealed class SurfaceRouteResult
 {
     internal IReadOnlyList<SurfaceWaypoint> Waypoints { get; }
+    internal IReadOnlyList<SurfaceRouteEdge> TransitionEdges { get; }
     internal int ExpandedNodes { get; }
     internal int SurfaceCount { get; }
     internal bool StartedAirborne { get; }
@@ -37,6 +45,7 @@ internal sealed class SurfaceRouteResult
 
     internal SurfaceRouteResult(
         IReadOnlyList<SurfaceWaypoint> waypoints,
+        IReadOnlyList<SurfaceRouteEdge> transitionEdges,
         int expandedNodes,
         int surfaceCount,
         bool startedAirborne,
@@ -45,6 +54,7 @@ internal sealed class SurfaceRouteResult
         NavigationMap map)
     {
         Waypoints = waypoints;
+        TransitionEdges = transitionEdges;
         ExpandedNodes = expandedNodes;
         SurfaceCount = surfaceCount;
         StartedAirborne = startedAirborne;
@@ -379,6 +389,7 @@ internal static class SurfaceNavigator
 
         List<SurfaceWaypoint> route = Reconstruct(player, map, nodes, parents, parentMoves, goalIndex, velocityX);
         var pathTrace = new List<string>();
+        var transitionEdges = new List<SurfaceRouteEdge>();
         int traceIndex = goalIndex;
         while (traceIndex > 0)
         {
@@ -387,14 +398,19 @@ internal static class SurfaceNavigator
             Node destination = nodes[traceIndex];
             pathTrace.Add(
                 $"{parentMoves[traceIndex]}@{source.X:0},{source.FootY:0}>{destination.X:0},{destination.FootY:0}");
+            transitionEdges.Add(new SurfaceRouteEdge(
+                source.X, source.FootY,
+                destination.X, destination.FootY,
+                parentMoves[traceIndex]));
             traceIndex = parentIndex;
         }
         pathTrace.Reverse();
+        transitionEdges.Reverse();
 
         diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes} " +
             $"segmented={intermediateSegment} originalTarget=({originalTargetX:0},{originalTargetY:0}) " +
             $"segmentTarget=({targetX:0},{targetY:0})";
-        return new SurfaceRouteResult(route, expanded, count,
+        return new SurfaceRouteResult(route, transitionEdges, expanded, count,
             startedAirborne, intermediateSegment, string.Join(";", pathTrace), map);
     }
 
