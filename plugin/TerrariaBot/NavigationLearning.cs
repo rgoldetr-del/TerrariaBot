@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace FakePlayer;
@@ -295,9 +297,12 @@ internal sealed class NavigationLearningStore
         WriteIndented = true,
         PropertyNameCaseInsensitive = true
     };
+    private const char CacheKeySeparator = '\u001f';
 
     private readonly object _gate = new();
     private readonly string? _rootPath;
+    // Keep separate in-memory documents for the same bot in different worlds.
+    // The JSON filename also contains a stable hash of the world key.
     private readonly Dictionary<string, NavigationLearningDocument> _documents =
         new(StringComparer.OrdinalIgnoreCase);
 
@@ -919,7 +924,11 @@ internal sealed class NavigationLearningStore
         lock (_gate)
         {
             foreach (var pair in _documents)
-                SaveIfDueLocked(pair.Key, pair.Value, DateTime.UtcNow, force: true);
+            {
+                int separator = pair.Key.IndexOf(CacheKeySeparator);
+                string botName = separator >= 0 ? pair.Key[..separator] : pair.Key;
+                SaveIfDueLocked(botName, pair.Value, DateTime.UtcNow, force: true);
+            }
         }
     }
 
@@ -945,25 +954,25 @@ internal sealed class NavigationLearningStore
     private NavigationLearningDocument GetDocumentLocked(string botName, string worldKey)
     {
         string name = Sanitize(botName);
-        if (_documents.TryGetValue(name, out NavigationLearningDocument? cached))
-        {
-            if (string.Equals(cached.WorldKey, worldKey, StringComparison.Ordinal))
-                return cached;
-            cached = NewDocument(worldKey);
-            _documents[name] = cached;
+        string normalizedWorldKey = worldKey ?? "";
+        string cacheKey = name + CacheKeySeparator + normalizedWorldKey;
+        if (_documents.TryGetValue(cacheKey, out NavigationLearningDocument? cached))
             return cached;
-        }
 
-        NavigationLearningDocument document = NewDocument(worldKey);
-        string? path = GetPath(name);
-        if (path != null && File.Exists(path))
+        NavigationLearningDocument document = NewDocument(normalizedWorldKey);
+        string? worldPath = GetPath(name, normalizedWorldKey);
+        string? legacyPath = GetLegacyPath(name);
+        string? path = worldPath != null && File.Exists(worldPath)
+            ? worldPath
+            : legacyPath != null && File.Exists(legacyPath) ? legacyPath : null;
+        if (path != null)
         {
             try
             {
                 NavigationLearningDocument? loaded =
                     JsonSerializer.Deserialize<NavigationLearningDocument>(File.ReadAllText(path), JsonOptions);
                 if (loaded != null && loaded.SchemaVersion == 1 &&
-                    string.Equals(loaded.WorldKey, worldKey, StringComparison.Ordinal))
+                    string.Equals(loaded.WorldKey, normalizedWorldKey, StringComparison.Ordinal))
                 {
                     document = loaded;
                     document.Landings ??= new();
@@ -974,18 +983,27 @@ internal sealed class NavigationLearningStore
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Trace.TraceError($"[navigation-memory] failed to read '{name}': {ex}");
+                System.Diagnostics.Trace.TraceError($"[navigation-memory] failed to read '{name}' world='{normalizedWorldKey}': {ex}");
             }
         }
 
-        _documents[name] = document;
+        _documents[cacheKey] = document;
         return document;
     }
 
     private static NavigationLearningDocument NewDocument(string worldKey)
         => new() { SchemaVersion = 1, WorldKey = worldKey ?? "" };
 
-    private string? GetPath(string safeName)
+    private string? GetPath(string safeName, string worldKey)
+    {
+        if (_rootPath == null)
+            return null;
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(worldKey ?? ""));
+        string worldSuffix = Convert.ToHexString(hash.AsSpan(0, 8)).ToLowerInvariant();
+        return Path.Combine(_rootPath, $"{safeName}.{worldSuffix}.json");
+    }
+
+    private string? GetLegacyPath(string safeName)
         => _rootPath == null ? null : Path.Combine(_rootPath, safeName + ".json");
 
     private void SaveIfDueLocked(string botName, NavigationLearningDocument document, DateTime now, bool force)
@@ -999,7 +1017,7 @@ internal sealed class NavigationLearningStore
         try
         {
             Directory.CreateDirectory(_rootPath);
-            string path = GetPath(Sanitize(botName))!;
+            string path = GetPath(Sanitize(botName), document.WorldKey)!;
             string temporary = path + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(document, JsonOptions));
             File.Move(temporary, path, overwrite: true);
