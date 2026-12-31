@@ -39,6 +39,9 @@ internal static class Program
             ("jump waypoint recovers from intermediate landing", TestJumpLandingOnIntermediateSurface),
             ("adapter input-block semantics", TestInputBlockSemantics),
             ("bounded route recovery budgets", TestRecoveryBudgets),
+            ("tactical recovery detects physical causes without false positives", TestRecoveryCauseDetection),
+            ("unexpected jump landing requires a real flight and landing", TestUnexpectedJumpLandingDetection),
+            ("recovery escalates on repeated routes and bounded attempts", TestRecoveryEscalation),
             ("persistent navigation learning and frontier novelty", TestNavigationLearning),
             ("work-order interruption policy", TestWorkInterruptionPolicy),
             ("hotbar selection policy", TestHotbarSelectionPolicy)
@@ -811,6 +814,149 @@ internal static class Program
         Require(!GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(3) &&
                 GenuineClientSteering.ShouldTerminateRouteAfterStuckReplan(4),
             "stuck physical routes must stop after the configured bounded recovery budget");
+    }
+
+    private static void TestRecoveryCauseDetection()
+    {
+        GenuineRecoveryObservation baseline = new(
+            MovementExpected: true,
+            AdapterBlocked: false,
+            PreviouslyGrounded: true,
+            Grounded: false,
+            ExpectedSupportLoss: false,
+            JumpWaypoint: false,
+            JumpHeld: false,
+            JumpAirborne: false,
+            JumpStartedUtc: DateTime.MinValue,
+            LastProgressUtc: Epoch,
+            Now: Epoch.AddMilliseconds(100),
+            UnexpectedJumpLanding: false);
+
+        Require(GenuineClientSteering.DetectRecoveryCause(baseline) ==
+                GenuineRecoveryCause.UnexpectedSupportLoss,
+            "an unexpected grounded-to-airborne transition must request immediate recovery");
+
+        Require(GenuineClientSteering.DetectRecoveryCause(baseline with
+            { ExpectedSupportLoss = true }) == GenuineRecoveryCause.None,
+            "planned jump, fall, drop-through or lower-step support loss must not trigger emergency recovery");
+
+        Require(GenuineClientSteering.DetectRecoveryCause(baseline with
+            { PreviouslyGrounded = false }) == GenuineRecoveryCause.None,
+            "an already-airborne starting sample must not be misclassified as lost support");
+
+        Require(GenuineClientSteering.DetectRecoveryCause(baseline with
+            { AdapterBlocked = true }) == GenuineRecoveryCause.None,
+            "a full adapter input gate must pause recovery detection");
+
+        Require(GenuineClientSteering.DetectRecoveryCause(baseline with
+            { MovementExpected = false }) == GenuineRecoveryCause.None,
+            "idle orders and completed routes must not start recovery");
+
+        GenuineRecoveryObservation failedJump = baseline with
+        {
+            PreviouslyGrounded = true,
+            Grounded = true,
+            JumpWaypoint = true,
+            JumpHeld = true,
+            JumpStartedUtc = Epoch,
+            LastProgressUtc = Epoch,
+            Now = Epoch.AddMilliseconds(449)
+        };
+        Require(GenuineClientSteering.DetectRecoveryCause(failedJump) == GenuineRecoveryCause.None,
+            "a jump must not be declared failed before the takeoff grace window expires");
+
+        Require(GenuineClientSteering.DetectRecoveryCause(failedJump with
+            { Now = Epoch.AddMilliseconds(450) }) == GenuineRecoveryCause.FailedJumpTakeoff,
+            "a held planned jump that never leaves the ground must trigger a bounded recovery");
+
+        Require(GenuineClientSteering.DetectRecoveryCause(failedJump with
+            { JumpAirborne = true, Now = Epoch.AddMilliseconds(900) }) == GenuineRecoveryCause.None,
+            "a jump that has physically taken off must not be mistaken for a failed takeoff");
+
+        Require(GenuineClientSteering.DetectRecoveryCause(failedJump with
+            { JumpHeld = false, Now = Epoch.AddSeconds(2) }) == GenuineRecoveryCause.None,
+            "a released jump key must not trigger failed-takeoff recovery");
+
+        GenuineRecoveryObservation stalled = baseline with
+        {
+            PreviouslyGrounded = false,
+            Grounded = false,
+            ExpectedSupportLoss = true,
+            LastProgressUtc = Epoch,
+            Now = Epoch.AddMilliseconds(2599)
+        };
+        Require(GenuineClientSteering.DetectRecoveryCause(stalled) == GenuineRecoveryCause.None,
+            "the stuck watchdog must not fire before its complete timeout");
+
+        Require(GenuineClientSteering.DetectRecoveryCause(stalled with
+            { Now = Epoch.AddMilliseconds(2600) }) == GenuineRecoveryCause.StalledWaypoint,
+            "a route with no meaningful progress must be recovered at the configured deadline");
+
+        Require(GenuineClientSteering.DetectRecoveryCause(stalled with
+            { AdapterBlocked = true, Now = Epoch.AddSeconds(10) }) == GenuineRecoveryCause.None,
+            "blocked input time must never count as physical stuck time");
+
+        Require(GenuineClientSteering.DetectRecoveryCause(stalled with
+            { LastProgressUtc = Epoch.AddSeconds(1), Now = Epoch }) == GenuineRecoveryCause.None,
+            "invalid future progress timestamps must not trigger a recovery loop");
+    }
+
+    private static void TestUnexpectedJumpLandingDetection()
+    {
+        Require(GenuineClientSteering.IsUnexpectedJumpLanding(
+                jumpWaypoint: true, jumpWasAirborne: true, grounded: true,
+                currentCenterX: 180f, currentFootY: 320f,
+                targetCenterX: 200f, targetFootY: 320f),
+            "a real jump that lands outside the horizontal landing envelope must replan");
+
+        Require(GenuineClientSteering.IsUnexpectedJumpLanding(
+                jumpWaypoint: true, jumpWasAirborne: true, grounded: true,
+                currentCenterX: 200f, currentFootY: 344f,
+                targetCenterX: 200f, targetFootY: 320f),
+            "a real jump that lands on the wrong vertical surface must replan");
+
+        Require(!GenuineClientSteering.IsUnexpectedJumpLanding(
+                jumpWaypoint: true, jumpWasAirborne: true, grounded: true,
+                currentCenterX: 208f, currentFootY: 328f,
+                targetCenterX: 200f, targetFootY: 320f),
+            "a landing inside both waypoint tolerances must be accepted");
+
+        Require(!GenuineClientSteering.IsUnexpectedJumpLanding(
+                jumpWaypoint: true, jumpWasAirborne: false, grounded: true,
+                currentCenterX: 260f, currentFootY: 380f,
+                targetCenterX: 200f, targetFootY: 320f),
+            "a player that never left the ground must not report an unexpected landing");
+
+        Require(!GenuineClientSteering.IsUnexpectedJumpLanding(
+                jumpWaypoint: false, jumpWasAirborne: true, grounded: true,
+                currentCenterX: 260f, currentFootY: 380f,
+                targetCenterX: 200f, targetFootY: 320f),
+            "a landing after a planned walk/fall must not be classified as a failed jump");
+
+        Require(!GenuineClientSteering.IsUnexpectedJumpLanding(
+                jumpWaypoint: true, jumpWasAirborne: true, grounded: false,
+                currentCenterX: 260f, currentFootY: 380f,
+                targetCenterX: 200f, targetFootY: 320f),
+            "an airborne player must continue the jump/fall and must not be replanned as landed");
+
+        Require(!GenuineClientSteering.IsUnexpectedJumpLanding(
+                jumpWaypoint: true, jumpWasAirborne: true, grounded: true,
+                currentCenterX: float.NaN, currentFootY: 380f,
+                targetCenterX: 200f, targetFootY: 320f),
+            "invalid position telemetry must not create an unexpected-landing event");
+    }
+
+    private static void TestRecoveryEscalation()
+    {
+        Require(!GenuineClientSteering.ShouldEscalateRecovery(0, repeatedFailedRoute: false) &&
+                !GenuineClientSteering.ShouldEscalateRecovery(3, repeatedFailedRoute: false),
+            "new route failures must be allowed within the bounded recovery budget");
+
+        Require(GenuineClientSteering.ShouldEscalateRecovery(4, repeatedFailedRoute: false),
+            "the controller must escalate after the configured maximum recovery attempts");
+
+        Require(GenuineClientSteering.ShouldEscalateRecovery(1, repeatedFailedRoute: true),
+            "re-entering an already failed route signature must escalate immediately to prevent A-B-A loops");
     }
 
     private static void TestNavigationLearning()
