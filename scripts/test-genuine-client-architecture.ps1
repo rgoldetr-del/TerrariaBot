@@ -135,8 +135,8 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 68) {
-        throw "Expected 68 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 recovery cases), found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 69) {
+        throw "Expected 69 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 + 1 Stage 3 detour case), found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
         'M005-brake-to-stop',
@@ -180,6 +180,13 @@ try {
         'RequiredRecoveryCause: GenuineRecoveryCause.UnexpectedSupportLoss',
         'M070-recover-after-stalled-waypoint',
         'RequiredRecoveryCause: GenuineRecoveryCause.StalledWaypoint',
+        'M071-alternate-route-after-failed-edge',
+        'SeedFailedFirstTransition: true',
+        'RequireAvoidFailedTransition: true',
+        'GetTransitionCostAdjustment',
+        'RecordTransitionOutcome',
+        'TryGetScenarioTransition',
+        'RouteContainsTransition',
         'RequireJumpInRecoveryRoute: true',
         'MinimumRecoveryEvents: 1',
         'ValidateFallMotionSequence',
@@ -213,6 +220,18 @@ try {
         $mobilityRunner -notmatch 'for\s*\(\s*int\s+step\s*=\s*1;\s*step\s*<=\s*6;\s*step\+\+\)' -or
         $mobilityRunner -notmatch 'SetMazeGate\(x \+ 12, y, highOpening: false\)') {
         throw 'Mobility scenario geometry and test-arena safety/restore invariants regressed.'
+    }
+
+    $navigationLearning = Get-Content 'plugin/TerrariaBot/NavigationLearning.cs' -Raw
+    $surfaceNavigator = Get-Content 'plugin/TerrariaBot/SurfaceNavigator.cs' -Raw
+    if ($navigationLearning -notmatch 'Dictionary<string, NavigationTransitionMemory> Transitions' -or
+        $navigationLearning -notmatch '45d' -or
+        $navigationLearning -notmatch 'TransitionKey' -or
+        $surfaceNavigator -notmatch 'GetTransitionCostAdjustment' -or
+        $clientManager -notmatch 'NavigationLearning\.RecordTransitionOutcome' -or
+        $mobilityRunner -notmatch 'NavigationMemory\.GetSnapshot' -or
+        $steeringTests -notmatch 'TestNavigationTransitionLearning') {
+        throw 'Stage 3 detour planning must persist bounded failed-edge memory, feed it into the surface A* costs, and test it.'
     }
 
     if ($mobilityRunner -notmatch 'player\.Update\(session\.PlayerSlot\)' -or
