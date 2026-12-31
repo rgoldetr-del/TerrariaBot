@@ -1049,8 +1049,18 @@ internal static class MobilityTestRunner
         session.StableArrivalTicks = 0;
         session.ScenarioStartGrounded = GenuineClientManager.IsGrounded(
             player, player.position.X, player.position.Y, player.velocity.Y);
+        session.HasGroundedSample = true;
+        session.LastGroundedSample = session.ScenarioStartGrounded;
         session.ScenarioStartUtc = DateTime.UtcNow;
         session.RecoveryReplans = 0;
+        session.TotalRecoveryReplans = 0;
+        session.RecoveryCauses.Clear();
+        session.FirstRecoveryTick = 0;
+        session.HasGroundedSample = false;
+        session.LastGroundedSample = false;
+        session.JumpFlightObserved = false;
+        session.RouteSignature = 0UL;
+        session.FailedRouteSignatures.Clear();
         session.WaypointIndex = 0;
         session.LastProgressTick = 0;
         session.LastRoutePlanTick = 0;
@@ -1078,6 +1088,7 @@ internal static class MobilityTestRunner
         session.ExpandedNodes = route?.ExpandedNodes ?? 0;
         session.RoutePathTrace = route?.PathTrace ?? string.Empty;
         session.Waypoints = route?.Waypoints.ToList() ?? [];
+        session.RouteSignature = CalculateRouteSignature(session.Waypoints);
         session.RouteIntermediateSegment = route?.IsIntermediateSegment ?? false;
         session.LastProgressWaypointIndex = 0;
         session.LastBestWaypointDistance = route != null && session.Waypoints.Count > 0
@@ -1127,9 +1138,15 @@ internal static class MobilityTestRunner
         Scenario scenario = Scenarios[session.ScenarioIndex];
         Player player = session.Player;
         session.ScenarioTicks++;
+        bool previouslyGrounded = session.HasGroundedSample && session.LastGroundedSample;
         scenario.BeforeTick?.Invoke(session.OriginX, session.FloorY, session.ScenarioTicks);
 
         AdapterInput input = GetNextInput(session);
+        int observedWaypointIndex = session.WaypointIndex;
+        SurfaceWaypoint? observedWaypoint = observedWaypointIndex < session.Waypoints.Count
+            ? session.Waypoints[observedWaypointIndex]
+            : null;
+
         player.controlLeft = input.Left;
         player.controlRight = input.Right;
         player.controlUp = input.Up;
@@ -1156,44 +1173,128 @@ internal static class MobilityTestRunner
 
         bool groundedAfterUpdate = GenuineClientManager.IsGrounded(
             player, player.position.X, player.position.Y, player.velocity.Y);
-        float? waypointCenterX = null;
-        float? waypointFootY = null;
-        string? waypointMoveKind = null;
-        float? waypointDistance = null;
-        if (session.WaypointIndex < session.Waypoints.Count)
+        session.HasGroundedSample = true;
+        session.LastGroundedSample = groundedAfterUpdate;
+
+        float centerX = player.position.X + player.width * 0.5f;
+        float feetY = player.position.Y + player.height;
+        GenuineRecoveryCause recoveryCause = GenuineRecoveryCause.None;
+        if (!player.dead && player.statLife > 0 && observedWaypoint != null)
         {
-            SurfaceWaypoint activeWaypoint = session.Waypoints[session.WaypointIndex];
-            waypointCenterX = activeWaypoint.CenterX;
-            waypointFootY = activeWaypoint.FootY;
-            waypointMoveKind = activeWaypoint.MoveKind.ToString();
-            float waypointDx = activeWaypoint.CenterX - (player.position.X + player.width * 0.5f);
-            float waypointDy = activeWaypoint.FootY - player.height * 0.5f -
-                               (player.position.Y + player.height * 0.5f);
-            waypointDistance = MathF.Sqrt(waypointDx * waypointDx + waypointDy * waypointDy);
+            float waypointCenterY = observedWaypoint.FootY - player.height * 0.5f;
+            float waypointDx = observedWaypoint.CenterX - centerX;
+            bool lowerWalkDeparture = observedWaypoint.MoveKind == SurfaceMoveKind.Walk &&
+                GenuineClientSteering.ShouldWalkOffSupportForLowerWalkWaypoint(
+                    walkWaypoint: true,
+                    grounded: groundedBeforeUpdate || previouslyGrounded,
+                    currentCenterY: footYBeforeUpdate - player.height * 0.5f,
+                    targetCenterY: waypointCenterY,
+                    horizontalDelta: observedWaypoint.CenterX -
+                        (player.position.X + player.width * 0.5f));
+            bool expectedSupportLoss = observedWaypoint.MoveKind is
+                SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or
+                SurfaceMoveKind.DropThrough or SurfaceMoveKind.Climb ||
+                lowerWalkDeparture;
+
+            if (observedWaypoint.MoveKind == SurfaceMoveKind.Jump &&
+                !groundedAfterUpdate &&
+                (input.Jump || session.SteeringMemory.JumpHeld ||
+                 session.SteeringMemory.JumpAirborne))
+                session.JumpFlightObserved = true;
+
+            bool unexpectedJumpLanding = GenuineClientSteering.IsUnexpectedJumpLanding(
+                jumpWaypoint: observedWaypoint.MoveKind == SurfaceMoveKind.Jump,
+                jumpWasAirborne: session.JumpFlightObserved,
+                grounded: groundedAfterUpdate,
+                currentCenterX: centerX,
+                currentFootY: feetY,
+                targetCenterX: observedWaypoint.CenterX,
+                targetFootY: observedWaypoint.FootY);
+
+            DateTime lastProgressUtc = ScenarioTimeForTick(session, session.LastProgressTick);
+            recoveryCause = GenuineClientSteering.DetectRecoveryCause(
+                new GenuineRecoveryObservation(
+                    MovementExpected: observedWaypoint != null,
+                    AdapterBlocked: false,
+                    PreviouslyGrounded: previouslyGrounded,
+                    Grounded: groundedAfterUpdate,
+                    ExpectedSupportLoss: expectedSupportLoss,
+                    JumpWaypoint: observedWaypoint.MoveKind == SurfaceMoveKind.Jump,
+                    JumpHeld: session.SteeringMemory.JumpHeld,
+                    JumpAirborne: session.JumpFlightObserved,
+                    JumpStartedUtc: session.SteeringMemory.JumpStartedUtc,
+                    LastProgressUtc: lastProgressUtc,
+                    Now: ScenarioTime(session),
+                    UnexpectedJumpLanding: unexpectedJumpLanding));
         }
 
-        session.Frames.Add(new MobilityFrame(
-            scenario.Id,
-            session.ScenarioTicks,
-            footYBeforeUpdate,
-            player.position.X,
-            player.position.Y,
-            player.velocity.X,
-            player.velocity.Y,
-            input.Left,
-            input.Right,
-            input.Up,
-            input.Down,
-            input.Jump,
-            groundedBeforeUpdate,
-            groundedAfterUpdate,
-            session.WaypointIndex,
-            waypointCenterX,
-            waypointFootY,
-            waypointMoveKind,
-            waypointDistance,
-            session.GoalX,
-            session.GoalY));
+        string recoveryDiagnostic = recoveryCause.ToString();
+        if (recoveryCause != GenuineRecoveryCause.None)
+        {
+            session.RecoveryCauses.Add(recoveryCause);
+            if (session.FirstRecoveryTick == 0)
+                session.FirstRecoveryTick = session.ScenarioTicks;
+
+            bool repeatedFailedRoute = session.RouteSignature != 0UL &&
+                session.FailedRouteSignatures.Contains(session.RouteSignature);
+            if (session.RouteSignature != 0UL && !repeatedFailedRoute)
+            {
+                if (session.FailedRouteSignatures.Count >= 32)
+                    session.FailedRouteSignatures.Clear();
+                session.FailedRouteSignatures.Add(session.RouteSignature);
+            }
+
+            if (GenuineClientSteering.ShouldEscalateRecovery(
+                session.RecoveryReplans, repeatedFailedRoute))
+            {
+                session.Frames.Add(CreateMobilityFrame(
+                    scenario, session, player, observedWaypointIndex, observedWaypoint,
+                    footYBeforeUpdate, input, groundedBeforeUpdate, groundedAfterUpdate,
+                    recoveryDiagnostic));
+                CompleteScenario(session, false,
+                    $"tactical recovery exhausted cause={recoveryCause} attempts={session.RecoveryReplans} repeatedRoute={repeatedFailedRoute}");
+                return;
+            }
+
+            session.RecoveryReplans++;
+            session.TotalRecoveryReplans++;
+            if (recoveryCause is GenuineRecoveryCause.FailedJumpTakeoff or
+                GenuineRecoveryCause.UnexpectedJumpLanding)
+            {
+                // Preserve an explicit cooldown after a failed takeoff/landing.
+                // Replanning is from the current vanilla pose; no position reset occurs.
+                session.SteeringMemory = new GenuineSteeringMemory(
+                    ScenarioTime(session) + GenuineClientSteering.FailedJumpTakeoffTimeout,
+                    false, false, DateTime.MinValue);
+                session.JumpFlightObserved = false;
+            }
+            else if (recoveryCause == GenuineRecoveryCause.UnexpectedSupportLoss)
+            {
+                session.JumpFlightObserved = false;
+            }
+
+            if (!Replan(session))
+            {
+                session.Frames.Add(CreateMobilityFrame(
+                    scenario, session, player, observedWaypointIndex, observedWaypoint,
+                    footYBeforeUpdate, input, groundedBeforeUpdate, groundedAfterUpdate,
+                    recoveryDiagnostic));
+                CompleteScenario(session, false,
+                    $"replan after tactical recovery cause={recoveryCause} failed: {session.RouteDiagnostic}");
+                return;
+            }
+
+            session.LastProgressTick = session.ScenarioTicks;
+            session.LastProgressX = centerX;
+            session.LastProgressY = feetY;
+            session.LastProgressWaypointIndex = session.WaypointIndex;
+            session.LastBestWaypointDistance = GetActiveWaypointDistance(session, player);
+        }
+
+        session.Frames.Add(CreateMobilityFrame(
+            scenario, session, player, observedWaypointIndex, observedWaypoint,
+            footYBeforeUpdate, input, groundedBeforeUpdate, groundedAfterUpdate,
+            recoveryDiagnostic));
 
         if (player.dead || player.statLife <= 0)
         {
@@ -1201,8 +1302,6 @@ internal static class MobilityTestRunner
             return;
         }
 
-        float centerX = player.position.X + player.width * 0.5f;
-        float feetY = player.position.Y + player.height;
         bool arrived = Math.Abs(session.GoalX - centerX) <= TargetRangeX &&
                        Math.Abs(session.GoalY - (player.position.Y + player.height * 0.5f)) <= TargetRangeY &&
                        groundedAfterUpdate;
@@ -1219,70 +1318,68 @@ internal static class MobilityTestRunner
             return;
         }
 
-        if (session.WaypointIndex < session.Waypoints.Count)
-        {
-            SurfaceWaypoint activeWaypoint = session.Waypoints[session.WaypointIndex];
-            bool groundedOnCurrentSurface = GenuineClientManager.IsGrounded(
-                player, player.position.X, player.position.Y, player.velocity.Y);
-            if (GenuineClientSteering.ShouldReplanAfterUnexpectedJumpLanding(
-                activeWaypoint.MoveKind == SurfaceMoveKind.Jump,
-                groundedOnCurrentSurface,
-                feetY,
-                activeWaypoint.FootY))
-            {
-                if (session.RecoveryReplans >= MaxRecoveryReplans)
-                {
-                    CompleteScenario(session, false,
-                        $"unexpected jump landings exhausted {session.RecoveryReplans} recovery replans");
-                    return;
-                }
-
-                session.RecoveryReplans++;
-                if (!Replan(session))
-                {
-                    CompleteScenario(session, false,
-                        $"replan after unexpected jump landing failed: {session.RouteDiagnostic}");
-                    return;
-                }
-            }
-        }
-
         float currentWaypointDistance = GetActiveWaypointDistance(session, player);
-            if (session.WaypointIndex != session.LastProgressWaypointIndex ||
-                GenuineClientSteering.IsMeaningfulWaypointProgress(
-                    session.LastBestWaypointDistance, currentWaypointDistance))
-            {
-                session.LastProgressWaypointIndex = session.WaypointIndex;
-                session.LastBestWaypointDistance = currentWaypointDistance;
-                session.LastProgressTick = session.ScenarioTicks;
-                session.LastProgressX = centerX;
-                session.LastProgressY = feetY;
-                session.RecoveryReplans = 0;
-            }
-            else if (session.ScenarioTicks - session.LastProgressTick >= StuckTickLimit)
-            {
-                if (session.RecoveryReplans >= MaxRecoveryReplans)
-                {
-                    CompleteScenario(session, false,
-                        $"physical traversal stalled after {session.RecoveryReplans} recovery replans");
-                    return;
-                }
-
-                session.RecoveryReplans++;
-                if (!Replan(session))
-                {
-                    CompleteScenario(session, false,
-                        $"route recovery failed: {session.RouteDiagnostic}");
-                    return;
-                }
-
-                session.LastProgressTick = session.ScenarioTicks;
-                session.LastProgressX = centerX;
-                session.LastProgressY = feetY;
+        if (session.WaypointIndex != session.LastProgressWaypointIndex ||
+            GenuineClientSteering.IsMeaningfulWaypointProgress(
+                session.LastBestWaypointDistance, currentWaypointDistance))
+        {
+            session.LastProgressWaypointIndex = session.WaypointIndex;
+            session.LastBestWaypointDistance = currentWaypointDistance;
+            session.LastProgressTick = session.ScenarioTicks;
+            session.LastProgressX = centerX;
+            session.LastProgressY = feetY;
         }
 
         if (session.ScenarioTicks >= scenario.TickLimit)
             CompleteScenario(session, false, $"timed out after {scenario.TickLimit} real engine ticks");
+    }
+
+    private static MobilityFrame CreateMobilityFrame(
+        Scenario scenario,
+        Session session,
+        Player player,
+        int waypointIndex,
+        SurfaceWaypoint? waypoint,
+        float footYBeforeUpdate,
+        AdapterInput input,
+        bool groundedBeforeUpdate,
+        bool groundedAfterUpdate,
+        string recoveryDiagnostic)
+    {
+        float? waypointCenterX = waypoint?.CenterX;
+        float? waypointFootY = waypoint?.FootY;
+        float? waypointDistance = null;
+        if (waypoint != null)
+        {
+            float dx = waypoint.CenterX - (player.position.X + player.width * 0.5f);
+            float dy = waypoint.FootY - player.height * 0.5f -
+                       (player.position.Y + player.height * 0.5f);
+            waypointDistance = MathF.Sqrt(dx * dx + dy * dy);
+        }
+
+        return new MobilityFrame(
+            scenario.Id,
+            session.ScenarioTicks,
+            footYBeforeUpdate,
+            player.position.X,
+            player.position.Y,
+            player.velocity.X,
+            player.velocity.Y,
+            input.Left,
+            input.Right,
+            input.Up,
+            input.Down,
+            input.Jump,
+            groundedBeforeUpdate,
+            groundedAfterUpdate,
+            waypointIndex,
+            waypointCenterX,
+            waypointFootY,
+            waypoint?.MoveKind.ToString(),
+            waypointDistance,
+            recoveryDiagnostic,
+            session.GoalX,
+            session.GoalY);
     }
 
     private static AdapterInput GetNextInput(Session session)
@@ -1333,6 +1430,8 @@ internal static class MobilityTestRunner
                 break;
 
             session.WaypointIndex++;
+            session.RecoveryReplans = 0;
+            session.JumpFlightObserved = false;
         }
 
         // Long routes are returned as bounded intermediate segments. Replan
@@ -1527,6 +1626,7 @@ internal static class MobilityTestRunner
         }
 
         session.Waypoints = route.Waypoints.ToList();
+        session.RouteSignature = CalculateRouteSignature(session.Waypoints);
         session.WaypointIndex = 0;
         session.ExpandedNodes = route.ExpandedNodes;
         session.RoutePathTrace = route.PathTrace;
@@ -1535,7 +1635,6 @@ internal static class MobilityTestRunner
         session.LastBestWaypointDistance = session.Waypoints.Count > 0
             ? GetActiveWaypointDistance(session, player)
             : float.PositiveInfinity;
-        session.SteeringMemory = new GenuineSteeringMemory(DateTime.MinValue, false, false, DateTime.MinValue);
         return true;
     }
 
@@ -1608,7 +1707,33 @@ internal static class MobilityTestRunner
     }
 
     private static DateTime ScenarioTime(Session session)
-        => session.ScenarioStartUtc.AddTicks((long)session.ScenarioTicks * TimeSpan.TicksPerSecond / 60);
+        => ScenarioTimeForTick(session, session.ScenarioTicks);
+
+    private static DateTime ScenarioTimeForTick(Session session, int tick)
+        => session.ScenarioStartUtc.AddTicks((long)tick * TimeSpan.TicksPerSecond / 60);
+
+    private static ulong CalculateRouteSignature(IReadOnlyList<SurfaceWaypoint> route)
+    {
+        if (route.Count == 0)
+            return 0UL;
+
+        const ulong offsetBasis = 14695981039346656037UL;
+        const ulong prime = 1099511628211UL;
+        ulong hash = offsetBasis;
+        foreach (SurfaceWaypoint waypoint in route)
+        {
+            hash ^= (uint)(int)waypoint.MoveKind;
+            hash *= prime;
+            hash ^= unchecked((uint)BitConverter.SingleToInt32Bits(waypoint.CenterX));
+            hash *= prime;
+            hash ^= unchecked((uint)BitConverter.SingleToInt32Bits(waypoint.FootY));
+            hash *= prime;
+        }
+
+        hash ^= (uint)route.Count;
+        hash *= prime;
+        return hash == 0UL ? 1UL : hash;
+    }
 
     private static void ResetPlayer(Player player, float x, float y, float initialVelocityX = 0f)
     {
@@ -1970,6 +2095,18 @@ internal static class MobilityTestRunner
     {
         SetTile(Main.tile[x, y] ?? throw new InvalidOperationException($"null tile at ({x},{y})"), true);
         SetTileValue(Main.tile[x, y]!, "halfBrick", true);
+    }
+
+    private static void ClearTile(int x, int y)
+    {
+        if (!WorldGen.InWorld(x, y, 2))
+            throw new InvalidOperationException($"cannot clear recovery fixture tile outside the world at ({x},{y})");
+        ITile source = Main.tile[x, y]
+            ?? throw new InvalidOperationException($"null recovery fixture tile at ({x},{y})");
+        if (source is not Tile vanillaTile)
+            throw new InvalidOperationException(
+                $"tile provider returned {source.GetType().FullName}, which is not a vanilla Terraria.Tile");
+        vanillaTile.ClearEverything();
     }
 
     private static void SetTile(object tile, bool solid)
