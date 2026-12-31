@@ -43,6 +43,7 @@ internal static class Program
             ("unexpected jump landing requires a real flight and landing", TestUnexpectedJumpLandingDetection),
             ("recovery escalates on repeated routes and bounded attempts", TestRecoveryEscalation),
             ("persistent navigation learning and frontier novelty", TestNavigationLearning),
+            ("failed route edges trigger bounded, directional detours", TestNavigationTransitionLearning),
             ("work-order interruption policy", TestWorkInterruptionPolicy),
             ("hotbar selection policy", TestHotbarSelectionPolicy)
         };
@@ -1038,6 +1039,91 @@ internal static class Program
                 .GetLandingCostAdjustment(240f, 400f, "Jump", now);
             Require(otherWorldAdjustment == 0f,
                 "a saved world map must not leak into a different world");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void TestNavigationTransitionLearning()
+    {
+        DateTime now = new(2026, 12, 31, 12, 0, 0, DateTimeKind.Utc);
+        const string world = "detour-world|4200x1200";
+        const float fromX = 160f;
+        const float fromY = 320f;
+        const float toX = 240f;
+        const float toY = 320f;
+
+        var store = new NavigationLearningStore(rootPath: null);
+        NavigationLearningSnapshot initial = store.GetSnapshot("bot-a", world);
+        Require(initial.GetTransitionCostAdjustment(
+                fromX, fromY, toX, toY, "Walk", now) == 0f,
+            "an unknown edge must not alter the initial route cost");
+
+        store.RecordTransitionOutcome(
+            "bot-a", world, fromX, fromY, toX, toY, "Walk",
+            success: false, utcNow: now);
+        NavigationLearningSnapshot failed = store.GetSnapshot("bot-a", world);
+        float failurePenalty = failed.GetTransitionCostAdjustment(
+            fromX, fromY, toX, toY, "Walk", now);
+        Require(failurePenalty >= 64f,
+            "a failed directed edge must receive a strong detour penalty");
+
+        Require(failed.GetTransitionCostAdjustment(
+                toX, toY, fromX, fromY, "Walk", now) == 0f,
+            "edge failure memory must preserve direction instead of blocking the reverse route");
+        Require(failed.GetTransitionCostAdjustment(
+                fromX, fromY, toX, toY, "Jump", now) == 0f,
+            "failure of one movement kind must not poison a different transition kind");
+        Require(failed.GetTransitionCostAdjustment(
+                float.NaN, fromY, toX, toY, "Walk", now) == 0f,
+            "invalid pose telemetry must never create a route penalty");
+
+        store.RecordTransitionOutcome(
+            "bot-a", world, fromX, fromY, toX, toY, "Walk",
+            success: false, utcNow: now.AddMinutes(1));
+        float repeatedFailurePenalty = store.GetSnapshot("bot-a", world)
+            .GetTransitionCostAdjustment(fromX, fromY, toX, toY, "Walk", now.AddMinutes(1));
+        Require(repeatedFailurePenalty > failurePenalty &&
+                repeatedFailurePenalty <= 160f,
+            "repeated failures must strengthen the penalty but remain bounded");
+
+        store.RecordTransitionOutcome(
+            "bot-a", world, fromX, fromY, toX, toY, "Walk",
+            success: true, utcNow: now.AddMinutes(2));
+        float recoveredPenalty = store.GetSnapshot("bot-a", world)
+            .GetTransitionCostAdjustment(fromX, fromY, toX, toY, "Walk", now.AddMinutes(2));
+        Require(recoveredPenalty < repeatedFailurePenalty,
+            "a verified successful traversal must reduce the learned failure penalty");
+
+        float expiredPenalty = failed.GetTransitionCostAdjustment(
+            fromX, fromY, toX, toY, "Walk", now.AddMinutes(46));
+        Require(expiredPenalty == 0f,
+            "a stale failed edge must become eligible again after the bounded 45-minute memory window");
+
+        Require(store.GetSnapshot("bot-b", world).GetTransitionCostAdjustment(
+                fromX, fromY, toX, toY, "Walk", now.AddMinutes(1)) == 0f &&
+                store.GetSnapshot("bot-a", "different-world").GetTransitionCostAdjustment(
+                    fromX, fromY, toX, toY, "Walk", now.AddMinutes(1)) == 0f,
+            "failed-edge memory must be isolated by bot identity and world identity");
+
+        string root = Path.Combine(
+            Path.GetTempPath(), "TerrariaBotTransitionTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var persistent = new NavigationLearningStore(root);
+            persistent.RecordTransitionOutcome(
+                "persisted", world, fromX, fromY, toX, toY, "Walk",
+                success: false, utcNow: now);
+            persistent.SaveAll();
+
+            var restored = new NavigationLearningStore(root);
+            float restoredPenalty = restored.GetSnapshot("persisted", world)
+                .GetTransitionCostAdjustment(fromX, fromY, toX, toY, "Walk", now);
+            Require(restoredPenalty >= 64f,
+                "failed transition memory must survive an atomic store reload");
         }
         finally
         {
