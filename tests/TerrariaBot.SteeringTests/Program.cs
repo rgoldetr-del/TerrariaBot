@@ -807,7 +807,7 @@ internal static class Program
             "an airborne waypoint must never overwrite the last safe surface");
 
         NavigationFrontierCandidate[] initialFrontiers = store.GetFrontierCandidates(
-            "bot-a", world, 100, 200).ToArray();
+            "bot-a", world, 100, 200, now).ToArray();
         Require(initialFrontiers.Length >= 60,
             "frontier planning must expose candidates in both directions and multiple height bands");
         Require(Math.Abs(Math.Abs(initialFrontiers[0].X - 100) - 28) == 0 &&
@@ -818,13 +818,13 @@ internal static class Program
         store.RecordFrontierAttempt(
             "bot-a", world, selected.X, selected.Y, routeFound: false, utcNow: now);
         NavigationFrontierCandidate[] afterFailure = store.GetFrontierCandidates(
-            "bot-a", world, 100, 200).ToArray();
+            "bot-a", world, 100, 200, now).ToArray();
         Require(afterFailure[0].X != selected.X || afterFailure[0].Y != selected.Y,
             "a recently unreachable frontier must be deprioritized");
 
         store.RecordFrontierVisited("bot-a", world, selected.X, selected.Y, now);
         NavigationFrontierCandidate[] afterVisit = store.GetFrontierCandidates(
-            "bot-a", world, 100, 200).ToArray();
+            "bot-a", world, 100, 200, now).ToArray();
         Require(afterVisit[0].X != selected.X || afterVisit[0].Y != selected.Y,
             "a completed frontier must be deprioritized on the next exploration decision");
 

@@ -190,8 +190,10 @@ internal sealed class NavigationLearningStore
     }
 
     internal IReadOnlyList<NavigationFrontierCandidate> GetFrontierCandidates(
-        string botName, string worldKey, int centerTileX, int centerTileY)
+        string botName, string worldKey, int centerTileX, int centerTileY,
+        DateTime? utcNow = null)
     {
+        DateTime now = utcNow ?? DateTime.UtcNow;
         lock (_gate)
         {
             NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
@@ -225,14 +227,14 @@ internal sealed class NavigationLearningStore
                             if (memory.LastAttemptUtc != DateTime.MinValue)
                             {
                                 double ageMinutes = Math.Max(0d,
-                                    (DateTime.UtcNow - memory.LastAttemptUtc).TotalMinutes);
+                                    (now - memory.LastAttemptUtc).TotalMinutes);
                                 if (ageMinutes < 5d)
                                     score += 500d * (1d - ageMinutes / 5d);
                             }
                             if (memory.LastVisitedUtc != DateTime.MinValue)
                             {
                                 double ageMinutes = Math.Max(0d,
-                                    (DateTime.UtcNow - memory.LastVisitedUtc).TotalMinutes);
+                                    (now - memory.LastVisitedUtc).TotalMinutes);
                                 if (ageMinutes < 120d)
                                     score += 1000d * (1d - ageMinutes / 120d);
                             }
