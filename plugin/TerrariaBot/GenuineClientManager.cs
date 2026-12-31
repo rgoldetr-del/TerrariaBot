@@ -72,8 +72,7 @@ internal static class GenuineClientManager
         internal long RouteLastFingerprintCheckUtcTicks;
         internal long RouteLastPlanUtcTicks;
         internal long RouteLastProgressUtcTicks;
-        internal float RouteStartCenterX;
-        internal float RouteStartFootY;
+        internal List<SurfaceRouteEdge>? RouteEdges;
         internal float RouteLastProgressX;
         internal float RouteLastProgressY;
         internal int RouteProgressWaypointIndex = -1;
@@ -1062,17 +1061,15 @@ internal static class GenuineClientManager
             {
                 string worldKey = NavigationLearning.WorldKey(
                     Main.worldName, Main.maxTilesX, Main.maxTilesY);
-                if (TryGetPlannedTransition(
-                    entry.Route, entry.RouteIndex,
-                    entry.RouteStartCenterX, entry.RouteStartFootY,
-                    out float fromCenterX, out float fromFootY,
-                    out SurfaceWaypoint transitionTarget))
+                if (TryGetWaypointTransition(
+                    entry.RouteEdges, waypoint,
+                    out SurfaceRouteEdge transition))
                 {
                     NavigationLearning.RecordTransitionOutcome(
                         entry.Name, worldKey,
-                        fromCenterX, fromFootY,
-                        transitionTarget.CenterX, transitionTarget.FootY,
-                        transitionTarget.MoveKind.ToString(), success: true);
+                        transition.FromCenterX, transition.FromFootY,
+                        transition.ToCenterX, transition.ToFootY,
+                        transition.MoveKind.ToString(), success: true);
                 }
 
                 NavigationLearning.RecordLandingOutcome(
@@ -1177,43 +1174,76 @@ internal static class GenuineClientManager
         return entry.Route != null;
     }
 
-    private static bool TryGetPlannedTransition(
-        IReadOnlyList<SurfaceWaypoint>? route,
-        int waypointIndex,
-        float routeStartCenterX,
-        float routeStartFootY,
-        out float fromCenterX,
-        out float fromFootY,
-        out SurfaceWaypoint destination)
+    private static bool TryGetWaypointTransition(
+        IReadOnlyList<SurfaceRouteEdge>? routeEdges,
+        SurfaceWaypoint waypoint,
+        out SurfaceRouteEdge transition)
     {
-        fromCenterX = routeStartCenterX;
-        fromFootY = routeStartFootY;
-        destination = default;
-        if (route == null || waypointIndex < 0 || waypointIndex >= route.Count)
+        transition = default;
+        if (routeEdges == null || routeEdges.Count == 0)
             return false;
 
-        int destinationIndex = waypointIndex;
-        if (route[destinationIndex].MoveKind == SurfaceMoveKind.RunUp)
+        for (int index = routeEdges.Count - 1; index >= 0; index--)
         {
-            // RunUp is a launch preparation for the following Jump edge, not a
-            // traversable landing of its own. Remember the underlying jump edge.
-            if (destinationIndex + 1 >= route.Count ||
-                route[destinationIndex + 1].MoveKind != SurfaceMoveKind.Jump)
-                return false;
-            destinationIndex++;
+            SurfaceRouteEdge candidate = routeEdges[index];
+            if (candidate.MoveKind == waypoint.MoveKind &&
+                Math.Abs(candidate.ToCenterX - waypoint.CenterX) <= 1f &&
+                Math.Abs(candidate.ToFootY - waypoint.FootY) <= 1f)
+            {
+                transition = candidate;
+                return true;
+            }
         }
 
-        destination = route[destinationIndex];
-        int sourceIndex = waypointIndex - 1;
-        if (sourceIndex >= 0 && route[sourceIndex].MoveKind == SurfaceMoveKind.RunUp)
-            sourceIndex--;
-        if (sourceIndex >= 0)
+        return false;
+    }
+
+    private static bool TryGetFailedRouteTransition(
+        IReadOnlyList<SurfaceRouteEdge>? routeEdges,
+        SurfaceWaypoint failedWaypoint,
+        float clientCenterX,
+        float clientFootY,
+        out SurfaceRouteEdge transition)
+    {
+        if (failedWaypoint.MoveKind is SurfaceMoveKind.Jump or
+            SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough or
+            SurfaceMoveKind.Climb &&
+            TryGetWaypointTransition(routeEdges, failedWaypoint, out transition))
+            return true;
+
+        transition = default;
+        if (routeEdges == null || routeEdges.Count == 0)
+            return false;
+
+        float bestDistanceSquared = float.PositiveInfinity;
+        bool found = false;
+        foreach (SurfaceRouteEdge candidate in routeEdges)
         {
-            fromCenterX = route[sourceIndex].CenterX;
-            fromFootY = route[sourceIndex].FootY;
+            float dx = candidate.ToCenterX - candidate.FromCenterX;
+            float dy = candidate.ToFootY - candidate.FromFootY;
+            float lengthSquared = dx * dx + dy * dy;
+            float projection = lengthSquared > 0.001f
+                ? Math.Clamp(
+                    ((clientCenterX - candidate.FromCenterX) * dx +
+                     (clientFootY - candidate.FromFootY) * dy) / lengthSquared,
+                    0f, 1f)
+                : 0f;
+            float nearestX = candidate.FromCenterX + dx * projection;
+            float nearestY = candidate.FromFootY + dy * projection;
+            float offsetX = nearestX - clientCenterX;
+            float offsetY = nearestY - clientFootY;
+            float distanceSquared = offsetX * offsetX + offsetY * offsetY;
+            // Prefer the later edge on exact node-boundary ties: it is the next
+            // transition the player would have entered, not the one just passed.
+            if (distanceSquared <= bestDistanceSquared + 0.01f)
+            {
+                bestDistanceSquared = distanceSquared;
+                transition = candidate;
+                found = true;
+            }
         }
 
-        return destination.MoveKind != SurfaceMoveKind.RunUp;
+        return found;
     }
 
     private static bool TryRecoverFromRouteFailure(
@@ -1241,18 +1271,16 @@ internal static class GenuineClientManager
         if ((cause is GenuineRecoveryCause.StalledWaypoint or
              GenuineRecoveryCause.FailedJumpTakeoff or
              GenuineRecoveryCause.UnexpectedJumpLanding) &&
-            TryGetPlannedTransition(
-                entry.Route, entry.RouteIndex,
-                entry.RouteStartCenterX, entry.RouteStartFootY,
-                out _, out _, out SurfaceWaypoint transitionTarget))
+            TryGetFailedRouteTransition(
+                entry.RouteEdges, failedWaypoint,
+                clientX + player.width * 0.5f, clientY + player.height,
+                out SurfaceRouteEdge failedTransition))
         {
-            // The next search starts from this exact observed pose, so the
-            // failure key must describe the live source, not the old route origin.
             NavigationLearning.RecordTransitionOutcome(
                 entry.Name, worldKey,
-                clientX + player.width * 0.5f, clientY + player.height,
-                transitionTarget.CenterX, transitionTarget.FootY,
-                transitionTarget.MoveKind.ToString(), success: false);
+                failedTransition.FromCenterX, failedTransition.FromFootY,
+                failedTransition.ToCenterX, failedTransition.ToFootY,
+                failedTransition.MoveKind.ToString(), success: false);
         }
 
         NavigationLearning.RecordLandingOutcome(
@@ -1522,8 +1550,6 @@ internal static class GenuineClientManager
     {
         float clientCenterX = clientX + player.width * 0.5f;
         float clientCenterY = clientY + player.height * 0.5f;
-        entry.RouteStartCenterX = clientCenterX;
-        entry.RouteStartFootY = clientY + player.height;
         int startX = (int)Math.Floor(clientCenterX / 16f);
         int startY = (int)Math.Floor(clientCenterY / 16f);
         float rangeX = approach
@@ -1542,6 +1568,7 @@ internal static class GenuineClientManager
         List<SurfaceWaypoint>? waypoints = result?.Waypoints.ToList();
 
         entry.Route = waypoints;
+        entry.RouteEdges = result?.TransitionEdges.ToList();
         entry.RouteSignature = CalculateRouteSignature(waypoints, kind, target);
         if (result == null)
         {
