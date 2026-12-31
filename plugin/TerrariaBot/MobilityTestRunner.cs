@@ -1143,28 +1143,29 @@ internal static class MobilityTestRunner
                     "mobility-test", frontierWorld,
                     originTileX, originTileY,
                     ScenarioTime(session).AddMinutes(1)).ToArray();
-            NavigationFrontierCandidate? nextFrontier = afterVisit
-                .Cast<NavigationFrontierCandidate?>()
-                .FirstOrDefault(candidate =>
-                    candidate.HasValue &&
-                    candidate.Value.X > originTileX &&
-                    candidate.Value.X != exploredFrontier.X &&
+            NavigationFrontierCandidate[] nextFrontiers = afterVisit
+                .Where(candidate =>
+                    candidate.X > originTileX &&
+                    candidate.X != exploredFrontier.X &&
                     Math.Sqrt(
-                        Math.Pow(candidate.Value.X - exploredFrontier.X, 2) +
-                        Math.Pow(candidate.Value.Y - exploredFrontier.Y, 2)) >= 18d);
-            if (!nextFrontier.HasValue)
+                        Math.Pow(candidate.X - exploredFrontier.X, 2) +
+                        Math.Pow(candidate.Y - exploredFrontier.Y, 2)) >= 18d)
+                .Take(1)
+                .ToArray();
+            if (nextFrontiers.Length == 0)
             {
                 CompleteScenario(session, false,
                     "frontier planner did not find an unvisited sector beyond the explored footprint");
                 return;
             }
 
-            session.GoalX = nextFrontier.Value.X * 16f + 8f;
-            session.GoalY = nextFrontier.Value.Y * 16f + 8f;
+            NavigationFrontierCandidate nextFrontier = nextFrontiers[0];
+            session.GoalX = nextFrontier.X * 16f + 8f;
+            session.GoalY = nextFrontier.Y * 16f + 8f;
             session.TerrainDiagnostic =
                 $"frontierOrigin=({originTileX},{originTileY}) " +
                 $"previouslyVisited=({exploredFrontier.X},{exploredFrontier.Y}) " +
-                $"selected=({nextFrontier.Value.X},{nextFrontier.Value.Y})";
+                $"selected=({nextFrontier.X},{nextFrontier.Y})";
         }
 
         if (scenario.SeedFailedFirstTransition)
