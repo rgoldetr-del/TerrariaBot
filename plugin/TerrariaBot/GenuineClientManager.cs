@@ -972,9 +972,6 @@ internal static class GenuineClientManager
                 targetCenterX: activeWaypoint.CenterX,
                 targetFootY: activeWaypoint.FootY);
 
-            DateTime lastProgressUtc = entry.RouteLastProgressUtcTicks > 0
-                ? new DateTime(entry.RouteLastProgressUtcTicks, DateTimeKind.Utc)
-                : DateTime.MinValue;
             if (entry.RouteIndex != entry.RouteProgressWaypointIndex)
             {
                 entry.RouteProgressWaypointIndex = entry.RouteIndex;
@@ -996,6 +993,11 @@ internal static class GenuineClientManager
                 }
             }
 
+            // Capture progress time only after refreshing it from this same live
+            // observation; otherwise a just-completed move could be classified as stale.
+            DateTime lastProgressUtc = entry.RouteLastProgressUtcTicks > 0
+                ? new DateTime(entry.RouteLastProgressUtcTicks, DateTimeKind.Utc)
+                : DateTime.MinValue;
             GenuineRecoveryCause recoveryCause = GenuineClientSteering.DetectRecoveryCause(
                 new GenuineRecoveryObservation(
                     MovementExpected: entry.RouteIndex < entry.Route.Count,
