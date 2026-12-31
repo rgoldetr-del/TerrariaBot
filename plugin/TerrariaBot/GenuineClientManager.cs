@@ -1247,9 +1247,11 @@ internal static class GenuineClientManager
                 out float fromCenterX, out float fromFootY,
                 out SurfaceWaypoint transitionTarget))
         {
+            // The next search starts from this exact observed pose, so the
+            // failure key must describe the live source, not the old route origin.
             NavigationLearning.RecordTransitionOutcome(
                 entry.Name, worldKey,
-                fromCenterX, fromFootY,
+                clientX + player.width * 0.5f, clientY + player.height,
                 transitionTarget.CenterX, transitionTarget.FootY,
                 transitionTarget.MoveKind.ToString(), success: false);
         }
