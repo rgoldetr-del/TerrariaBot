@@ -122,7 +122,7 @@ try {
         }
     }
     if ($botCommands -notmatch 'case "tasks"' -or
-        $botCommands -notmatch 'TASK\\|' -or
+        $botCommands -notmatch 'TASK\|' -or
         $botCommands -notmatch 'BrainHttp\.CurrentOrder' -or
         $botCommands -notmatch 'BrainHttp\.Tel') {
         throw 'The /bot tasks command must expose the current order and live genuine-client telemetry.'
