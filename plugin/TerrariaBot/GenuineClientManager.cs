@@ -949,7 +949,7 @@ internal static class GenuineClientManager
             bool lowerWalkDeparture = activeWaypoint.MoveKind == SurfaceMoveKind.Walk &&
                 GenuineClientSteering.ShouldWalkOffSupportForLowerWalkWaypoint(
                     walkWaypoint: true,
-                    grounded: groundedNow,
+                    grounded: groundedNow || previouslyGrounded,
                     currentCenterY: clientCenterY,
                     targetCenterY: waypointCenterY,
                     horizontalDelta: waypointDx);
