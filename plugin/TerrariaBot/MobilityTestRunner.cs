@@ -2801,6 +2801,41 @@ internal static class MobilityTestRunner
             reason = $"{reason}; recovery route did not contain a genuine Jump edge";
         }
 
+        if (scenario.RequireTripCheckpoint)
+        {
+            if (!session.NavigationMemory.TryGetTripProgress(
+                    "mobility-test", "stage6-trip-fixture",
+                    out NavigationTripProgress tripProgress))
+            {
+                passed = false;
+                reason = $"{reason}; long-trip progress record was lost";
+            }
+            else if (passed &&
+                (tripProgress.CompletedSegments < 1 ||
+                 tripProgress.ConfirmedWaypoints < 1 ||
+                 session.TripCheckpointCount < 1 ||
+                 tripProgress.BestDistancePixels > tripProgress.StartDistancePixels - 64f))
+            {
+                passed = false;
+                reason = $"{reason}; expected a persisted segment checkpoint and monotonic goal progress " +
+                         $"(segments={tripProgress.CompletedSegments}, waypoints={tripProgress.ConfirmedWaypoints}, " +
+                         $"best={tripProgress.BestDistancePixels:0.0}/{tripProgress.StartDistancePixels:0.0})";
+            }
+
+            if (session.NavigationMemory.TryGetTripProgress(
+                    "mobility-test", "stage6-trip-fixture",
+                    out NavigationTripProgress tripTelemetry))
+            {
+                session.TerrainDiagnostic +=
+                    $" tripStart={tripTelemetry.StartDistancePixels:0.0}" +
+                    $" tripBest={tripTelemetry.BestDistancePixels:0.0}" +
+                    $" tripWaypoints={tripTelemetry.ConfirmedWaypoints}" +
+                    $" tripSegments={tripTelemetry.CompletedSegments}" +
+                    $" tripReplans={tripTelemetry.ReplanCount}" +
+                    $" runnerCheckpoints={session.TripCheckpointCount}";
+            }
+        }
+
         ScenarioResult result = new(
             scenario.Id,
             scenario.Seed,
