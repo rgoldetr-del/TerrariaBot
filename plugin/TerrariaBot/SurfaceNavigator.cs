@@ -414,6 +414,73 @@ internal static class SurfaceNavigator
             startedAirborne, intermediateSegment, string.Join(";", pathTrace), map);
     }
 
+    internal static bool TryFindSafeRecoveryRoute(
+        Player player,
+        float clientX,
+        float clientY,
+        float velocityX,
+        float velocityY,
+        IReadOnlyList<NavigationSafeSpot> safeSpots,
+        NavigationLearningSnapshot? learning,
+        out NavigationSafeSpot selectedSpot,
+        out Point selectedTarget,
+        out SurfaceRouteResult? selectedRoute,
+        out string diagnostic)
+    {
+        selectedSpot = default;
+        selectedTarget = default;
+        selectedRoute = null;
+        diagnostic = "no remembered safe surface is currently reachable";
+        if (player == null || safeSpots == null || safeSpots.Count == 0 ||
+            !float.IsFinite(clientX) || !float.IsFinite(clientY) ||
+            !float.IsFinite(velocityX) || !float.IsFinite(velocityY))
+            return false;
+
+        float currentCenterX = clientX + player.width * 0.5f;
+        float currentFootY = clientY + player.height;
+        var attempted = new HashSet<(int X, int Y)>();
+        var failures = new List<string>();
+
+        foreach (NavigationSafeSpot safeSpot in safeSpots.Take(16))
+        {
+            if (!float.IsFinite(safeSpot.CenterX) || !float.IsFinite(safeSpot.FootY) ||
+                safeSpot.UpdatedUtc == DateTime.MinValue)
+                continue;
+            if (Math.Abs(safeSpot.CenterX - currentCenterX) <= 28f &&
+                Math.Abs(safeSpot.FootY - currentFootY) <= 40f)
+                continue;
+
+            int tileX = (int)Math.Floor((safeSpot.CenterX - 8f) / 16f);
+            int tileY = (int)Math.Floor(
+                (safeSpot.FootY - player.height * 0.5f - 8f) / 16f);
+            if (!attempted.Add((tileX, tileY)) ||
+                !WorldGen.InWorld(tileX, tileY, 4))
+                continue;
+
+            SurfaceRouteResult? route = FindRoute(
+                player, clientX, clientY, velocityX, velocityY,
+                tileX * 16f + 8f, tileY * 16f + 8f,
+                28f, 40f, out string routeDiagnostic, learning);
+            if (route != null)
+            {
+                selectedSpot = safeSpot;
+                selectedTarget = new Point(tileX, tileY);
+                selectedRoute = route;
+                diagnostic = $"selected remembered safe surface ({safeSpot.CenterX:0.0},{safeSpot.FootY:0.0}) " +
+                             $"successes={safeSpot.Successes} failures={safeSpot.Failures} " +
+                             $"checked={attempted.Count}";
+                return true;
+            }
+
+            if (failures.Count < 4)
+                failures.Add($"({tileX},{tileY}):{routeDiagnostic}");
+        }
+
+        if (failures.Count > 0)
+            diagnostic = "no reachable remembered safe surface; " + string.Join(" | ", failures);
+        return false;
+    }
+
     internal static bool HasWorldChanged(
         int minX, int minY, int maxX, int maxY, ulong expectedFingerprint)
     {
