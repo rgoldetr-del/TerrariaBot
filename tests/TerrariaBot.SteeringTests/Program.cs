@@ -19,6 +19,7 @@ internal static class Program
             ("jump requires a planned edge and releases at apex", TestJumpLifecycle),
             ("jump trajectory height, apex release and landing validation", TestJumpMotionValidation),
             ("fall takeoff, drop-through pulse and grounded landing validation", TestFallMotionValidation),
+            ("consecutive platform drops preserve the landing cooldown", TestDropThroughCooldown),
             ("jump may launch from verified rope contact", TestRopeJumpEligibility),
             ("jump safety timeout", TestJumpSafetyTimeout),
             ("run-up launch window", TestRunUpLaunchWindow),
@@ -320,6 +321,21 @@ internal static class Program
         JumpMotionResult missedTakeoff = GenuineClientSteering.ValidateJumpMotionSequence(noTakeoff, 1, 95f, 110f, true, true);
         Require(!missedTakeoff.Passed && missedTakeoff.Diagnostic.Contains("no grounded-to-airborne", StringComparison.Ordinal),
             "a Jump key without a real takeoff transition must fail");
+    }
+
+    private static void TestDropThroughCooldown()
+    {
+        Require(GenuineClientSteering.DropThroughPulseDurationTicks == 2,
+            "a drop-through pulse must remain a short two-tick input");
+        Require(GenuineClientSteering.DropThroughCooldownTicks == 54 &&
+                GenuineClientSteering.DropThroughRetryDelay == TimeSpan.FromMilliseconds(900),
+            "the test runner's 54 ticks and live controller's 900 ms must represent the same retry delay");
+
+        const int firstPulseTick = 1;
+        const int firstLandingTick = 19;
+        int nextPulseTick = firstPulseTick + GenuineClientSteering.DropThroughCooldownTicks;
+        Require(nextPulseTick == 55 && nextPulseTick > firstLandingTick,
+            "the next pulse must not be sent immediately after the first platform landing");
     }
 
     private static void TestFallMotionValidation()

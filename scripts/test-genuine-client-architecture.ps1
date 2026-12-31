@@ -105,6 +105,17 @@ try {
     }
 
     $mobilityRunner = Get-Content 'plugin/TerrariaBot/MobilityTestRunner.cs' -Raw
+    $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
+    $clientManager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
+    if ($mobilityRunner -notmatch 'GenuineClientSteering\.DropThroughPulseDurationTicks' -or
+        $mobilityRunner -notmatch 'GenuineClientSteering\.DropThroughCooldownTicks' -or
+        $steering -notmatch 'DropThroughPulseDurationTicks = 2' -or
+        $steering -notmatch 'DropThroughCooldownTicks = 54' -or
+        $steering -notmatch 'DropThroughRetryDelay = TimeSpan\.FromMilliseconds\(900\)' -or
+        $clientManager -notmatch 'entry\.NextDropUtc = now \+ GenuineClientSteering\.DropThroughRetryDelay' -or
+        $clientManager -match 'if \(waypoint\.MoveKind == SurfaceMoveKind\.DropThrough\)\s*entry\.NextDropUtc = DateTime\.MinValue') {
+        throw 'Successive platform drops must preserve the shared 900 ms retry cooldown in the live controller and engine runner.'
+    }
     if ($mobilityRunner -notmatch 'private static IEnumerable<FieldInfo> GetInstanceFields\(Type type\)' -or
         $mobilityRunner -notmatch 'BindingFlags\.DeclaredOnly' -or
         $mobilityRunner -notmatch 'current = current\.BaseType') {

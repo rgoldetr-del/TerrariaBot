@@ -984,9 +984,10 @@ internal static class GenuineClientManager
                 ? GetRouteWaypointDistance(entry.Route[entry.RouteIndex],
                     clientCenterX, clientCenterY, player.height)
                 : float.PositiveInfinity;
+            // Keep NextDropUtc across consecutive DropThrough waypoints. Clearing
+            // it here causes the next Down+Jump to be sent on the first landing
+            // frame, which vanilla 1.4.6.2 can interpret as an ordinary jump.
             entry.DropPulseUntilUtc = DateTime.MinValue;
-            if (waypoint.MoveKind == SurfaceMoveKind.DropThrough)
-                entry.NextDropUtc = DateTime.MinValue;
         }
 
         if (entry.RouteIndex >= entry.Route.Count)
@@ -1202,7 +1203,7 @@ internal static class GenuineClientManager
             if (grounded && now >= entry.NextDropUtc)
             {
                 entry.DropPulseUntilUtc = now + TimeSpan.FromMilliseconds(140);
-                entry.NextDropUtc = now + TimeSpan.FromMilliseconds(900);
+                entry.NextDropUtc = now + GenuineClientSteering.DropThroughRetryDelay;
             }
 
             AdapterInput fallInput = SteerToward(

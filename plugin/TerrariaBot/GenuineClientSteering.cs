@@ -47,6 +47,13 @@ internal static class GenuineClientSteering
 {
     private static readonly TimeSpan JumpRetryDelay = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan JumpSafetyTimeout = TimeSpan.FromMilliseconds(900);
+
+    // Consecutive one-way-platform drops must preserve the same cooldown in
+    // the live controller and the vanilla-engine mobility runner.
+    internal const int DropThroughPulseDurationTicks = 2;
+    internal const int DropThroughCooldownTicks = 54;
+    internal static readonly TimeSpan DropThroughRetryDelay = TimeSpan.FromMilliseconds(900);
+
     internal const float MinimumRunUpLaunchSpeed = 2.5f;
     internal const float RunUpLaunchTolerancePixels = 18f;
 
