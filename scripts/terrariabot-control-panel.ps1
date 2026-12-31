@@ -6,6 +6,29 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
+$script:StartupLogPath = Join-Path $env:TEMP 'TerrariaBot-panel-startup.log'
+trap {
+    $fatalText = $_.Exception.ToString()
+    try {
+        $stamp = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss.fff'
+        [System.IO.File]::AppendAllText(
+            $script:StartupLogPath,
+            "[$stamp] FATAL PANEL STARTUP: " + $fatalText + [Environment]::NewLine + [Environment]::NewLine,
+            [System.Text.Encoding]::UTF8)
+    } catch { }
+    try {
+        [System.Windows.Forms.MessageBox]::Show(
+            ('Не удалось открыть панель TerrariaBot.' + [Environment]::NewLine + [Environment]::NewLine + $fatalText + [Environment]::NewLine + [Environment]::NewLine + 'Журнал ошибки: ' + $script:StartupLogPath),
+            'Ошибка запуска TerrariaBot',
+            [System.Windows.Forms.MessageBoxButtons]::OK,
+            [System.Windows.Forms.MessageBoxIcon]::Error
+        ) | Out-Null
+    } catch {
+        try { [Console]::Error.WriteLine($fatalText) } catch { }
+    }
+    break
+}
+
 $script:ProjectRoot = Split-Path -Parent $PSScriptRoot
 $script:ServerRoot = Join-Path $script:ProjectRoot 'vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0'
 $script:ServerExe = Join-Path $script:ServerRoot 'TShock.Server.exe'
@@ -1093,10 +1116,14 @@ $tabs = New-Object System.Windows.Forms.TabControl
 $tabs.Location = New-Object System.Drawing.Point(12, 82)
 $tabs.Size = New-Object System.Drawing.Size(1080, 735)
 $tabs.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
-$overviewPage = New-Object System.Windows.Forms.TabPage('Обзор')
-$consolePage = New-Object System.Windows.Forms.TabPage('Консоль TShock')
-$tasksPage = New-Object System.Windows.Forms.TabPage('Задачи бота')
-$logsPage = New-Object System.Windows.Forms.TabPage('Логи')
+$overviewPage = New-Object System.Windows.Forms.TabPage
+$overviewPage.Text = 'Обзор'
+$consolePage = New-Object System.Windows.Forms.TabPage
+$consolePage.Text = 'Консоль TShock'
+$tasksPage = New-Object System.Windows.Forms.TabPage
+$tasksPage.Text = 'Задачи бота'
+$logsPage = New-Object System.Windows.Forms.TabPage
+$logsPage.Text = 'Логи'
 [void]$tabs.TabPages.Add($overviewPage)
 [void]$tabs.TabPages.Add($consolePage)
 [void]$tabs.TabPages.Add($tasksPage)
