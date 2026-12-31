@@ -1328,7 +1328,7 @@ $sendButton.Add_Click({
     $message = [regex]::Replace($message, '[\r\n]+', ' ')
     if ($message.Length -gt 180) { $message = $message.Substring(0, 180) }
     if (Send-ServerCommand ("bt ask " + $message)) {
-        Add-PanelLog 'Текст передан в чат-обработчик от имени подключённого игрока.'
+        Add-PanelLog 'Команда чат-обработчика отправлена TShock; ожидаю результат.'
         $script:ChatInput.Clear()
     }
     }
@@ -1363,142 +1363,7 @@ $stopTaskButton.Add_Click({
     $row = $script:TaskGrid.SelectedRows[0]
     $index = [string]$row.Cells['Index'].Value
     $name = [string]$row.Cells['Name'].Value
-    if ($index -match '^\d+$timer = New-Object System.Windows.Forms.Timer
-$timer.Interval = 1000
-$timer.Add_Tick({
-    try {
-    Read-NewLogLines -Path $script:ServerLogPath -Position ([ref]$script:ServerLogPosition) -Prefix '[TShock]'
-    Read-NewLogLines -Path $script:LlmLogPath -Position ([ref]$script:LlmLogPosition) -Prefix '[LLM]'
-
-    if ($script:ExternalServerProcess -and -not (Test-ProcessRunning $script:ExternalServerProcess)) {
-        if ($script:ExternalServerInstanceKey) {
-            $script:RetiredExternalServerInstances[$script:ExternalServerInstanceKey] = $true
-        }
-        Add-PanelLog 'Подхваченный TShock завершился.'
-        try { $script:ExternalServerProcess.Dispose() } catch { }
-        $script:ExternalServerProcess = $null
-        $script:ExternalServerInstanceKey = $null
-        $script:ExternalServerVerified = $false
-        $script:ExternalServerRestToken = $null
-        $script:ExternalServerRestPort = 7878
-        $script:ServerReady = $false
-    }
-    if (-not (Test-ProcessRunning $script:ServerProcess) -and -not (Test-ProcessRunning $script:ExternalServerProcess)) {
-        [void](Get-ExternalTShockProcess)
-    }
-
-    if ($script:ServerProcess -and $script:ServerProcess.HasExited) {
-        Add-PanelLog "TShock завершился с кодом $($script:ServerProcess.ExitCode)."
-        try { $script:ServerProcess.Dispose() } catch { }
-        $script:ServerProcess = $null
-        Release-TShockStartLease
-        $script:ServerRestToken = $null
-        $script:ServerRestPort = 7878
-        $script:ServerReady = $false
-        $script:BotName = $null
-        $script:BotPending = $false
-        $script:BotClientJoined = $false
-        $script:StopBotWhenStarted = $false
-        Set-CheckState $script:TShockCheck $false
-        Set-CheckState $script:BotCheck $false
-    }
-    $llmReady = Test-LlmHealth
-    if ($llmReady) {
-        if (-not (Test-ProcessRunning $script:LlmProcess) -and -not $script:ExternalLlm) {
-            $adoptedLlm = Find-ProjectLlmProcess
-            if ($adoptedLlm) {
-                $script:LlmProcess = $adoptedLlm
-                Add-PanelLog "Найдена LLM этого проекта из предыдущей сессии, PID=$($adoptedLlm.Id)."
-            }
-            else {
-                $script:ExternalLlm = $true
-                Add-PanelLog 'На порту 8080 работает LLM неизвестного процесса; панель не будет его завершать.'
-            }
-        }
-        if (-not $script:LlmCheck.Checked) { Set-CheckState $script:LlmCheck $true }
-    }
-    elseif ($script:LlmCheck.Checked -and -not (Test-ProcessRunning $script:LlmProcess) -and -not $script:ExternalLlm) {
-        Set-CheckState $script:LlmCheck $false
-    }
-
-    $externalServerRunning = Test-ProcessRunning $script:ExternalServerProcess
-    $script:BotCheck.Enabled = $script:ServerReady -and [bool](Get-ActiveTShockRestSettings)
-    $serverText = if (Test-ProcessRunning $script:ServerProcess) { if ($script:ServerReady) { 'готов' } else { 'загружается' } } elseif ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'подхвачен, REST доступен' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'старый запуск без REST' } elseif ($externalServerRunning) { 'процесс не проверен' } else { 'выключен' }
-    $botText = if ($script:BotName -and $script:BotClientJoined) { "подключён ($($script:BotName))" } elseif ($script:BotName) { "клиент запускается ($($script:BotName))" } elseif ($script:BotPending) { 'запуск...' } else { 'выключен' }
-    $llmText = if ($llmReady) { 'готова' } elseif (Test-ProcessRunning $script:LlmProcess) { 'загружается' } else { 'выключена' }
-    $serverToggleState = if ($externalServerRunning) { 'On' } elseif (-not (Test-ProcessRunning $script:ServerProcess)) { 'Off' } elseif ($script:ServerReady) { 'On' } else { 'Starting' }
-    $serverToggleCaption = if ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'TShock · ПОДХВАЧЕН' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'TShock · СТАРЫЙ ЗАПУСК' } elseif ($externalServerRunning) { 'TShock · НЕ ПРОВЕРЕН' } else { 'TShock · 127.0.0.1:7777' }
-    $botToggleState = if ($script:BotPending -or ($script:BotName -and -not $script:BotClientJoined)) { 'Starting' } elseif ($script:BotName) { 'On' } else { 'Off' }
-    $llmToggleState = if ($llmReady) { 'On' } elseif (Test-ProcessRunning $script:LlmProcess) { 'Starting' } else { 'Off' }
-    $llmToggleCaption = if ($script:ExternalLlm) { 'LLM · НЕ ПРОВЕРЕНА' } else { 'LLM · Qwen 3B · :8080' }
-    Set-ToggleVisual $script:TShockCheck $serverToggleCaption $serverToggleState
-    Set-ToggleVisual $script:BotCheck 'Игровой бот · /bot add' $botToggleState
-    Set-ToggleVisual $script:LlmCheck $llmToggleCaption $llmToggleState
-    $script:StatusLabel.Text = "TShock: $serverText    Бот: $botText    LLM: $llmText"
-    }
-    catch {
-        $failure = $_.Exception.ToString()
-        Add-PanelLog "Ошибка обновления панели: $($_.Exception.Message)"
-        try {
-            [System.IO.File]::AppendAllText($script:PanelLogPath, $failure + [Environment]::NewLine, $script:Utf8NoBom)
-        } catch { }
-    }
-})
-
-$script:Form.Add_FormClosed({
-    param($sender, $eventArgs)
-    Write-PanelDiagnostic "FORM CLOSED event reason=$($eventArgs.CloseReason)"
-})
-$script:Form.Add_FormClosing({
-    param($sender, $eventArgs)
-    Write-PanelDiagnostic "FORM CLOSING event reason=$($eventArgs.CloseReason)"
-    if ($script:Closing) { return }
-    $choice = [System.Windows.Forms.MessageBox]::Show(
-        $script:Form,
-        'Остановить игрового бота, LLM и TShock? Сервер завершится через REST с сохранением мира.',
-        'Закрытие TerrariaBot',
-        [System.Windows.Forms.MessageBoxButtons]::YesNoCancel,
-        [System.Windows.Forms.MessageBoxIcon]::Question
-    )
-    if ($choice -ne [System.Windows.Forms.DialogResult]::Yes) {
-        $eventArgs.Cancel = $true
-        return
-    }
-    $timer.Stop()
-    if (-not (Stop-AllComponents)) {
-        [System.Windows.Forms.MessageBox]::Show($script:Form, 'TShock ещё работает. Панель оставлена открытой, чтобы не прерывать сохранение мира.', 'TShock ещё работает', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
-        $eventArgs.Cancel = $true
-        $timer.Start()
-        return
-    }
-    $script:Closing = $true
-})
-
-Add-PanelLog "SESSION START: id=$($script:PanelSessionId) powershellPid=$PID processLogSink=$($script:ProcessLogSinkAvailable)"
-Add-PanelLog 'Панель готова. Сначала включи TShock; бот станет доступен после загрузки мира и плагина.'
-Add-PanelLog "Полный журнал панели: $($script:PanelLogPath)"
-$timer.Start()
-try {
-    [void][System.Windows.Forms.Application]::Run($script:Form)
-    Write-PanelDiagnostic "APPLICATION RUN RETURNED: formDisposed=$($script:Form.IsDisposed) closingFlag=$($script:Closing)"
-    if (-not $script:Closing) {
-        Add-PanelLog 'ПРЕДУПРЕЖДЕНИЕ: цикл интерфейса завершился без штатного закрытия панели.'
-    }
-}
-catch {
-    $failure = $_.Exception.ToString()
-    Write-PanelDiagnostic "FATAL APPLICATION RUN ERROR: $failure"
-    try {
-        [System.IO.File]::AppendAllText($script:PanelLogPath, "FATAL: $failure" + [Environment]::NewLine, $script:Utf8NoBom)
-    } catch { }
-    [System.Windows.Forms.MessageBox]::Show(
-        "Панель столкнулась с критической ошибкой. Компоненты могли продолжить работу.`r`nЖурнал: $($script:PanelLogPath)`r`n`r`n$($_.Exception.Message)",
-        'Ошибка TerrariaBot',
-        [System.Windows.Forms.MessageBoxButtons]::OK,
-        [System.Windows.Forms.MessageBoxIcon]::Error
-    ) | Out-Null
-}
- -and [int]$index -ge 0) {
+    if ($index -match '^\d+$' -and [int]$index -ge 0) {
         [void](Send-ServerCommand ("bt idle " + $index) 'general')
     }
     elseif ($name) {
@@ -1564,9 +1429,6 @@ $timer.Add_Tick({
         $script:ExternalServerRestPort = 7878
         $script:ServerReady = $false
     }
-    if (-not (Test-ProcessRunning $script:ServerProcess) -and -not (Test-ProcessRunning $script:ExternalServerProcess)) {
-        [void](Get-ExternalTShockProcess)
-    }
 
     if ($script:ServerProcess -and $script:ServerProcess.HasExited) {
         Add-PanelLog "TShock завершился с кодом $($script:ServerProcess.ExitCode)."
@@ -1583,39 +1445,51 @@ $timer.Add_Tick({
         Set-CheckState $script:TShockCheck $false
         Set-CheckState $script:BotCheck $false
     }
-    $llmReady = Test-LlmHealth
-    if ($llmReady) {
-        if (-not (Test-ProcessRunning $script:LlmProcess) -and -not $script:ExternalLlm) {
-            $adoptedLlm = Find-ProjectLlmProcess
-            if ($adoptedLlm) {
-                $script:LlmProcess = $adoptedLlm
-                Add-PanelLog "Найдена LLM этого проекта из предыдущей сессии, PID=$($adoptedLlm.Id)."
-            }
-            else {
-                $script:ExternalLlm = $true
-                Add-PanelLog 'На порту 8080 работает LLM неизвестного процесса; панель не будет его завершать.'
-            }
+    if ($null -eq $script:LlmHealthTask -and [DateTime]::UtcNow -ge $script:NextLlmHealthCheckUtc) {
+        $script:LlmHealthTask = [TerrariaBotPanelAsyncHttp]::GetAsync('http://127.0.0.1:8080/health', 650)
+        $script:NextLlmHealthCheckUtc = [DateTime]::UtcNow.AddSeconds(3)
+    }
+    if ($script:LlmHealthTask -and $script:LlmHealthTask.IsCompleted) {
+        try {
+            $healthResult = $script:LlmHealthTask.GetAwaiter().GetResult()
+            $script:LlmHealthReady = $healthResult.StatusCode -ge 200 -and $healthResult.StatusCode -lt 300
         }
-        if (-not $script:LlmCheck.Checked) { Set-CheckState $script:LlmCheck $true }
+        catch { $script:LlmHealthReady = $false }
+        $script:LlmHealthTask = $null
+        if ($script:LlmHealthReady -and -not (Test-ProcessRunning $script:LlmProcess) -and -not $script:ExternalLlm) {
+            $script:ExternalLlm = $true
+            Add-PanelLog 'На :8080 отвечает LLM; процесс не привязан к этой панели.'
+        }
+        if ($script:LlmHealthReady -and -not $script:LlmCheck.Checked) {
+            Set-CheckState $script:LlmCheck $true
+        }
+        elseif (-not $script:LlmHealthReady -and $script:LlmCheck.Checked -and
+                -not (Test-ProcessRunning $script:LlmProcess) -and -not $script:ExternalLlm) {
+            Set-CheckState $script:LlmCheck $false
+        }
     }
-    elseif ($script:LlmCheck.Checked -and -not (Test-ProcessRunning $script:LlmProcess) -and -not $script:ExternalLlm) {
-        Set-CheckState $script:LlmCheck $false
-    }
+    Complete-PanelHttpRequests
+    Flush-PanelLogQueue
 
     $externalServerRunning = Test-ProcessRunning $script:ExternalServerProcess
     $script:BotCheck.Enabled = $script:ServerReady -and [bool](Get-ActiveTShockRestSettings)
     $serverText = if (Test-ProcessRunning $script:ServerProcess) { if ($script:ServerReady) { 'готов' } else { 'загружается' } } elseif ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'подхвачен, REST доступен' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'старый запуск без REST' } elseif ($externalServerRunning) { 'процесс не проверен' } else { 'выключен' }
     $botText = if ($script:BotName -and $script:BotClientJoined) { "подключён ($($script:BotName))" } elseif ($script:BotName) { "клиент запускается ($($script:BotName))" } elseif ($script:BotPending) { 'запуск...' } else { 'выключен' }
-    $llmText = if ($llmReady) { 'готова' } elseif (Test-ProcessRunning $script:LlmProcess) { 'загружается' } else { 'выключена' }
+    $llmText = if ($script:LlmHealthReady) { 'готова' } elseif (Test-ProcessRunning $script:LlmProcess) { 'загружается' } else { 'выключена' }
     $serverToggleState = if ($externalServerRunning) { 'On' } elseif (-not (Test-ProcessRunning $script:ServerProcess)) { 'Off' } elseif ($script:ServerReady) { 'On' } else { 'Starting' }
     $serverToggleCaption = if ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'TShock · ПОДХВАЧЕН' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'TShock · СТАРЫЙ ЗАПУСК' } elseif ($externalServerRunning) { 'TShock · НЕ ПРОВЕРЕН' } else { 'TShock · 127.0.0.1:7777' }
     $botToggleState = if ($script:BotPending -or ($script:BotName -and -not $script:BotClientJoined)) { 'Starting' } elseif ($script:BotName) { 'On' } else { 'Off' }
-    $llmToggleState = if ($llmReady) { 'On' } elseif (Test-ProcessRunning $script:LlmProcess) { 'Starting' } else { 'Off' }
+    $llmToggleState = if ($script:LlmHealthReady) { 'On' } elseif (Test-ProcessRunning $script:LlmProcess) { 'Starting' } else { 'Off' }
     $llmToggleCaption = if ($script:ExternalLlm) { 'LLM · НЕ ПРОВЕРЕНА' } else { 'LLM · Qwen 3B · :8080' }
     Set-ToggleVisual $script:TShockCheck $serverToggleCaption $serverToggleState
     Set-ToggleVisual $script:BotCheck 'Игровой бот · /bot add' $botToggleState
     Set-ToggleVisual $script:LlmCheck $llmToggleCaption $llmToggleState
     $script:StatusLabel.Text = "TShock: $serverText    Бот: $botText    LLM: $llmText"
+    if ($tabs.SelectedTab -eq $logsPage) { Update-LogViewer }
+    if ($tabs.SelectedTab -eq $tasksPage -and [DateTime]::UtcNow -ge $script:NextTaskRefreshUtc -and $script:PendingHttpRequests.Count -eq 0) {
+        $script:NextTaskRefreshUtc = [DateTime]::UtcNow.AddSeconds(4)
+        [void](Send-ServerCommand 'bot tasks' 'tasks')
+    }
     }
     catch {
         $failure = $_.Exception.ToString()
@@ -1657,7 +1531,9 @@ $script:Form.Add_FormClosing({
 
 Add-PanelLog "SESSION START: id=$($script:PanelSessionId) powershellPid=$PID processLogSink=$($script:ProcessLogSinkAvailable)"
 Add-PanelLog 'Панель готова. Сначала включи TShock; бот станет доступен после загрузки мира и плагина.'
-Add-PanelLog "Полный журнал панели: $($script:PanelLogPath)"
+Add-PanelLog "Журнал панели: $($script:PanelLogPath)"
+Add-PanelLog "Все журналы находятся здесь: $($script:LogDirectory)"
+Flush-PanelLogQueue
 $timer.Start()
 try {
     [void][System.Windows.Forms.Application]::Run($script:Form)
