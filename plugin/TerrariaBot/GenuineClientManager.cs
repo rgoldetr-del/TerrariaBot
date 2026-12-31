@@ -1261,7 +1261,10 @@ internal static class GenuineClientManager
         return true;
     }
 
-    private static ulong CalculateRouteSignature(IReadOnlyList<SurfaceWaypoint>? route)
+    private static ulong CalculateRouteSignature(
+        IReadOnlyList<SurfaceWaypoint>? route,
+        string kind,
+        Microsoft.Xna.Framework.Point target)
     {
         if (route == null || route.Count == 0)
             return 0UL;
@@ -1269,6 +1272,16 @@ internal static class GenuineClientManager
         const ulong offsetBasis = 14695981039346656037UL;
         const ulong prime = 1099511628211UL;
         ulong hash = offsetBasis;
+        foreach (char character in kind)
+        {
+            hash ^= character;
+            hash *= prime;
+        }
+        hash ^= unchecked((uint)target.X);
+        hash *= prime;
+        hash ^= unchecked((uint)target.Y);
+        hash *= prime;
+
         foreach (SurfaceWaypoint waypoint in route)
         {
             hash ^= (byte)waypoint.MoveKind;
@@ -1446,7 +1459,7 @@ internal static class GenuineClientManager
         List<SurfaceWaypoint>? waypoints = result?.Waypoints.ToList();
 
         entry.Route = waypoints;
-        entry.RouteSignature = CalculateRouteSignature(waypoints);
+        entry.RouteSignature = CalculateRouteSignature(waypoints, kind, target);
         if (result == null)
         {
             entry.RoutePlanFailures++;
