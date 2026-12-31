@@ -140,7 +140,7 @@ jobs:
           }
 
           $panel = Get-Content 'scripts/terrariabot-control-panel.ps1' -Raw
-          foreach ($required in @("'-ip'", "'127.0.0.1'", "'-rest-enabled'", "'-rest-port'", "'-rest-token'", "'/v2/server/off'", "'/v3/server/rawcmd'")) {
+          foreach ($required in @("'-ip'", "'127.0.0.1'", "'-rest-enabled'", "'-rest-port'", "'-rest-token'", "'/v2/server/off'", "'/v3/server/rawcmd?'")) {
             if (-not $panel.Contains($required)) { throw "Control panel is missing REST integration marker: $required" }
           }
           foreach ($required in @(
