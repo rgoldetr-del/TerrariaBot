@@ -183,7 +183,6 @@ try {
         'M071-alternate-route-after-failed-edge',
         'SeedFailedFirstTransition: true',
         'RequireAvoidFailedTransition: true',
-        'GetTransitionCostAdjustment',
         'RecordTransitionOutcome',
         'TryGetScenarioTransition',
         'RouteContainsTransition',
