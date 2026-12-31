@@ -1063,7 +1063,10 @@ internal static class GenuineClientManager
                     grounded: IsGrounded(player, clientX, clientY, clientVelocityY));
 
             entry.RouteIndex++;
+            // A physically completed waypoint closes the previous failure episode.
+            // Old route signatures must not poison a later, legitimate episode.
             entry.RouteReplans = 0;
+            entry.FailedRouteSignatures.Clear();
             entry.JumpFlightObserved = false;
             entry.RouteLastProgressUtcTicks = now.Ticks;
             entry.RouteLastProgressX = clientCenterX;
