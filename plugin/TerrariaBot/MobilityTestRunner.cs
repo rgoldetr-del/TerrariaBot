@@ -210,8 +210,7 @@ internal static class MobilityTestRunner
         internal int LastRoutePlanTick;
         internal float LastProgressX;
         internal float LastProgressY;
-        internal float RouteStartCenterX;
-        internal float RouteStartFootY;
+        internal List<SurfaceRouteEdge> RouteEdges = [];
         internal string? FailedTransitionKey;
         internal NavigationLearningStore NavigationMemory = new(rootPath: null);
         internal float GoalX;
@@ -1092,8 +1091,7 @@ internal static class MobilityTestRunner
         session.RecoveryRouteHadJump = false;
         session.NavigationMemory = new NavigationLearningStore(rootPath: null);
         session.FailedTransitionKey = null;
-        session.RouteStartCenterX = startCenterX;
-        session.RouteStartFootY = startFootY;
+        session.RouteEdges.Clear();
         session.HasGroundedSample = true;
         session.LastGroundedSample = session.ScenarioStartGrounded;
         session.WaypointIndex = 0;
@@ -1119,27 +1117,23 @@ internal static class MobilityTestRunner
                 TargetRangeX,
                 TargetRangeY,
                 out string baselineDiagnostic);
-            if (baselineRoute == null ||
-                !TryGetScenarioTransition(
-                    baselineRoute.Waypoints, 0,
-                    session.RouteStartCenterX, session.RouteStartFootY,
-                    out float failedFromX, out float failedFromY,
-                    out SurfaceWaypoint failedDestination))
+            if (baselineRoute == null || baselineRoute.TransitionEdges.Count == 0)
             {
                 CompleteScenario(session, false,
-                    $"could not seed the baseline route edge for detour test: {baselineDiagnostic}");
+                    $"could not seed the baseline graph edge for detour test: {baselineDiagnostic}");
                 return;
             }
 
+            SurfaceRouteEdge failedTransition = baselineRoute.TransitionEdges[0];
             session.FailedTransitionKey = NavigationLearningStore.TransitionKey(
-                failedFromX, failedFromY,
-                failedDestination.CenterX, failedDestination.FootY,
-                failedDestination.MoveKind.ToString());
+                failedTransition.FromCenterX, failedTransition.FromFootY,
+                failedTransition.ToCenterX, failedTransition.ToFootY,
+                failedTransition.MoveKind.ToString());
             session.NavigationMemory.RecordTransitionOutcome(
                 "mobility-test", "stage3-detour-fixture",
-                failedFromX, failedFromY,
-                failedDestination.CenterX, failedDestination.FootY,
-                failedDestination.MoveKind.ToString(), success: false,
+                failedTransition.FromCenterX, failedTransition.FromFootY,
+                failedTransition.ToCenterX, failedTransition.ToFootY,
+                failedTransition.MoveKind.ToString(), success: false,
                 utcNow: ScenarioTime(session));
         }
 
@@ -1161,12 +1155,12 @@ internal static class MobilityTestRunner
         session.ExpandedNodes = route?.ExpandedNodes ?? 0;
         session.RoutePathTrace = route?.PathTrace ?? string.Empty;
         session.Waypoints = route?.Waypoints.ToList() ?? [];
+        session.RouteEdges = route?.TransitionEdges.ToList() ?? [];
         session.RouteSignature = CalculateRouteSignature(session.Waypoints);
         if (scenario.RequireAvoidFailedTransition &&
             (session.FailedTransitionKey == null ||
              RouteContainsTransition(
-                 session.Waypoints, session.RouteStartCenterX,
-                 session.RouteStartFootY, session.FailedTransitionKey)))
+                 session.RouteEdges, session.FailedTransitionKey)))
         {
             CompleteScenario(session, false,
                 "planner reused a directed transition that was explicitly marked as failed");
@@ -1333,16 +1327,16 @@ internal static class MobilityTestRunner
             if ((recoveryCause is GenuineRecoveryCause.StalledWaypoint or
                  GenuineRecoveryCause.FailedJumpTakeoff or
                  GenuineRecoveryCause.UnexpectedJumpLanding) &&
-                TryGetScenarioTransition(
-                    session.Waypoints, observedWaypointIndex,
-                    session.RouteStartCenterX, session.RouteStartFootY,
-                    out _, out _, out SurfaceWaypoint failedDestination))
+                observedWaypoint is SurfaceWaypoint failedWaypoint &&
+                TryGetFailedScenarioTransition(
+                    session.RouteEdges, failedWaypoint, centerX, feetY,
+                    out SurfaceRouteEdge failedTransition))
             {
                 session.NavigationMemory.RecordTransitionOutcome(
                     "mobility-test", "stage3-detour-fixture",
-                    centerX, feetY,
-                    failedDestination.CenterX, failedDestination.FootY,
-                    failedDestination.MoveKind.ToString(), success: false,
+                    failedTransition.FromCenterX, failedTransition.FromFootY,
+                    failedTransition.ToCenterX, failedTransition.ToFootY,
+                    failedTransition.MoveKind.ToString(), success: false,
                     utcNow: ScenarioTime(session));
             }
             session.RecoveryCauses.Add(recoveryCause);
@@ -1544,17 +1538,15 @@ internal static class MobilityTestRunner
                 break;
 
             if (waypoint.MoveKind != SurfaceMoveKind.RunUp &&
-                TryGetScenarioTransition(
-                    session.Waypoints, session.WaypointIndex,
-                    session.RouteStartCenterX, session.RouteStartFootY,
-                    out float fromCenterX, out float fromFootY,
-                    out SurfaceWaypoint transitionTarget))
+                TryGetScenarioTransitionForWaypoint(
+                    session.RouteEdges, waypoint,
+                    out SurfaceRouteEdge transition))
             {
                 session.NavigationMemory.RecordTransitionOutcome(
                     "mobility-test", "stage3-detour-fixture",
-                    fromCenterX, fromFootY,
-                    transitionTarget.CenterX, transitionTarget.FootY,
-                    transitionTarget.MoveKind.ToString(), success: true,
+                    transition.FromCenterX, transition.FromFootY,
+                    transition.ToCenterX, transition.ToFootY,
+                    transition.MoveKind.ToString(), success: true,
                     utcNow: ScenarioTime(session));
             }
 
@@ -1732,8 +1724,6 @@ internal static class MobilityTestRunner
     private static bool Replan(Session session)
     {
         Player player = session.Player;
-        session.RouteStartCenterX = player.position.X + player.width * 0.5f;
-        session.RouteStartFootY = player.position.Y + player.height;
         session.LastRoutePlanTick = session.ScenarioTicks;
         session.LastProgressTick = session.ScenarioTicks;
         session.LastProgressX = player.position.X + player.width * 0.5f;
@@ -1759,6 +1749,7 @@ internal static class MobilityTestRunner
         }
 
         session.Waypoints = route.Waypoints.ToList();
+        session.RouteEdges = route.TransitionEdges.ToList();
         session.RouteSignature = CalculateRouteSignature(session.Waypoints);
         session.WaypointIndex = 0;
         session.ExpandedNodes = route.ExpandedNodes;
@@ -1771,67 +1762,82 @@ internal static class MobilityTestRunner
         return true;
     }
 
-    private static bool TryGetScenarioTransition(
-        IReadOnlyList<SurfaceWaypoint> route,
-        int waypointIndex,
-        float routeStartCenterX,
-        float routeStartFootY,
-        out float fromCenterX,
-        out float fromFootY,
-        out SurfaceWaypoint destination)
+    private static bool TryGetScenarioTransitionForWaypoint(
+        IReadOnlyList<SurfaceRouteEdge> routeEdges,
+        SurfaceWaypoint waypoint,
+        out SurfaceRouteEdge transition)
     {
-        fromCenterX = routeStartCenterX;
-        fromFootY = routeStartFootY;
-        destination = default;
-        if (waypointIndex < 0 || waypointIndex >= route.Count)
-            return false;
-
-        int destinationIndex = waypointIndex;
-        if (route[destinationIndex].MoveKind == SurfaceMoveKind.RunUp)
+        transition = default;
+        for (int index = routeEdges.Count - 1; index >= 0; index--)
         {
-            if (destinationIndex + 1 >= route.Count ||
-                route[destinationIndex + 1].MoveKind != SurfaceMoveKind.Jump)
-                return false;
-            destinationIndex++;
-        }
-
-        destination = route[destinationIndex];
-        int sourceIndex = waypointIndex - 1;
-        if (sourceIndex >= 0 && route[sourceIndex].MoveKind == SurfaceMoveKind.RunUp)
-            sourceIndex--;
-        if (sourceIndex >= 0)
-        {
-            fromCenterX = route[sourceIndex].CenterX;
-            fromFootY = route[sourceIndex].FootY;
-        }
-
-        return destination.MoveKind != SurfaceMoveKind.RunUp;
-    }
-
-    private static bool RouteContainsTransition(
-        IReadOnlyList<SurfaceWaypoint> route,
-        float routeStartCenterX,
-        float routeStartFootY,
-        string transitionKey)
-    {
-        for (int index = 0; index < route.Count; index++)
-        {
-            if (TryGetScenarioTransition(
-                route, index, routeStartCenterX, routeStartFootY,
-                out float fromCenterX, out float fromFootY,
-                out SurfaceWaypoint destination) &&
-                string.Equals(
-                    NavigationLearningStore.TransitionKey(
-                        fromCenterX, fromFootY,
-                        destination.CenterX, destination.FootY,
-                        destination.MoveKind.ToString()),
-                    transitionKey,
-                    StringComparison.Ordinal))
+            SurfaceRouteEdge candidate = routeEdges[index];
+            if (candidate.MoveKind == waypoint.MoveKind &&
+                Math.Abs(candidate.ToCenterX - waypoint.CenterX) <= 1f &&
+                Math.Abs(candidate.ToFootY - waypoint.FootY) <= 1f)
+            {
+                transition = candidate;
                 return true;
+            }
         }
 
         return false;
     }
+
+    private static bool TryGetFailedScenarioTransition(
+        IReadOnlyList<SurfaceRouteEdge> routeEdges,
+        SurfaceWaypoint failedWaypoint,
+        float centerX,
+        float feetY,
+        out SurfaceRouteEdge transition)
+    {
+        if ((failedWaypoint.MoveKind is SurfaceMoveKind.Jump or
+             SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough or
+             SurfaceMoveKind.Climb) &&
+            TryGetScenarioTransitionForWaypoint(
+                routeEdges, failedWaypoint, out transition))
+            return true;
+
+        transition = default;
+        float bestDistanceSquared = float.PositiveInfinity;
+        bool found = false;
+        foreach (SurfaceRouteEdge candidate in routeEdges)
+        {
+            float dx = candidate.ToCenterX - candidate.FromCenterX;
+            float dy = candidate.ToFootY - candidate.FromFootY;
+            float lengthSquared = dx * dx + dy * dy;
+            float projection = lengthSquared > 0.001f
+                ? Math.Clamp(
+                    ((centerX - candidate.FromCenterX) * dx +
+                     (feetY - candidate.FromFootY) * dy) / lengthSquared,
+                    0f, 1f)
+                : 0f;
+            float nearestX = candidate.FromCenterX + dx * projection;
+            float nearestY = candidate.FromFootY + dy * projection;
+            float offsetX = nearestX - centerX;
+            float offsetY = nearestY - feetY;
+            float distanceSquared = offsetX * offsetX + offsetY * offsetY;
+            if (distanceSquared <= bestDistanceSquared + 0.01f)
+            {
+                bestDistanceSquared = distanceSquared;
+                transition = candidate;
+                found = true;
+            }
+        }
+
+        return found;
+    }
+
+    private static bool RouteContainsTransition(
+        IReadOnlyList<SurfaceRouteEdge> routeEdges,
+        string transitionKey)
+        => routeEdges.Any(edge =>
+            string.Equals(
+                NavigationLearningStore.TransitionKey(
+                    edge.FromCenterX, edge.FromFootY,
+                    edge.ToCenterX, edge.ToFootY,
+                    edge.MoveKind.ToString()),
+                transitionKey,
+                StringComparison.Ordinal));
 
     private static string DescribeRandomParkourTerrain(Session session)
     {
