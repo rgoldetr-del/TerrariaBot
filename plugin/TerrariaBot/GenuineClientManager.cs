@@ -64,6 +64,7 @@ internal static class GenuineClientManager
         internal Microsoft.Xna.Framework.Point RouteGoal = new(-1, -1);
         internal bool RouteApproach;
         internal bool RouteIntermediateSegment;
+        internal bool RouteSegmentCheckpointRecorded;
         internal int RouteMapMinX;
         internal int RouteMapMinY;
         internal int RouteMapMaxX;
@@ -684,6 +685,18 @@ internal static class GenuineClientManager
                 entry.HasGroundedSample = false;
                 entry.JumpFlightObserved = false;
             }
+            else
+            {
+                string tripWorldKey = NavigationLearning.WorldKey(
+                    Main.worldName, Main.maxTilesX, Main.maxTilesY);
+                NavigationLearning.BeginOrResumeTrip(
+                    entry.Name, tripWorldKey, order.Kind,
+                    order.X, order.Y, order.Seq,
+                    clientCenterX, clientFeetY);
+                NavigationLearning.RecordTripObservation(
+                    entry.Name, tripWorldKey, order.Seq,
+                    clientCenterX, clientFeetY);
+            }
 
             AdapterInput routeInput = default;
             bool routeArrived = false;
@@ -699,6 +712,13 @@ internal static class GenuineClientManager
                     ? (input.Left || input.Right || input.Jump ? "moving" : "acting")
                     : "blocked";
             action = done ? "idle" : "walking";
+
+            string tripWorldKey = NavigationLearning.WorldKey(
+                Main.worldName, Main.maxTilesX, Main.maxTilesY);
+            if (done && string.Equals(state, "done", StringComparison.OrdinalIgnoreCase))
+                NavigationLearning.CompleteTrip(entry.Name, tripWorldKey, order.Seq);
+            else if (string.Equals(state, "blocked", StringComparison.OrdinalIgnoreCase))
+                NavigationLearning.MarkTripBlocked(entry.Name, tripWorldKey, order.Seq);
         }
         else if (order.Kind is "fight" or "attack")
         {
@@ -1096,6 +1116,16 @@ internal static class GenuineClientManager
                     grounded: IsGrounded(player, clientX, clientY, clientVelocityY));
             }
 
+            if (kind is "goto" or "explore")
+            {
+                NavigationLearning.RecordTripObservation(
+                    entry.Name,
+                    NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY),
+                    BrainHttp.CurrentOrder(entry.Name).Seq,
+                    clientCenterX, clientFeetY,
+                    confirmedWaypoint: true);
+            }
+
             entry.RouteIndex++;
             // A physically completed waypoint closes the previous failure episode.
             // Old route signatures must not poison a later, legitimate episode.
@@ -1118,6 +1148,19 @@ internal static class GenuineClientManager
 
         if (entry.RouteIndex >= entry.Route.Count)
         {
+            if (entry.RouteIntermediateSegment &&
+                !entry.RouteSegmentCheckpointRecorded &&
+                kind is "goto" or "explore")
+            {
+                NavigationLearning.RecordTripObservation(
+                    entry.Name,
+                    NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY),
+                    BrainHttp.CurrentOrder(entry.Name).Seq,
+                    clientCenterX, clientFeetY,
+                    completedSegment: true);
+                entry.RouteSegmentCheckpointRecorded = true;
+            }
+
             float targetX = target.X * 16f + 8f;
             float targetY = target.Y * 16f + 8f;
             float rangeX = approach
@@ -1672,6 +1715,7 @@ internal static class GenuineClientManager
         entry.RouteGoal = target;
         entry.RouteApproach = approach;
         entry.RouteIntermediateSegment = result?.IsIntermediateSegment ?? false;
+        entry.RouteSegmentCheckpointRecorded = false;
         entry.RouteMapMinX = result?.MapMinX ?? 0;
         entry.RouteMapMinY = result?.MapMinY ?? 0;
         entry.RouteMapMaxX = result?.MapMaxX ?? 0;
@@ -1688,6 +1732,16 @@ internal static class GenuineClientManager
             ? string.Empty
             : $" expanded={result.ExpandedNodes} surfaces={result.SurfaceCount} " +
               $"airborneStart={result.StartedAirborne} intermediateSegment={result.IsIntermediateSegment}";
+        if (kind is "goto" or "explore")
+        {
+            NavigationLearning.RecordTripObservation(
+                entry.Name,
+                NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY),
+                BrainHttp.CurrentOrder(entry.Name).Seq,
+                clientCenterX, clientY + player.height,
+                replanned: true);
+        }
+
         Plugin.Log(result == null
             ? $"[genuine-client] no surface route name='{entry.Name}' kind='{kind}' from=({startX},{startY}) to=({target.X},{target.Y}) reason=({routeDiagnostic})"
             : $"[genuine-client] surface route planned name='{entry.Name}' kind='{kind}' points={waypoints!.Count}{metrics} from=({startX},{startY}) to=({target.X},{target.Y})");
