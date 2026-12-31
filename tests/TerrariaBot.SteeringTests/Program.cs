@@ -1149,6 +1149,7 @@ internal static class Program
     {
         DateTime now = new(2026, 12, 31, 12, 0, 0, DateTimeKind.Utc);
         const string world = "detour-world|4200x1200";
+        const string tripWorld = "long-trip-world|4200x1200";
         const float fromX = 160f;
         const float fromY = 320f;
         const float toX = 240f;
@@ -1229,6 +1230,14 @@ internal static class Program
                 success: false, utcNow: now,
                 failureReason: "StalledWaypoint",
                 failureCenterX: 180f, failureFootY: 321f);
+            persistent.BeginOrResumeTrip(
+                "persisted", tripWorld, "explore", 250, 190,
+                orderSequence: 7, currentCenterX: 400f, currentFootY: 320f, utcNow: now);
+            persistent.RecordTripObservation(
+                "persisted", tripWorld, 7,
+                currentCenterX: 1200f, currentFootY: 320f,
+                confirmedWaypoint: true, completedSegment: true,
+                utcNow: now.AddMinutes(1));
             persistent.SaveAll();
 
             var restored = new NavigationLearningStore(root);
