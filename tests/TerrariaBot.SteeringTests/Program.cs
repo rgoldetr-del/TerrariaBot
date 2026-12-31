@@ -326,7 +326,7 @@ internal static class Program
     {
         FallMotionSample[] ledgeFall =
         [
-            new(1, 100f, 100f, 0f, false, false, true, false),
+            new(1, 100f, 100.5f, 0.4f, false, false, true, false),
             new(2, 100f, 103f, 2f, false, false, false, false),
             new(3, 103f, 109f, 3f, false, false, false, false),
             new(4, 109f, 109f, 0f, false, false, false, true)
@@ -364,6 +364,18 @@ internal static class Program
         Require(!missingPulse.Passed &&
                 missingPulse.Diagnostic.Contains("fewer than required 1", StringComparison.Ordinal),
             "falling without the Down+Jump input must not count as a platform drop-through");
+
+        FallMotionSample[] upwardChord =
+        [
+            new(1, 100f, 95f, -4f, true, true, true, false),
+            new(2, 95f, 90f, -3f, false, false, false, false),
+            new(3, 90f, 90f, 0f, false, false, false, true)
+        ];
+        FallMotionResult falseDrop = GenuineClientSteering.ValidateFallMotionSequence(
+            upwardChord, 1, 1, requireLanding: true);
+        Require(!falseDrop.Passed &&
+                falseDrop.Diagnostic.Contains("fewer than required 1", StringComparison.Ordinal),
+            "an upward Down+Jump takeoff must not be misclassified as a platform drop");
 
         FallMotionSample[] heldPulse = platformDrop.ToArray();
         heldPulse[1] = heldPulse[1] with { DownPressed = true, JumpPressed = true };

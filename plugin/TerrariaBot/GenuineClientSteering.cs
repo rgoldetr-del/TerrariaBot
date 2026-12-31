@@ -502,9 +502,12 @@ internal static class GenuineClientSteering
                 currentDropPulseTicks = 0;
             }
 
-            // A regular jump is not a fall. Drop-through is counted separately
-            // because both Down and Jump must be present at the real takeoff.
-            if (!sample.GroundedBefore || sample.GroundedAfter ||
+            // A regular jump is not a fall. A Down+Jump key chord alone is
+            // not proof of platform drop-through either: require measured downward
+            // motion (or a positive post-physics vertical velocity) at takeoff.
+            bool descending = sample.FootYAfter > sample.FootYBefore + 0.01f ||
+                              sample.VelocityY > 0.15f;
+            if (!sample.GroundedBefore || sample.GroundedAfter || !descending ||
                 (sample.JumpPressed && !sample.DownPressed))
                 continue;
 
