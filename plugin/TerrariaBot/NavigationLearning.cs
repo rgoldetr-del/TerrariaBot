@@ -28,6 +28,20 @@ internal sealed class NavigationFrontierMemory
     public DateTime LastVisitedUtc { get; set; }
 }
 
+internal sealed class NavigationExplorationMemory
+{
+    public int SelectionOriginX { get; set; }
+    public int SelectionOriginY { get; set; }
+    public bool HasSelectionOrigin { get; set; }
+    public int LastDirectionX { get; set; }
+    public int LastDirectionY { get; set; }
+    public int ConsecutiveDirectionVisits { get; set; }
+    public DateTime LastDirectionUtc { get; set; }
+    public int LastObservedX { get; set; }
+    public int LastObservedY { get; set; }
+    public DateTime LastObservedUtc { get; set; }
+}
+
 internal sealed class NavigationSafeSpotMemory
 {
     public float CenterX { get; set; }
@@ -44,6 +58,7 @@ internal sealed class NavigationLearningDocument
     public Dictionary<string, NavigationLandingMemory> Landings { get; set; } = new();
     public Dictionary<string, NavigationTransitionMemory> Transitions { get; set; } = new();
     public Dictionary<string, NavigationFrontierMemory> Frontiers { get; set; } = new();
+    public NavigationExplorationMemory Exploration { get; set; } = new();
     public NavigationSafeSpotMemory? LastSafeSpot { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTime LastSavedUtc { get; set; }
@@ -308,6 +323,36 @@ internal sealed class NavigationLearningStore
         lock (_gate)
         {
             NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
+            document.Exploration ??= new NavigationExplorationMemory();
+            NavigationExplorationMemory exploration = document.Exploration;
+
+            // The current observed pose is part of the explored footprint. This
+            // prevents a newly selected frontier from sending the bot back to
+            // its spawn point as an apparently "new" destination.
+            if (exploration.LastObservedX != centerTileX ||
+                exploration.LastObservedY != centerTileY ||
+                exploration.LastObservedUtc == DateTime.MinValue ||
+                (now - exploration.LastObservedUtc).TotalMinutes >= 30d)
+            {
+                string observedKey = FrontierKey(centerTileX, centerTileY);
+                if (!document.Frontiers.TryGetValue(observedKey, out NavigationFrontierMemory? observed))
+                {
+                    observed = new NavigationFrontierMemory();
+                    document.Frontiers[observedKey] = observed;
+                }
+                if (observed.LastVisitedUtc == DateTime.MinValue)
+                    observed.LastVisitedUtc = now;
+                exploration.LastObservedX = centerTileX;
+                exploration.LastObservedY = centerTileY;
+                exploration.LastObservedUtc = now;
+            }
+
+            // Remember the origin of this decision. When the chosen target is
+            // reached, RecordFrontierVisited learns the direction of travel.
+            exploration.SelectionOriginX = centerTileX;
+            exploration.SelectionOriginY = centerTileY;
+            exploration.HasSelectionOrigin = true;
+
             int[] radii = [12, 20, 28, 36, 44, 52, 60];
             int[] verticalOffsets = [-16, -8, 0, 8, 16];
             var candidates = new Dictionary<string, NavigationFrontierCandidate>(StringComparer.Ordinal);
@@ -348,6 +393,58 @@ internal sealed class NavigationLearningStore
                                     (now - memory.LastVisitedUtc).TotalMinutes);
                                 if (ageMinutes < 120d)
                                     score += 1000d * (1d - ageMinutes / 120d);
+                            }
+                        }
+
+                        // Avoid selecting a frontier immediately beside terrain
+                        // the bot has just visited. Exact-coordinate memory alone
+                        // is insufficient because the origin moves after every trip.
+                        foreach (var visitedPair in document.Frontiers)
+                        {
+                            NavigationFrontierMemory visited = visitedPair.Value;
+                            if (visited.LastVisitedUtc == DateTime.MinValue)
+                                continue;
+                            double ageMinutes = Math.Max(0d,
+                                (now - visited.LastVisitedUtc).TotalMinutes);
+                            if (ageMinutes >= 120d)
+                                continue;
+                            string[] coordinates = visitedPair.Key.Split(':');
+                            if (coordinates.Length != 2 ||
+                                !int.TryParse(coordinates[0], out int visitedX) ||
+                                !int.TryParse(coordinates[1], out int visitedY))
+                                continue;
+
+                            int dxVisited = x - visitedX;
+                            int dyVisited = y - visitedY;
+                            double distance = Math.Sqrt(dxVisited * dxVisited + dyVisited * dyVisited);
+                            const double exploredRadiusTiles = 18d;
+                            if (distance < exploredRadiusTiles)
+                            {
+                                double ageWeight = 1d - ageMinutes / 120d;
+                                score += 360d *
+                                         (1d - distance / exploredRadiusTiles) *
+                                         ageWeight;
+                            }
+                        }
+
+                        if (exploration.LastDirectionUtc != DateTime.MinValue)
+                        {
+                            double directionAgeMinutes = Math.Max(0d,
+                                (now - exploration.LastDirectionUtc).TotalMinutes);
+                            if (directionAgeMinutes < 120d)
+                            {
+                                int candidateDirectionX = Math.Sign(x - centerTileX);
+                                int candidateDirectionY = Math.Sign(y - centerTileY);
+                                bool sameHorizontalSector =
+                                    candidateDirectionX == exploration.LastDirectionX;
+                                bool sameVerticalSector =
+                                    candidateDirectionY != 0 &&
+                                    candidateDirectionY == exploration.LastDirectionY;
+                                if (sameHorizontalSector)
+                                    score += Math.Min(180d,
+                                        24d * Math.Max(1, exploration.ConsecutiveDirectionVisits));
+                                if (sameVerticalSector)
+                                    score += 16d;
                             }
                         }
 
@@ -411,6 +508,32 @@ internal sealed class NavigationLearningStore
             memory.Attempts = 0;
             memory.Failures = Math.Max(0, memory.Failures - 1);
             memory.LastVisitedUtc = now;
+
+            NavigationExplorationMemory exploration =
+                document.Exploration ??= new NavigationExplorationMemory();
+            if (exploration.HasSelectionOrigin)
+            {
+                int directionX = Math.Sign(tileX - exploration.SelectionOriginX);
+                int directionY = Math.Sign(tileY - exploration.SelectionOriginY);
+                if (exploration.LastDirectionX == directionX &&
+                    exploration.LastDirectionY == directionY &&
+                    exploration.LastDirectionUtc != DateTime.MinValue &&
+                    now - exploration.LastDirectionUtc < TimeSpan.FromHours(2))
+                {
+                    exploration.ConsecutiveDirectionVisits =
+                        Math.Min(8, exploration.ConsecutiveDirectionVisits + 1);
+                }
+                else
+                {
+                    exploration.ConsecutiveDirectionVisits = 1;
+                }
+
+                exploration.LastDirectionX = directionX;
+                exploration.LastDirectionY = directionY;
+                exploration.LastDirectionUtc = now;
+                exploration.HasSelectionOrigin = false;
+            }
+
             TrimFrontiers(document);
             SaveIfDueLocked(botName, document, now, force: false);
         }
@@ -475,6 +598,7 @@ internal sealed class NavigationLearningStore
                     document.Landings ??= new();
                     document.Transitions ??= new();
                     document.Frontiers ??= new();
+                    document.Exploration ??= new NavigationExplorationMemory();
                 }
             }
             catch (Exception ex)
