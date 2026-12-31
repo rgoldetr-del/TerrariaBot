@@ -221,13 +221,8 @@ internal static class GenuineClientSteering
            float.IsFinite(currentFootY) &&
            float.IsFinite(targetCenterX) &&
            float.IsFinite(targetFootY) &&
-           Math.Abs(currentCenterX - targetCenterX) > Math.Max(0f, horizontalTolerance) ||
-           jumpWaypoint &&
-           jumpWasAirborne &&
-           grounded &&
-           float.IsFinite(currentFootY) &&
-           float.IsFinite(targetFootY) &&
-           Math.Abs(currentFootY - targetFootY) > Math.Max(0f, verticalTolerance);
+           (Math.Abs(currentCenterX - targetCenterX) > Math.Max(0f, horizontalTolerance) ||
+            Math.Abs(currentFootY - targetFootY) > Math.Max(0f, verticalTolerance));
 
     /// <summary>
     /// Detects teleport/spawn/network-correction jumps in genuine position telemetry.
