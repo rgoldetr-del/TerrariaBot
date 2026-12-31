@@ -432,13 +432,18 @@ internal sealed class NavigationLearningStore
     internal static string LandingKey(float centerX, float footY, string moveKind)
         => $"{(int)MathF.Round(centerX / 8f)}:{(int)MathF.Round(footY / 8f)}:{moveKind}";
 
-    // Eight-pixel quantization distinguishes the graph's horizontal stance
-    // spacing while tolerating sub-cell noise in live client telemetry.
+    // The failed source is the live pose at recovery time and may move slightly
+    // before the next search. Key the remembered transition by destination stance,
+    // direction and movement kind so a replan from that new pose still matches it.
     internal static string TransitionKey(
         float fromCenterX, float fromFootY,
         float toCenterX, float toFootY, string moveKind)
-        => $"{(int)MathF.Round(fromCenterX / 8f)}:{(int)MathF.Round(fromFootY / 8f)}>" +
-           $"{(int)MathF.Round(toCenterX / 8f)}:{(int)MathF.Round(toFootY / 8f)}:{moveKind}";
+    {
+        int directionX = Math.Sign(toCenterX - fromCenterX);
+        int directionY = Math.Sign(toFootY - fromFootY);
+        return $"{(int)MathF.Round(toCenterX / 8f)}:{(int)MathF.Round(toFootY / 8f)}:" +
+               $"{directionX}:{directionY}:{moveKind}";
+    }
 
     private static string FrontierKey(int tileX, int tileY) => $"{tileX}:{tileY}";
 
