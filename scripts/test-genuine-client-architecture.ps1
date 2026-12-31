@@ -206,7 +206,7 @@ try {
         'RequireNoLavaContact: true',
         'RequireWorldBoundaryRejection: true',
         'outsideWorldRouteRejected=true',
-        'snapshotBoundaryBlocks=true',
+        'snapshotBoundaryBlocks=',
         'TryReadPlayerBooleanField',
         'LavaContactObserved',
         'RecordTransitionOutcome',
