@@ -331,6 +331,11 @@ internal static class Program
                 GenuineClientSteering.DropThroughRetryDelay == TimeSpan.FromMilliseconds(900),
             "the test runner's 54 ticks and live controller's 900 ms must represent the same retry delay");
 
+        AdapterInput pressed = GenuineClientSteering.ApplyDropThroughPulse(default, pressed:true);
+        AdapterInput released = GenuineClientSteering.ApplyDropThroughPulse(default, pressed:false);
+        Require(pressed.Down && !pressed.Jump && !released.Down && !released.Jump,
+            "a platform drop must emit Down-only and must never synthesize Jump");
+
         const int firstPulseTick = 1;
         const int firstLandingTick = 19;
         int nextPulseTick = firstPulseTick + GenuineClientSteering.DropThroughCooldownTicks;
@@ -355,7 +360,7 @@ internal static class Program
 
         FallMotionSample[] platformDrop =
         [
-            new(1, 100f, 103f, 2f, true, true, true, false),
+            new(1, 100f, 103f, 2f, true, false, true, false),
             new(2, 103f, 109f, 3f, false, false, false, false),
             new(3, 109f, 119f, 5f, false, false, false, false),
             new(4, 119f, 119f, 0f, false, false, false, true)
@@ -365,7 +370,7 @@ internal static class Program
         Require(drop.Passed && drop.FallCount == 1 && drop.DropThroughCount == 1 &&
                 drop.FirstDropThroughTick == 1 && drop.FirstDropLandingTick == 4 &&
                 drop.MaximumDropPulseTicks == 1,
-            "a platform drop must use a real Down+Jump takeoff, a bounded pulse and a grounded landing: " + drop.Diagnostic);
+            "a platform drop must use a real Down-only takeoff, a bounded pulse and a grounded landing: " + drop.Diagnostic);
 
         FallMotionResult missingLanding = GenuineClientSteering.ValidateFallMotionSequence(
             platformDrop[..^1], 1, 1, requireLanding: true);
@@ -379,35 +384,43 @@ internal static class Program
             noDropInput, 1, 1, requireLanding: true);
         Require(!missingPulse.Passed &&
                 missingPulse.Diagnostic.Contains("fewer than required 1", StringComparison.Ordinal),
-            "falling without the Down+Jump input must not count as a platform drop-through");
+            "falling without a Down-only input must not count as a platform drop-through");
 
-        FallMotionSample[] upwardChord =
+        FallMotionSample[] upwardDownOnly =
         [
-            new(1, 100f, 95f, -4f, true, true, true, false),
+            new(1, 100f, 95f, -4f, true, false, true, false),
             new(2, 95f, 90f, -3f, false, false, false, false),
             new(3, 90f, 90f, 0f, false, false, false, true)
         ];
         FallMotionResult falseDrop = GenuineClientSteering.ValidateFallMotionSequence(
-            upwardChord, 1, 1, requireLanding: true);
+            upwardDownOnly, 1, 1, requireLanding: true);
         Require(!falseDrop.Passed &&
                 falseDrop.Diagnostic.Contains("fewer than required 1", StringComparison.Ordinal),
-            "an upward Down+Jump takeoff must not be misclassified as a platform drop");
+            "an upward Down-only motion must not be misclassified as a platform drop");
+
+        FallMotionSample[] downJumpChord = platformDrop.ToArray();
+        downJumpChord[0] = downJumpChord[0] with { JumpPressed = true };
+        FallMotionResult invalidChord = GenuineClientSteering.ValidateFallMotionSequence(
+            downJumpChord, 1, 1, requireLanding: true);
+        Require(!invalidChord.Passed &&
+                invalidChord.Diagnostic.Contains("must use Down without Jump", StringComparison.Ordinal),
+            "Down+Jump must be rejected as a platform-drop input because it can trigger a normal jump");
 
         FallMotionSample[] heldPulse = platformDrop.ToArray();
-        heldPulse[1] = heldPulse[1] with { DownPressed = true, JumpPressed = true };
-        heldPulse[2] = heldPulse[2] with { DownPressed = true, JumpPressed = true };
+        heldPulse[1] = heldPulse[1] with { DownPressed = true };
+        heldPulse[2] = heldPulse[2] with { DownPressed = true };
         FallMotionResult longPulse = GenuineClientSteering.ValidateFallMotionSequence(
             heldPulse, 1, 1, requireLanding: true, maximumDropPulseTicks: 2);
         Require(!longPulse.Passed &&
                 longPulse.Diagnostic.Contains("maximum is 2", StringComparison.Ordinal),
-            "a held Down+Jump sequence longer than two consecutive test ticks must fail");
+            "a held Down-only sequence longer than two consecutive test ticks must fail");
 
         FallMotionSample[] repeatedDrops =
         [
-            new(1, 100f, 103f, 2f, true, true, true, false),
+            new(1, 100f, 103f, 2f, true, false, true, false),
             new(2, 103f, 109f, 3f, false, false, false, false),
             new(3, 109f, 109f, 0f, false, false, false, true),
-            new(4, 109f, 112f, 2f, true, true, true, false),
+            new(4, 109f, 112f, 2f, true, false, true, false),
             new(5, 112f, 118f, 3f, false, false, false, false),
             new(6, 118f, 118f, 0f, false, false, false, true)
         ];

@@ -54,6 +54,11 @@ internal static class GenuineClientSteering
     internal const int DropThroughCooldownTicks = 54;
     internal static readonly TimeSpan DropThroughRetryDelay = TimeSpan.FromMilliseconds(900);
 
+    // Vanilla Terraria treats Jump as an actual jump even while Down is held.
+    // A one-way-platform drop is therefore a Down-only input, never Down+Jump.
+    internal static AdapterInput ApplyDropThroughPulse(AdapterInput fallInput, bool pressed)
+        => fallInput with { Down = pressed, Jump = false };
+
     internal const float MinimumRunUpLaunchSpeed = 2.5f;
     internal const float RunUpLaunchTolerancePixels = 18f;
 
@@ -456,7 +461,7 @@ internal static class GenuineClientSteering
             firstTakeoffTick, firstApexTick, firstLandingTick, firstReleaseTick, totalJumpHoldTicks, diagnostic);
     }
     /// <summary>
-    /// Validates observed loss of support, bounded Down+Jump drop-through pulses,
+    /// Validates observed loss of support, bounded Down-only drop-through pulses,
     /// and subsequent grounded landings. It reads engine telemetry only.
     /// </summary>
     internal static FallMotionResult ValidateFallMotionSequence(
@@ -493,11 +498,15 @@ internal static class GenuineClientSteering
         int currentDropPulseTicks = 0;
         int maximumObservedDropPulseTicks = 0;
         int unlandedFalls = 0;
+        bool invalidDownJumpChord = false;
 
         for (int i = 0; i < samples.Count; i++)
         {
             FallMotionSample sample = samples[i];
-            bool dropPulse = sample.DownPressed && sample.JumpPressed;
+            bool dropPulse = sample.DownPressed && !sample.JumpPressed;
+            if (sample.DownPressed && sample.JumpPressed)
+                invalidDownJumpChord = true;
+
             if (dropPulse)
             {
                 currentDropPulseTicks++;
@@ -509,9 +518,9 @@ internal static class GenuineClientSteering
                 currentDropPulseTicks = 0;
             }
 
-            // A regular jump is not a fall. A Down+Jump key chord alone is
-            // not proof of platform drop-through either: require measured downward
-            // motion (or a positive post-physics vertical velocity) at takeoff.
+            // JumpMovement treats Jump as a real jump even when Down is held.
+            // Only Down without Jump is a valid one-way-platform drop command;
+            // require measured descending motion before counting it as a drop.
             bool descending = sample.FootYAfter > sample.FootYBefore + 0.01f ||
                               sample.VelocityY > 0.15f;
             if (!sample.GroundedBefore || sample.GroundedAfter || !descending ||
@@ -556,13 +565,15 @@ internal static class GenuineClientSteering
         string? failure = null;
         if (fallCount < minimumFallCount)
             failure = $"observed {fallCount} real fall transition(s), fewer than required {minimumFallCount}";
+        if (failure == null && minimumDropThroughCount > 0 && invalidDownJumpChord)
+            failure = "platform drop input included Jump; vanilla one-way-platform drops must use Down without Jump";
         if (failure == null && dropThroughCount < minimumDropThroughCount)
-            failure = $"observed {dropThroughCount} Down+Jump drop-through(s), fewer than required {minimumDropThroughCount}";
+            failure = $"observed {dropThroughCount} Down-only drop-through(s), fewer than required {minimumDropThroughCount}";
         if (failure == null && requireLanding && unlandedFalls > 0)
             failure = $"{unlandedFalls} fall/drop-through transition(s) did not produce a grounded landing";
         if (failure == null && minimumDropThroughCount > 0 &&
             maximumObservedDropPulseTicks > maximumDropPulseTicks)
-            failure = $"Down+Jump remained held for {maximumObservedDropPulseTicks} consecutive ticks; maximum is {maximumDropPulseTicks}";
+            failure = $"Down remained held for {maximumObservedDropPulseTicks} consecutive ticks; maximum is {maximumDropPulseTicks}";
 
         string metrics =
             $"falls={fallCount} dropThroughs={dropThroughCount} " +

@@ -1211,7 +1211,7 @@ internal static class GenuineClientManager
                 waypoint.CenterX, targetCenterY, stopDistance, SurfaceMoveKind.Fall,
                 jumpRequested: false, now);
             bool dropPressed = now < entry.DropPulseUntilUtc;
-            return fallInput with { Down = dropPressed, Jump = dropPressed };
+            return GenuineClientSteering.ApplyDropThroughPulse(fallInput, dropPressed);
         }
 
         bool groundedForJump = IsGrounded(

@@ -1352,10 +1352,10 @@ internal static class MobilityTestRunner
 
         if (next.MoveKind == SurfaceMoveKind.DropThrough)
         {
-            // Match the live controller: brief Down+Jump pulse and a 900 ms
-            // cooldown across successive platform layers. This prevents a new
-            // pulse on the very first frame after landing, which vanilla may
-            // interpret as a normal jump instead of a platform drop.
+            // Match the live controller: brief Down-only pulse and a 900 ms
+            // cooldown across successive platform layers. Jump must stay released:
+            // vanilla JumpMovement treats Down+Jump as an ordinary jump once the
+            // initial releaseJump gate has been cleared.
             if (grounded && session.ScenarioTicks >= session.NextDropPulseTick)
             {
                 session.DropPulseUntilTick = session.ScenarioTicks +
@@ -1367,7 +1367,7 @@ internal static class MobilityTestRunner
             AdapterInput fall = SteerTowardWaypoint(
                 session, next, centerX, centerY, grounded, jumpRequested: false);
             bool drop = session.ScenarioTicks < session.DropPulseUntilTick;
-            return fall with { Down = drop, Jump = drop };
+            return GenuineClientSteering.ApplyDropThroughPulse(fall, drop);
         }
 
         AdapterInput input = SteerTowardWaypoint(
