@@ -135,8 +135,8 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 70) {
-        throw "Expected 70 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 + 1 Stage 3 + 1 Stage 4 exploration case), found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 71) {
+        throw "Expected 71 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 + 1 Stage 3 + 1 Stage 4 + 1 Stage 5 safe-surface case), found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
         'M005-brake-to-stop',
@@ -188,6 +188,10 @@ try {
         'frontierOrigin=',
         'previouslyVisited=',
         'selected=',
+        'M073-recovery-selects-older-safe-platform',
+        'SeedSafeSpotFallback: true',
+        'newestUnsafeSafeSurface=',
+        'selectedOlderSafeSurface=',
         'RecordTransitionOutcome',
         'TryGetScenarioTransitionForWaypoint',
         'TryGetFailedScenarioTransition',
@@ -523,6 +527,20 @@ try {
         $needs -notmatch 'GetFrontierCandidates' -or
         $needs -match 'Main\.rand\.Next\(2\)') {
         throw 'Navigation memory must persist per bot/world, bias but never override physical route checks, and replace random exploration with learned frontier candidates.'
+    }
+
+    if ($navigationLearning -notmatch 'GetSafeSpots' -or
+        $navigationLearning -notmatch 'IsSafeSurface' -or
+        $navigationLearning -notmatch 'LastFailureReason' -or
+        $navigationLearning -notmatch 'NavigationFailureEvidence' -or
+        $surfaceNavigator -notmatch 'TryFindSafeRecoveryRoute' -or
+        $clientManager -notmatch 'NavigationLearning\.GetSafeSpots' -or
+        $clientManager -notmatch 'precomputedResult' -or
+        $clientManager -notmatch 'failureReason: cause\.ToString\(\)' -or
+        $mobilityRunner -notmatch 'SeedSafeSpotFallback' -or
+        $steeringTests -notmatch 'GetSafeSpots' -or
+        $steeringTests -notmatch 'TryGetTransitionFailureEvidence') {
+        throw 'Stage 5 must retain multiple verified safe surfaces, choose a reachable fallback, and persist failure reasons with observed poses.'
     }
 
     if ($navigationMap -notmatch 'internal readonly bool Known' -or
