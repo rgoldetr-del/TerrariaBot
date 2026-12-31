@@ -342,9 +342,14 @@ internal static class SurfaceNavigator
                         case SurfaceMoveKind.Climb: climbEdges++; break;
                     }
 
-                    float learningAdjustment = learning?.GetLandingCostAdjustment(
+                    float landingAdjustment = learning?.GetLandingCostAdjustment(
                         next.X, next.FootY, move.ToString()) ?? 0f;
-                    float tentative = costs[currentIndex] + Math.Max(1f, moveCost + learningAdjustment);
+                    float transitionAdjustment = learning?.GetTransitionCostAdjustment(
+                        current.X, current.FootY, next.X, next.FootY, move.ToString()) ?? 0f;
+                    // Learning can only reprioritize transitions that already passed
+                    // the swept-body, support, jump/fall and hazard checks above.
+                    float tentative = costs[currentIndex] +
+                        Math.Max(1f, moveCost + landingAdjustment + transitionAdjustment);
                     if (tentative >= costs[nextIndex])
                         continue;
 
