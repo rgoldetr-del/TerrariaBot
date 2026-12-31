@@ -74,6 +74,7 @@ internal static class GenuineClientManager
         internal long RouteLastProgressUtcTicks;
         internal List<SurfaceRouteEdge>? RouteEdges;
         internal int RouteEdgeProgressIndex;
+        internal long LastFrontierOutcomeOrderSeq = -1;
         internal float RouteLastProgressX;
         internal float RouteLastProgressY;
         internal int RouteProgressWaypointIndex = -1;
@@ -812,13 +813,20 @@ internal static class GenuineClientManager
             done = true;
         }
 
-        if (order.Kind == "explore")
+        if (order.Kind == "explore" &&
+            entry.LastFrontierOutcomeOrderSeq != order.Seq &&
+            (done || string.Equals(state, "blocked", StringComparison.OrdinalIgnoreCase)))
         {
-            string worldKey = NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY);
+            string worldKey = NavigationLearning.WorldKey(
+                Main.worldName, Main.maxTilesX, Main.maxTilesY);
             if (done && string.Equals(state, "done", StringComparison.OrdinalIgnoreCase))
                 NavigationLearning.RecordFrontierVisited(entry.Name, worldKey, order.X, order.Y);
             else if (string.Equals(state, "blocked", StringComparison.OrdinalIgnoreCase))
                 NavigationLearning.RecordFrontierFailure(entry.Name, worldKey, order.X, order.Y);
+
+            // Orders may remain visible to the controller until the brain
+            // acknowledges completion. An exploration result must be learned once.
+            entry.LastFrontierOutcomeOrderSeq = order.Seq;
         }
 
         LogDriveDiagnostics(
