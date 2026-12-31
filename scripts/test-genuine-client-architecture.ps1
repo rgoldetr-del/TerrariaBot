@@ -549,13 +549,15 @@ try {
         $navigationMap -notmatch 'Unknown cells must never be interpreted as support') {
         throw 'Missing tile data must block navigation and must never be accepted as walkable air or a landing support.'
     }
-    if ($learning -notmatch 'TryGetLastSafeSpot' -or
+    if ($learning -notmatch 'GetSafeSpots' -or
+        $learning -notmatch 'IsSafeSurface' -or
         $learning -notmatch 'LastSafeSpot' -or
         $manager -notmatch 'TryStartSafeRecovery' -or
         $manager -notmatch 'RecoveryGoalActive' -or
-        $manager -notmatch 'NavigationLearning\.TryGetLastSafeSpot' -or
+        $manager -notmatch 'NavigationLearning\.GetSafeSpots' -or
+        $surfaceNavigator -notmatch 'TryFindSafeRecoveryRoute' -or
         $manager -notmatch 'recovered to last safe surface') {
-        throw 'Bounded recovery must return only to a previously verified safe landing using the production surface planner.'
+        throw 'Bounded recovery must try multiple remembered safe landings and revalidate each through the production surface planner.'
     }
     if ($navigationMap -notmatch 'position\.X < MinX \* 16f' -or
         $navigationMap -notmatch 'right > \(MaxX \+ 1\) \* 16f' -or
