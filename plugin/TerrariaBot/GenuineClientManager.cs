@@ -72,6 +72,8 @@ internal static class GenuineClientManager
         internal long RouteLastFingerprintCheckUtcTicks;
         internal long RouteLastPlanUtcTicks;
         internal long RouteLastProgressUtcTicks;
+        internal float RouteStartCenterX;
+        internal float RouteStartFootY;
         internal float RouteLastProgressX;
         internal float RouteLastProgressY;
         internal int RouteProgressWaypointIndex = -1;
@@ -1057,12 +1059,28 @@ internal static class GenuineClientManager
                 break;
 
             if (waypoint.MoveKind != SurfaceMoveKind.RunUp)
+            {
+                string worldKey = NavigationLearning.WorldKey(
+                    Main.worldName, Main.maxTilesX, Main.maxTilesY);
+                if (TryGetPlannedTransition(
+                    entry.Route, entry.RouteIndex,
+                    entry.RouteStartCenterX, entry.RouteStartFootY,
+                    out float fromCenterX, out float fromFootY,
+                    out SurfaceWaypoint transitionTarget))
+                {
+                    NavigationLearning.RecordTransitionOutcome(
+                        entry.Name, worldKey,
+                        fromCenterX, fromFootY,
+                        transitionTarget.CenterX, transitionTarget.FootY,
+                        transitionTarget.MoveKind.ToString(), success: true);
+                }
+
                 NavigationLearning.RecordLandingOutcome(
-                    entry.Name,
-                    NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY),
+                    entry.Name, worldKey,
                     waypoint.CenterX, waypoint.FootY, waypoint.MoveKind.ToString(),
                     success: true,
                     grounded: IsGrounded(player, clientX, clientY, clientVelocityY));
+            }
 
             entry.RouteIndex++;
             // A physically completed waypoint closes the previous failure episode.
@@ -1159,6 +1177,45 @@ internal static class GenuineClientManager
         return entry.Route != null;
     }
 
+    private static bool TryGetPlannedTransition(
+        IReadOnlyList<SurfaceWaypoint>? route,
+        int waypointIndex,
+        float routeStartCenterX,
+        float routeStartFootY,
+        out float fromCenterX,
+        out float fromFootY,
+        out SurfaceWaypoint destination)
+    {
+        fromCenterX = routeStartCenterX;
+        fromFootY = routeStartFootY;
+        destination = default;
+        if (route == null || waypointIndex < 0 || waypointIndex >= route.Count)
+            return false;
+
+        int destinationIndex = waypointIndex;
+        if (route[destinationIndex].MoveKind == SurfaceMoveKind.RunUp)
+        {
+            // RunUp is a launch preparation for the following Jump edge, not a
+            // traversable landing of its own. Remember the underlying jump edge.
+            if (destinationIndex + 1 >= route.Count ||
+                route[destinationIndex + 1].MoveKind != SurfaceMoveKind.Jump)
+                return false;
+            destinationIndex++;
+        }
+
+        destination = route[destinationIndex];
+        int sourceIndex = waypointIndex - 1;
+        if (sourceIndex >= 0 && route[sourceIndex].MoveKind == SurfaceMoveKind.RunUp)
+            sourceIndex--;
+        if (sourceIndex >= 0)
+        {
+            fromCenterX = route[sourceIndex].CenterX;
+            fromFootY = route[sourceIndex].FootY;
+        }
+
+        return destination.MoveKind != SurfaceMoveKind.RunUp;
+    }
+
     private static bool TryRecoverFromRouteFailure(
         RuntimeEntry entry,
         Player player,
@@ -1179,6 +1236,24 @@ internal static class GenuineClientManager
             return false;
 
         SurfaceWaypoint failedWaypoint = entry.Route[entry.RouteIndex];
+        string worldKey = NavigationLearning.WorldKey(
+            Main.worldName, Main.maxTilesX, Main.maxTilesY);
+        if (cause is GenuineRecoveryCause.StalledWaypoint or
+            GenuineRecoveryCause.FailedJumpTakeoff or
+            GenuineRecoveryCause.UnexpectedJumpLanding &&
+            TryGetPlannedTransition(
+                entry.Route, entry.RouteIndex,
+                entry.RouteStartCenterX, entry.RouteStartFootY,
+                out float fromCenterX, out float fromFootY,
+                out SurfaceWaypoint transitionTarget))
+        {
+            NavigationLearning.RecordTransitionOutcome(
+                entry.Name, worldKey,
+                fromCenterX, fromFootY,
+                transitionTarget.CenterX, transitionTarget.FootY,
+                transitionTarget.MoveKind.ToString(), success: false);
+        }
+
         NavigationLearning.RecordLandingOutcome(
             entry.Name,
             NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY),
@@ -1446,6 +1521,8 @@ internal static class GenuineClientManager
     {
         float clientCenterX = clientX + player.width * 0.5f;
         float clientCenterY = clientY + player.height * 0.5f;
+        entry.RouteStartCenterX = clientCenterX;
+        entry.RouteStartFootY = clientY + player.height;
         int startX = (int)Math.Floor(clientCenterX / 16f);
         int startY = (int)Math.Floor(clientCenterY / 16f);
         float rangeX = approach
