@@ -1071,8 +1071,8 @@ function Stop-AllComponents {
 $script:Form = New-Object System.Windows.Forms.Form
 $script:Form.Text = 'TerrariaBot - панель управления'
 $script:Form.StartPosition = 'CenterScreen'
-$script:Form.Size = New-Object System.Drawing.Size(900, 760)
-$script:Form.MinimumSize = New-Object System.Drawing.Size(820, 680)
+$script:Form.Size = New-Object System.Drawing.Size(1120, 850)
+$script:Form.MinimumSize = New-Object System.Drawing.Size(1000, 760)
 $script:Form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $script:Form.MaximizeBox = $true
 
@@ -1089,11 +1089,25 @@ $subtitle.Location = New-Object System.Drawing.Point(26, 52)
 $subtitle.Size = New-Object System.Drawing.Size(820, 22)
 $script:Form.Controls.Add($subtitle)
 
+$tabs = New-Object System.Windows.Forms.TabControl
+$tabs.Location = New-Object System.Drawing.Point(12, 82)
+$tabs.Size = New-Object System.Drawing.Size(1080, 735)
+$tabs.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$overviewPage = New-Object System.Windows.Forms.TabPage('Обзор')
+$consolePage = New-Object System.Windows.Forms.TabPage('Консоль TShock')
+$tasksPage = New-Object System.Windows.Forms.TabPage('Задачи бота')
+$logsPage = New-Object System.Windows.Forms.TabPage('Логи')
+[void]$tabs.TabPages.Add($overviewPage)
+[void]$tabs.TabPages.Add($consolePage)
+[void]$tabs.TabPages.Add($tasksPage)
+[void]$tabs.TabPages.Add($logsPage)
+$script:Form.Controls.Add($tabs)
+
 $group = New-Object System.Windows.Forms.GroupBox
 $group.Text = 'Компоненты - переключатели запуска / остановки'
-$group.Location = New-Object System.Drawing.Point(22, 84)
-$group.Size = New-Object System.Drawing.Size(840, 126)
-$script:Form.Controls.Add($group)
+$group.Location = New-Object System.Drawing.Point(20, 20)
+$group.Size = New-Object System.Drawing.Size(1020, 126)
+$overviewPage.Controls.Add($group)
 
 $script:TShockCheck = New-Object System.Windows.Forms.CheckBox
 $script:TShockCheck.Text = 'TShock сервер'
@@ -1103,7 +1117,7 @@ $script:TShockCheck.UseVisualStyleBackColor = $false
 $script:TShockCheck.AutoSize = $false
 $script:TShockCheck.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
 $script:TShockCheck.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
-$script:TShockCheck.Size = New-Object System.Drawing.Size(360, 38)
+$script:TShockCheck.Size = New-Object System.Drawing.Size(470, 38)
 $script:TShockCheck.Location = New-Object System.Drawing.Point(18, 26)
 Set-ToggleVisual $script:TShockCheck 'TShock · 127.0.0.1:7777' 'Off'
 $group.Controls.Add($script:TShockCheck)
@@ -1116,9 +1130,9 @@ $script:BotCheck.UseVisualStyleBackColor = $false
 $script:BotCheck.AutoSize = $false
 $script:BotCheck.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
 $script:BotCheck.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
-$script:BotCheck.Size = New-Object System.Drawing.Size(360, 38)
+$script:BotCheck.Size = New-Object System.Drawing.Size(470, 38)
 $script:BotCheck.Enabled = $false
-$script:BotCheck.Location = New-Object System.Drawing.Point(430, 26)
+$script:BotCheck.Location = New-Object System.Drawing.Point(520, 26)
 Set-ToggleVisual $script:BotCheck 'Игровой бот · /bot add' 'Off'
 $group.Controls.Add($script:BotCheck)
 
@@ -1130,56 +1144,150 @@ $script:LlmCheck.UseVisualStyleBackColor = $false
 $script:LlmCheck.AutoSize = $false
 $script:LlmCheck.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
 $script:LlmCheck.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
-$script:LlmCheck.Size = New-Object System.Drawing.Size(360, 38)
-$script:LlmCheck.Location = New-Object System.Drawing.Point(240, 70)
+$script:LlmCheck.Size = New-Object System.Drawing.Size(470, 38)
+$script:LlmCheck.Location = New-Object System.Drawing.Point(275, 70)
 Set-ToggleVisual $script:LlmCheck 'LLM · Qwen 3B · :8080' 'Off'
 $group.Controls.Add($script:LlmCheck)
 
 $stopButton = New-Object System.Windows.Forms.Button
 $stopButton.Text = 'Остановить всё'
-$stopButton.Location = New-Object System.Drawing.Point(690, 226)
+$stopButton.Location = New-Object System.Drawing.Point(850, 160)
 $stopButton.Size = New-Object System.Drawing.Size(170, 42)
-$script:Form.Controls.Add($stopButton)
+$overviewPage.Controls.Add($stopButton)
 
 $chatGroup = New-Object System.Windows.Forms.GroupBox
 $chatGroup.Text = 'Тестовая команда боту через чат'
-$chatGroup.Location = New-Object System.Drawing.Point(22, 286)
-$chatGroup.Size = New-Object System.Drawing.Size(840, 84)
-$script:Form.Controls.Add($chatGroup)
+$chatGroup.Location = New-Object System.Drawing.Point(20, 215)
+$chatGroup.Size = New-Object System.Drawing.Size(1020, 84)
+$overviewPage.Controls.Add($chatGroup)
 
 $script:ChatInput = New-Object System.Windows.Forms.TextBox
 $script:ChatInput.Location = New-Object System.Drawing.Point(16, 32)
-$script:ChatInput.Size = New-Object System.Drawing.Size(660, 24)
+$script:ChatInput.Size = New-Object System.Drawing.Size(820, 24)
 $script:ChatInput.MaxLength = 180
 $chatGroup.Controls.Add($script:ChatInput)
 
 $sendButton = New-Object System.Windows.Forms.Button
 $sendButton.Text = 'Передать боту'
-$sendButton.Location = New-Object System.Drawing.Point(690, 28)
+$sendButton.Location = New-Object System.Drawing.Point(855, 28)
 $sendButton.Size = New-Object System.Drawing.Size(132, 30)
 $chatGroup.Controls.Add($sendButton)
 
 $hint = New-Object System.Windows.Forms.Label
 $hint.Text = 'Примеры: бот добудь дерево  |  бот копай вниз  |  бот прыгни'
-$hint.Location = New-Object System.Drawing.Point(24, 374)
-$hint.Size = New-Object System.Drawing.Size(820, 22)
-$script:Form.Controls.Add($hint)
+$hint.Location = New-Object System.Drawing.Point(20, 315)
+$hint.Size = New-Object System.Drawing.Size(1000, 22)
+$overviewPage.Controls.Add($hint)
 
 $script:StatusLabel = New-Object System.Windows.Forms.Label
 $script:StatusLabel.Text = 'Статус: компоненты выключены'
 $script:StatusLabel.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
-$script:StatusLabel.Location = New-Object System.Drawing.Point(24, 402)
-$script:StatusLabel.Size = New-Object System.Drawing.Size(820, 22)
-$script:Form.Controls.Add($script:StatusLabel)
+$script:StatusLabel.Location = New-Object System.Drawing.Point(20, 345)
+$script:StatusLabel.Size = New-Object System.Drawing.Size(1000, 22)
+$overviewPage.Controls.Add($script:StatusLabel)
 
 $script:LogBox = New-Object System.Windows.Forms.RichTextBox
-$script:LogBox.Location = New-Object System.Drawing.Point(22, 430)
-$script:LogBox.Size = New-Object System.Drawing.Size(840, 270)
+$script:LogBox.Location = New-Object System.Drawing.Point(20, 58)
+$script:LogBox.Size = New-Object System.Drawing.Size(1020, 610)
 $script:LogBox.ReadOnly = $true
 $script:LogBox.DetectUrls = $false
 $script:LogBox.WordWrap = $false
 $script:LogBox.Font = New-Object System.Drawing.Font('Consolas', 8.5)
-$script:Form.Controls.Add($script:LogBox)
+$logsPage.Controls.Add($script:LogBox)
+
+$script:LogBox.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$script:LogSource = New-Object System.Windows.Forms.ComboBox
+$script:LogSource.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
+[void]$script:LogSource.Items.AddRange(@('Все события', 'Логи бота', 'TShock', 'LLM', 'Панель'))
+$script:LogSource.SelectedIndex = 0
+$script:LogSource.Location = New-Object System.Drawing.Point(20, 18)
+$script:LogSource.Size = New-Object System.Drawing.Size(220, 28)
+$logsPage.Controls.Add($script:LogSource)
+$openLogsButton = New-Object System.Windows.Forms.Button
+$openLogsButton.Text = 'Открыть папку логов'
+$openLogsButton.Location = New-Object System.Drawing.Point(255, 16)
+$openLogsButton.Size = New-Object System.Drawing.Size(170, 30)
+$logsPage.Controls.Add($openLogsButton)
+
+$script:TShockConsoleBox = New-Object System.Windows.Forms.RichTextBox
+$script:TShockConsoleBox.Location = New-Object System.Drawing.Point(20, 18)
+$script:TShockConsoleBox.Size = New-Object System.Drawing.Size(1020, 540)
+$script:TShockConsoleBox.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$script:TShockConsoleBox.ReadOnly = $true
+$script:TShockConsoleBox.DetectUrls = $false
+$script:TShockConsoleBox.WordWrap = $false
+$script:TShockConsoleBox.Font = New-Object System.Drawing.Font('Consolas', 9)
+$consolePage.Controls.Add($script:TShockConsoleBox)
+$script:TShockCommandInput = New-Object System.Windows.Forms.TextBox
+$script:TShockCommandInput.Location = New-Object System.Drawing.Point(20, 575)
+$script:TShockCommandInput.Size = New-Object System.Drawing.Size(870, 28)
+$script:TShockCommandInput.Anchor = [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$consolePage.Controls.Add($script:TShockCommandInput)
+$script:TShockSendButton = New-Object System.Windows.Forms.Button
+$script:TShockSendButton.Text = 'Выполнить'
+$script:TShockSendButton.Location = New-Object System.Drawing.Point(905, 572)
+$script:TShockSendButton.Size = New-Object System.Drawing.Size(135, 32)
+$script:TShockSendButton.Anchor = [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Right
+$consolePage.Controls.Add($script:TShockSendButton)
+$consoleHint = New-Object System.Windows.Forms.Label
+$consoleHint.Text = 'Любые команды TShock: /help, /who, /bot list, /bot tasks, /bt status 0. Enter — выполнить, ↑/↓ — история.'
+$consoleHint.Location = New-Object System.Drawing.Point(20, 615)
+$consoleHint.Size = New-Object System.Drawing.Size(1000, 28)
+$consolePage.Controls.Add($consoleHint)
+
+$script:TaskGrid = New-Object System.Windows.Forms.DataGridView
+$script:TaskGrid.Location = New-Object System.Drawing.Point(20, 20)
+$script:TaskGrid.Size = New-Object System.Drawing.Size(1020, 560)
+$script:TaskGrid.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$script:TaskGrid.ReadOnly = $true
+$script:TaskGrid.AllowUserToAddRows = $false
+$script:TaskGrid.AllowUserToDeleteRows = $false
+$script:TaskGrid.AllowUserToResizeRows = $false
+$script:TaskGrid.MultiSelect = $false
+$script:TaskGrid.SelectionMode = [System.Windows.Forms.DataGridViewSelectionMode]::FullRowSelect
+$script:TaskGrid.RowHeadersVisible = $false
+$script:TaskGrid.AutoSizeColumnsMode = [System.Windows.Forms.DataGridViewAutoSizeColumnsMode]::Fill
+foreach ($column in @(
+    @('Index', '#', 35), @('Name', 'Бот', 90), @('Presence', 'Состояние', 100),
+    @('Order', 'Задача', 115), @('State', 'Исполнение', 105), @('Position', 'Позиция', 65),
+    @('Goal', 'Цель', 150), @('Stage', 'Этап', 80)
+)) {
+    $col = New-Object System.Windows.Forms.DataGridViewTextBoxColumn
+    $col.Name = $column[0]
+    $col.HeaderText = $column[1]
+    $col.FillWeight = [single]$column[2]
+    [void]$script:TaskGrid.Columns.Add($col)
+}
+$tasksPage.Controls.Add($script:TaskGrid)
+$script:TaskStatusLabel = New-Object System.Windows.Forms.Label
+$script:TaskStatusLabel.Text = 'Список задач ещё не загружен.'
+$script:TaskStatusLabel.Location = New-Object System.Drawing.Point(20, 595)
+$script:TaskStatusLabel.Size = New-Object System.Drawing.Size(520, 28)
+$script:TaskStatusLabel.Anchor = [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left
+$tasksPage.Controls.Add($script:TaskStatusLabel)
+$refreshTasksButton = New-Object System.Windows.Forms.Button
+$refreshTasksButton.Text = 'Обновить задачи'
+$refreshTasksButton.Location = New-Object System.Drawing.Point(720, 590)
+$refreshTasksButton.Size = New-Object System.Drawing.Size(145, 34)
+$refreshTasksButton.Anchor = [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Right
+$tasksPage.Controls.Add($refreshTasksButton)
+$stopTaskButton = New-Object System.Windows.Forms.Button
+$stopTaskButton.Text = 'Остановить задачу'
+$stopTaskButton.Location = New-Object System.Drawing.Point(875, 590)
+$stopTaskButton.Size = New-Object System.Drawing.Size(165, 34)
+$stopTaskButton.Anchor = [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Right
+$tasksPage.Controls.Add($stopTaskButton)
+
+$findServerButton = New-Object System.Windows.Forms.Button
+$findServerButton.Text = 'Найти работающий TShock'
+$findServerButton.Location = New-Object System.Drawing.Point(20, 400)
+$findServerButton.Size = New-Object System.Drawing.Size(210, 34)
+$overviewPage.Controls.Add($findServerButton)
+$logPathLabel = New-Object System.Windows.Forms.Label
+$logPathLabel.Text = "Логи: $($script:LogDirectory)"
+$logPathLabel.Location = New-Object System.Drawing.Point(20, 450)
+$logPathLabel.Size = New-Object System.Drawing.Size(1000, 24)
+$overviewPage.Controls.Add($logPathLabel)
 
 $script:TShockCheck.Add_CheckedChanged({
     if ($script:MuteToggleEvents) { return }
@@ -1227,6 +1335,213 @@ $sendButton.Add_Click({
 })
 $stopButton.Add_Click({
     Invoke-PanelSafely -Operation 'Stop All' -Action { [void](Stop-AllComponents) }
+})
+$openLogsButton.Add_Click({ Start-Process explorer.exe -ArgumentList $script:LogDirectory })
+$findServerButton.Add_Click({
+    Invoke-PanelSafely -Operation 'Find existing TShock' -Action {
+        if (-not (Test-ProcessRunning $script:ServerProcess) -and -not (Test-ProcessRunning $script:ExternalServerProcess)) {
+            [void](Get-ExternalTShockProcess)
+        }
+        if (Get-ActiveTShockRestSettings) { Add-PanelLog 'TShock найден и привязан к панели.' }
+        else { Add-PanelLog 'Работающий TShock с проверяемым REST-токеном не найден.' }
+    }
+})
+$script:LogSource.Add_SelectedIndexChanged({ $script:LastLogViewerKey = ''; Update-LogViewer })
+$tabs.Add_SelectedIndexChanged({
+    if ($tabs.SelectedTab -eq $tasksPage) { $script:NextTaskRefreshUtc = [DateTime]::MinValue }
+    elseif ($tabs.SelectedTab -eq $logsPage) { $script:LastLogViewerKey = ''; Update-LogViewer }
+})
+$refreshTasksButton.Add_Click({
+    $script:NextTaskRefreshUtc = [DateTime]::UtcNow.AddSeconds(4)
+    [void](Send-ServerCommand 'bot tasks' 'tasks')
+})
+$stopTaskButton.Add_Click({
+    if ($script:TaskGrid.SelectedRows.Count -eq 0) {
+        $script:TaskStatusLabel.Text = 'Сначала выбери бота в таблице.'
+        return
+    }
+    $row = $script:TaskGrid.SelectedRows[0]
+    $index = [string]$row.Cells['Index'].Value
+    $name = [string]$row.Cells['Name'].Value
+    if ($index -match '^\d+$timer = New-Object System.Windows.Forms.Timer
+$timer.Interval = 1000
+$timer.Add_Tick({
+    try {
+    Read-NewLogLines -Path $script:ServerLogPath -Position ([ref]$script:ServerLogPosition) -Prefix '[TShock]'
+    Read-NewLogLines -Path $script:LlmLogPath -Position ([ref]$script:LlmLogPosition) -Prefix '[LLM]'
+
+    if ($script:ExternalServerProcess -and -not (Test-ProcessRunning $script:ExternalServerProcess)) {
+        if ($script:ExternalServerInstanceKey) {
+            $script:RetiredExternalServerInstances[$script:ExternalServerInstanceKey] = $true
+        }
+        Add-PanelLog 'Подхваченный TShock завершился.'
+        try { $script:ExternalServerProcess.Dispose() } catch { }
+        $script:ExternalServerProcess = $null
+        $script:ExternalServerInstanceKey = $null
+        $script:ExternalServerVerified = $false
+        $script:ExternalServerRestToken = $null
+        $script:ExternalServerRestPort = 7878
+        $script:ServerReady = $false
+    }
+    if (-not (Test-ProcessRunning $script:ServerProcess) -and -not (Test-ProcessRunning $script:ExternalServerProcess)) {
+        [void](Get-ExternalTShockProcess)
+    }
+
+    if ($script:ServerProcess -and $script:ServerProcess.HasExited) {
+        Add-PanelLog "TShock завершился с кодом $($script:ServerProcess.ExitCode)."
+        try { $script:ServerProcess.Dispose() } catch { }
+        $script:ServerProcess = $null
+        Release-TShockStartLease
+        $script:ServerRestToken = $null
+        $script:ServerRestPort = 7878
+        $script:ServerReady = $false
+        $script:BotName = $null
+        $script:BotPending = $false
+        $script:BotClientJoined = $false
+        $script:StopBotWhenStarted = $false
+        Set-CheckState $script:TShockCheck $false
+        Set-CheckState $script:BotCheck $false
+    }
+    $llmReady = Test-LlmHealth
+    if ($llmReady) {
+        if (-not (Test-ProcessRunning $script:LlmProcess) -and -not $script:ExternalLlm) {
+            $adoptedLlm = Find-ProjectLlmProcess
+            if ($adoptedLlm) {
+                $script:LlmProcess = $adoptedLlm
+                Add-PanelLog "Найдена LLM этого проекта из предыдущей сессии, PID=$($adoptedLlm.Id)."
+            }
+            else {
+                $script:ExternalLlm = $true
+                Add-PanelLog 'На порту 8080 работает LLM неизвестного процесса; панель не будет его завершать.'
+            }
+        }
+        if (-not $script:LlmCheck.Checked) { Set-CheckState $script:LlmCheck $true }
+    }
+    elseif ($script:LlmCheck.Checked -and -not (Test-ProcessRunning $script:LlmProcess) -and -not $script:ExternalLlm) {
+        Set-CheckState $script:LlmCheck $false
+    }
+
+    $externalServerRunning = Test-ProcessRunning $script:ExternalServerProcess
+    $script:BotCheck.Enabled = $script:ServerReady -and [bool](Get-ActiveTShockRestSettings)
+    $serverText = if (Test-ProcessRunning $script:ServerProcess) { if ($script:ServerReady) { 'готов' } else { 'загружается' } } elseif ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'подхвачен, REST доступен' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'старый запуск без REST' } elseif ($externalServerRunning) { 'процесс не проверен' } else { 'выключен' }
+    $botText = if ($script:BotName -and $script:BotClientJoined) { "подключён ($($script:BotName))" } elseif ($script:BotName) { "клиент запускается ($($script:BotName))" } elseif ($script:BotPending) { 'запуск...' } else { 'выключен' }
+    $llmText = if ($llmReady) { 'готова' } elseif (Test-ProcessRunning $script:LlmProcess) { 'загружается' } else { 'выключена' }
+    $serverToggleState = if ($externalServerRunning) { 'On' } elseif (-not (Test-ProcessRunning $script:ServerProcess)) { 'Off' } elseif ($script:ServerReady) { 'On' } else { 'Starting' }
+    $serverToggleCaption = if ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'TShock · ПОДХВАЧЕН' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'TShock · СТАРЫЙ ЗАПУСК' } elseif ($externalServerRunning) { 'TShock · НЕ ПРОВЕРЕН' } else { 'TShock · 127.0.0.1:7777' }
+    $botToggleState = if ($script:BotPending -or ($script:BotName -and -not $script:BotClientJoined)) { 'Starting' } elseif ($script:BotName) { 'On' } else { 'Off' }
+    $llmToggleState = if ($llmReady) { 'On' } elseif (Test-ProcessRunning $script:LlmProcess) { 'Starting' } else { 'Off' }
+    $llmToggleCaption = if ($script:ExternalLlm) { 'LLM · НЕ ПРОВЕРЕНА' } else { 'LLM · Qwen 3B · :8080' }
+    Set-ToggleVisual $script:TShockCheck $serverToggleCaption $serverToggleState
+    Set-ToggleVisual $script:BotCheck 'Игровой бот · /bot add' $botToggleState
+    Set-ToggleVisual $script:LlmCheck $llmToggleCaption $llmToggleState
+    $script:StatusLabel.Text = "TShock: $serverText    Бот: $botText    LLM: $llmText"
+    }
+    catch {
+        $failure = $_.Exception.ToString()
+        Add-PanelLog "Ошибка обновления панели: $($_.Exception.Message)"
+        try {
+            [System.IO.File]::AppendAllText($script:PanelLogPath, $failure + [Environment]::NewLine, $script:Utf8NoBom)
+        } catch { }
+    }
+})
+
+$script:Form.Add_FormClosed({
+    param($sender, $eventArgs)
+    Write-PanelDiagnostic "FORM CLOSED event reason=$($eventArgs.CloseReason)"
+})
+$script:Form.Add_FormClosing({
+    param($sender, $eventArgs)
+    Write-PanelDiagnostic "FORM CLOSING event reason=$($eventArgs.CloseReason)"
+    if ($script:Closing) { return }
+    $choice = [System.Windows.Forms.MessageBox]::Show(
+        $script:Form,
+        'Остановить игрового бота, LLM и TShock? Сервер завершится через REST с сохранением мира.',
+        'Закрытие TerrariaBot',
+        [System.Windows.Forms.MessageBoxButtons]::YesNoCancel,
+        [System.Windows.Forms.MessageBoxIcon]::Question
+    )
+    if ($choice -ne [System.Windows.Forms.DialogResult]::Yes) {
+        $eventArgs.Cancel = $true
+        return
+    }
+    $timer.Stop()
+    if (-not (Stop-AllComponents)) {
+        [System.Windows.Forms.MessageBox]::Show($script:Form, 'TShock ещё работает. Панель оставлена открытой, чтобы не прерывать сохранение мира.', 'TShock ещё работает', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+        $eventArgs.Cancel = $true
+        $timer.Start()
+        return
+    }
+    $script:Closing = $true
+})
+
+Add-PanelLog "SESSION START: id=$($script:PanelSessionId) powershellPid=$PID processLogSink=$($script:ProcessLogSinkAvailable)"
+Add-PanelLog 'Панель готова. Сначала включи TShock; бот станет доступен после загрузки мира и плагина.'
+Add-PanelLog "Полный журнал панели: $($script:PanelLogPath)"
+$timer.Start()
+try {
+    [void][System.Windows.Forms.Application]::Run($script:Form)
+    Write-PanelDiagnostic "APPLICATION RUN RETURNED: formDisposed=$($script:Form.IsDisposed) closingFlag=$($script:Closing)"
+    if (-not $script:Closing) {
+        Add-PanelLog 'ПРЕДУПРЕЖДЕНИЕ: цикл интерфейса завершился без штатного закрытия панели.'
+    }
+}
+catch {
+    $failure = $_.Exception.ToString()
+    Write-PanelDiagnostic "FATAL APPLICATION RUN ERROR: $failure"
+    try {
+        [System.IO.File]::AppendAllText($script:PanelLogPath, "FATAL: $failure" + [Environment]::NewLine, $script:Utf8NoBom)
+    } catch { }
+    [System.Windows.Forms.MessageBox]::Show(
+        "Панель столкнулась с критической ошибкой. Компоненты могли продолжить работу.`r`nЖурнал: $($script:PanelLogPath)`r`n`r`n$($_.Exception.Message)",
+        'Ошибка TerrariaBot',
+        [System.Windows.Forms.MessageBoxButtons]::OK,
+        [System.Windows.Forms.MessageBoxIcon]::Error
+    ) | Out-Null
+}
+ -and [int]$index -ge 0) {
+        [void](Send-ServerCommand ("bt idle " + $index) 'general')
+    }
+    elseif ($name) {
+        [void](Send-ServerCommand ("bt idle-name " + $name) 'general')
+    }
+    $script:TaskStatusLabel.Text = "Отправлена остановка задачи: $name"
+})
+$script:TShockSendButton.Add_Click({
+    $command = $script:TShockCommandInput.Text.Trim()
+    if ([string]::IsNullOrWhiteSpace($command)) { return }
+    [void](Send-ServerCommand $command 'console')
+    if ($script:CommandHistory.Count -eq 0 -or $script:CommandHistory[$script:CommandHistory.Count - 1] -ne $command) {
+        [void]$script:CommandHistory.Add($command)
+    }
+    if ($script:CommandHistory.Count -gt 100) { $script:CommandHistory.RemoveAt(0) }
+    $script:CommandHistoryIndex = -1
+    $script:TShockCommandInput.Clear()
+    $script:TShockCommandInput.Focus()
+})
+$script:TShockCommandInput.Add_KeyDown({
+    if ($_.KeyCode -eq [System.Windows.Forms.Keys]::Enter) {
+        $script:TShockSendButton.PerformClick()
+        $_.SuppressKeyPress = $true
+    }
+    elseif ($_.KeyCode -eq [System.Windows.Forms.Keys]::Up -and $script:CommandHistory.Count -gt 0) {
+        if ($script:CommandHistoryIndex -lt 0) { $script:CommandHistoryIndex = $script:CommandHistory.Count - 1 }
+        elseif ($script:CommandHistoryIndex -gt 0) { $script:CommandHistoryIndex-- }
+        $script:TShockCommandInput.Text = [string]$script:CommandHistory[$script:CommandHistoryIndex]
+        $script:TShockCommandInput.SelectionStart = $script:TShockCommandInput.TextLength
+        $_.SuppressKeyPress = $true
+    }
+    elseif ($_.KeyCode -eq [System.Windows.Forms.Keys]::Down -and $script:CommandHistoryIndex -ge 0) {
+        if ($script:CommandHistoryIndex -lt ($script:CommandHistory.Count - 1)) {
+            $script:CommandHistoryIndex++
+            $script:TShockCommandInput.Text = [string]$script:CommandHistory[$script:CommandHistoryIndex]
+        }
+        else {
+            $script:CommandHistoryIndex = -1
+            $script:TShockCommandInput.Clear()
+        }
+        $script:TShockCommandInput.SelectionStart = $script:TShockCommandInput.TextLength
+        $_.SuppressKeyPress = $true
+    }
 })
 
 $timer = New-Object System.Windows.Forms.Timer
