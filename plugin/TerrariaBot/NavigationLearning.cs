@@ -51,6 +51,41 @@ internal sealed class NavigationExplorationMemory
     public DateTime LastObservedUtc { get; set; }
 }
 
+internal sealed class NavigationTripMemory
+{
+    public string OrderKind { get; set; } = "";
+    public int TargetX { get; set; }
+    public int TargetY { get; set; }
+    public long LastOrderSequence { get; set; }
+    public float StartDistancePixels { get; set; }
+    public float BestDistancePixels { get; set; }
+    public float BestCenterX { get; set; }
+    public float BestFootY { get; set; }
+    public float LastCheckpointCenterX { get; set; }
+    public float LastCheckpointFootY { get; set; }
+    public int ConfirmedWaypoints { get; set; }
+    public int CompletedSegments { get; set; }
+    public int ReplanCount { get; set; }
+    public int RecoveryCount { get; set; }
+    public int BlockedCount { get; set; }
+    public bool IsCompleted { get; set; }
+    public DateTime StartedUtc { get; set; }
+    public DateTime LastProgressUtc { get; set; }
+    public DateTime LastCheckpointUtc { get; set; }
+    public DateTime UpdatedUtc { get; set; }
+}
+
+internal readonly record struct NavigationTripProgress(
+    string OrderKind, int TargetX, int TargetY, long LastOrderSequence,
+    float StartDistancePixels, float BestDistancePixels,
+    float BestCenterX, float BestFootY,
+    float LastCheckpointCenterX, float LastCheckpointFootY,
+    int ConfirmedWaypoints, int CompletedSegments,
+    int ReplanCount, int RecoveryCount, int BlockedCount,
+    bool IsCompleted,
+    DateTime StartedUtc, DateTime LastProgressUtc,
+    DateTime LastCheckpointUtc, DateTime UpdatedUtc);
+
 internal sealed class NavigationSafeSpotMemory
 {
     public float CenterX { get; set; }
@@ -73,6 +108,7 @@ internal sealed class NavigationLearningDocument
     public Dictionary<string, NavigationTransitionMemory> Transitions { get; set; } = new();
     public Dictionary<string, NavigationFrontierMemory> Frontiers { get; set; } = new();
     public NavigationExplorationMemory Exploration { get; set; } = new();
+    public NavigationTripMemory? ActiveTrip { get; set; }
     public NavigationSafeSpotMemory? LastSafeSpot { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTime LastSavedUtc { get; set; }
@@ -324,6 +360,196 @@ internal sealed class NavigationLearningStore
             return Array.Empty<NavigationSafeSpot>();
         }
     }
+
+    internal NavigationTripProgress BeginOrResumeTrip(
+        string botName, string worldKey, string orderKind,
+        int targetX, int targetY, long orderSequence,
+        float currentCenterX, float currentFootY,
+        DateTime? utcNow = null)
+    {
+        if (string.IsNullOrWhiteSpace(botName) ||
+            string.IsNullOrWhiteSpace(orderKind) ||
+            !float.IsFinite(currentCenterX) || !float.IsFinite(currentFootY))
+            return default;
+
+        DateTime now = utcNow ?? DateTime.UtcNow;
+        float targetCenterX = targetX * 16f + 8f;
+        float targetCenterY = targetY * 16f + 8f;
+        float distance = Distance(currentCenterX, currentFootY, targetCenterX, targetCenterY);
+
+        lock (_gate)
+        {
+            NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
+            NavigationTripMemory? trip = document.ActiveTrip;
+            bool matches = trip != null && !trip.IsCompleted &&
+                string.Equals(trip.OrderKind, orderKind, StringComparison.OrdinalIgnoreCase) &&
+                trip.TargetX == targetX && trip.TargetY == targetY &&
+                trip.StartedUtc != DateTime.MinValue &&
+                now - trip.UpdatedUtc <= TimeSpan.FromHours(12);
+            if (!matches)
+            {
+                trip = new NavigationTripMemory
+                {
+                    OrderKind = orderKind.Trim().ToLowerInvariant(),
+                    TargetX = targetX,
+                    TargetY = targetY,
+                    LastOrderSequence = orderSequence,
+                    StartDistancePixels = distance,
+                    BestDistancePixels = distance,
+                    BestCenterX = currentCenterX,
+                    BestFootY = currentFootY,
+                    LastCheckpointCenterX = currentCenterX,
+                    LastCheckpointFootY = currentFootY,
+                    StartedUtc = now,
+                    LastProgressUtc = now,
+                    LastCheckpointUtc = now,
+                    UpdatedUtc = now
+                };
+                document.ActiveTrip = trip;
+            }
+            else
+            {
+                trip!.LastOrderSequence = orderSequence;
+                trip.UpdatedUtc = now;
+                UpdateTripBestProgress(trip, currentCenterX, currentFootY, distance, now);
+            }
+
+            SaveIfDueLocked(botName, document, now, force: false);
+            return ToTripProgress(trip!);
+        }
+    }
+
+    internal bool TryGetTripProgress(
+        string botName, string worldKey, out NavigationTripProgress progress)
+    {
+        lock (_gate)
+        {
+            NavigationTripMemory? trip = GetDocumentLocked(botName, worldKey).ActiveTrip;
+            if (trip == null)
+            {
+                progress = default;
+                return false;
+            }
+            progress = ToTripProgress(trip);
+            return true;
+        }
+    }
+
+    internal void RecordTripObservation(
+        string botName, string worldKey, long orderSequence,
+        float currentCenterX, float currentFootY,
+        bool confirmedWaypoint = false, bool completedSegment = false,
+        bool replanned = false, bool recovered = false,
+        DateTime? utcNow = null)
+    {
+        if (!float.IsFinite(currentCenterX) || !float.IsFinite(currentFootY))
+            return;
+        DateTime now = utcNow ?? DateTime.UtcNow;
+        lock (_gate)
+        {
+            NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
+            NavigationTripMemory? trip = document.ActiveTrip;
+            if (trip == null || trip.IsCompleted ||
+                trip.LastOrderSequence != orderSequence)
+                return;
+
+            float targetCenterX = trip.TargetX * 16f + 8f;
+            float targetCenterY = trip.TargetY * 16f + 8f;
+            float distance = Distance(currentCenterX, currentFootY, targetCenterX, targetCenterY);
+            UpdateTripBestProgress(trip, currentCenterX, currentFootY, distance, now);
+
+            if (confirmedWaypoint)
+                trip.ConfirmedWaypoints = Math.Min(1_000_000, trip.ConfirmedWaypoints + 1);
+            if (replanned)
+                trip.ReplanCount = Math.Min(100_000, trip.ReplanCount + 1);
+            if (recovered)
+                trip.RecoveryCount = Math.Min(100_000, trip.RecoveryCount + 1);
+
+            if (completedSegment)
+            {
+                float checkpointDistance = Distance(
+                    currentCenterX, currentFootY,
+                    trip.LastCheckpointCenterX, trip.LastCheckpointFootY);
+                if (checkpointDistance >= 64f)
+                {
+                    trip.CompletedSegments = Math.Min(100_000, trip.CompletedSegments + 1);
+                    trip.LastCheckpointCenterX = currentCenterX;
+                    trip.LastCheckpointFootY = currentFootY;
+                    trip.LastCheckpointUtc = now;
+                }
+            }
+
+            trip.UpdatedUtc = now;
+            SaveIfDueLocked(botName, document, now, force: false);
+        }
+    }
+
+    internal void MarkTripBlocked(
+        string botName, string worldKey, long orderSequence, DateTime? utcNow = null)
+    {
+        DateTime now = utcNow ?? DateTime.UtcNow;
+        lock (_gate)
+        {
+            NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
+            NavigationTripMemory? trip = document.ActiveTrip;
+            if (trip == null || trip.IsCompleted || trip.LastOrderSequence != orderSequence)
+                return;
+            trip.BlockedCount = Math.Min(100_000, trip.BlockedCount + 1);
+            trip.UpdatedUtc = now;
+            SaveIfDueLocked(botName, document, now, force: false);
+        }
+    }
+
+    internal void CompleteTrip(
+        string botName, string worldKey, long orderSequence, DateTime? utcNow = null)
+    {
+        DateTime now = utcNow ?? DateTime.UtcNow;
+        lock (_gate)
+        {
+            NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
+            NavigationTripMemory? trip = document.ActiveTrip;
+            if (trip == null || trip.LastOrderSequence != orderSequence || trip.IsCompleted)
+                return;
+            trip.IsCompleted = true;
+            trip.UpdatedUtc = now;
+            SaveIfDueLocked(botName, document, now, force: false);
+        }
+    }
+
+    private static void UpdateTripBestProgress(
+        NavigationTripMemory trip, float centerX, float footY,
+        float distance, DateTime now)
+    {
+        if (!float.IsFinite(distance))
+            return;
+        if (distance <= trip.BestDistancePixels - 16f ||
+            trip.LastProgressUtc == DateTime.MinValue)
+        {
+            trip.BestDistancePixels = distance;
+            trip.BestCenterX = centerX;
+            trip.BestFootY = footY;
+            trip.LastProgressUtc = now;
+        }
+    }
+
+    private static float Distance(float x1, float y1, float x2, float y2)
+    {
+        float dx = x2 - x1;
+        float dy = y2 - y1;
+        return MathF.Sqrt(dx * dx + dy * dy);
+    }
+
+    private static NavigationTripProgress ToTripProgress(NavigationTripMemory trip)
+        => new(
+            trip.OrderKind, trip.TargetX, trip.TargetY, trip.LastOrderSequence,
+            trip.StartDistancePixels, trip.BestDistancePixels,
+            trip.BestCenterX, trip.BestFootY,
+            trip.LastCheckpointCenterX, trip.LastCheckpointFootY,
+            trip.ConfirmedWaypoints, trip.CompletedSegments,
+            trip.ReplanCount, trip.RecoveryCount, trip.BlockedCount,
+            trip.IsCompleted,
+            trip.StartedUtc, trip.LastProgressUtc,
+            trip.LastCheckpointUtc, trip.UpdatedUtc);
 
     internal bool TryGetLastSafeSpot(
         string botName, string worldKey, out NavigationSafeSpot safeSpot)
@@ -867,6 +1093,50 @@ internal static class NavigationLearning
     {
         lock (Gate)
             return _store.GetSafeSpots(botName, worldKey, maxCount);
+    }
+
+    internal static NavigationTripProgress BeginOrResumeTrip(
+        string botName, string worldKey, string orderKind,
+        int targetX, int targetY, long orderSequence,
+        float currentCenterX, float currentFootY)
+    {
+        lock (Gate)
+            return _store.BeginOrResumeTrip(
+                botName, worldKey, orderKind, targetX, targetY,
+                orderSequence, currentCenterX, currentFootY);
+    }
+
+    internal static bool TryGetTripProgress(
+        string botName, string worldKey, out NavigationTripProgress progress)
+    {
+        lock (Gate)
+            return _store.TryGetTripProgress(botName, worldKey, out progress);
+    }
+
+    internal static void RecordTripObservation(
+        string botName, string worldKey, long orderSequence,
+        float currentCenterX, float currentFootY,
+        bool confirmedWaypoint = false, bool completedSegment = false,
+        bool replanned = false, bool recovered = false)
+    {
+        lock (Gate)
+            _store.RecordTripObservation(
+                botName, worldKey, orderSequence, currentCenterX, currentFootY,
+                confirmedWaypoint, completedSegment, replanned, recovered);
+    }
+
+    internal static void MarkTripBlocked(
+        string botName, string worldKey, long orderSequence)
+    {
+        lock (Gate)
+            _store.MarkTripBlocked(botName, worldKey, orderSequence);
+    }
+
+    internal static void CompleteTrip(
+        string botName, string worldKey, long orderSequence)
+    {
+        lock (Gate)
+            _store.CompleteTrip(botName, worldKey, orderSequence);
     }
 
     internal static bool TryGetLastSafeSpot(
