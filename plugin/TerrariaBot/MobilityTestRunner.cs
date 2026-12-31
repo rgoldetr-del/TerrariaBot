@@ -70,7 +70,9 @@ internal static class MobilityTestRunner
         int StableLandingTicks = 0,
         int MinimumFallCount = 0,
         int MinimumDropThroughCount = 0,
-        bool RequireFallLanding = false);
+        bool RequireFallLanding = false,
+        GenuineRecoveryCause RequiredRecoveryCause = GenuineRecoveryCause.None,
+        int MinimumRecoveryEvents = 0);
 
     private sealed record TileBackup(
         Tile Target,
@@ -96,6 +98,7 @@ internal static class MobilityTestRunner
         float? WaypointFootY,
         string? WaypointMoveKind,
         float? WaypointDistance,
+        string RecoveryCause,
         float GoalCenterX,
         float GoalCenterY);
 
@@ -109,6 +112,9 @@ internal static class MobilityTestRunner
         int Ticks,
         int TickLimit,
         int RecoveryReplans,
+        int RecoveryEvents,
+        string RecoveryCauses,
+        int FirstRecoveryTick,
         float StartX,
         float StartY,
         int PlayerWidth,
@@ -186,6 +192,14 @@ internal static class MobilityTestRunner
         internal int StableArrivalTicks;
         internal bool ScenarioStartGrounded;
         internal int RecoveryReplans;
+        internal int TotalRecoveryReplans;
+        internal readonly List<GenuineRecoveryCause> RecoveryCauses = [];
+        internal int FirstRecoveryTick;
+        internal bool HasGroundedSample;
+        internal bool LastGroundedSample;
+        internal bool JumpFlightObserved;
+        internal ulong RouteSignature;
+        internal readonly HashSet<ulong> FailedRouteSignatures = [];
         internal int WaypointIndex;
         internal int LastProgressTick;
         internal int LastProgressWaypointIndex = -1;
@@ -614,7 +628,22 @@ internal static class MobilityTestRunner
                 SetPlatform(tileX, y - 4);
             }
         }, StartCenterOffset: 12.5f, StartFloorDelta: -16, TargetFloorDelta: -4,
-            MinimumFallCount: 3, MinimumDropThroughCount: 3, RequireFallLanding: true)
+            MinimumFallCount: 3, MinimumDropThroughCount: 3, RequireFallLanding: true),
+        new("M069-recover-after-unexpected-support-loss", 40, true, static (x, y) =>
+        {
+            for (int tileX = x + 4; tileX <= x + 24; tileX++)
+                SetSolid(tileX, y - 4);
+        }, StartCenterOffset: 8.5f, StartFloorDelta: -4,
+            BeforeTick: static (x, y, tick) =>
+            {
+                if (tick == 35)
+                {
+                    for (int tileX = x + 4; tileX <= x + 24; tileX++)
+                        ClearTile(tileX, y - 4);
+                }
+            },
+            RequiredRecoveryCause: GenuineRecoveryCause.UnexpectedSupportLoss,
+            MinimumRecoveryEvents: 1)
     ];
 
     internal static string Start()
