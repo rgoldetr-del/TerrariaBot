@@ -609,6 +609,7 @@ internal static class GenuineClientManager
 
         float clientCenterX = clientX + body.width * 0.5f;
         float clientCenterY = clientY + body.height * 0.5f;
+        float clientFeetY = clientY + body.height;
 
         // A full vanilla input gate means the client deliberately ignored every
         // managed key. Pause route progress rather than treating UI time as a stall.
@@ -680,6 +681,8 @@ internal static class GenuineClientManager
             float dx = order.X * 16f + 8f - clientCenterX;
             float dy = order.Y * 16f + 8f - clientCenterY;
             done = Math.Abs(dx) <= 28f && Math.Abs(dy) <= 40f;
+            string tripWorldKey = NavigationLearning.WorldKey(
+                Main.worldName, Main.maxTilesX, Main.maxTilesY);
             if (done)
             {
                 entry.HasGroundedSample = false;
@@ -687,8 +690,6 @@ internal static class GenuineClientManager
             }
             else
             {
-                string tripWorldKey = NavigationLearning.WorldKey(
-                    Main.worldName, Main.maxTilesX, Main.maxTilesY);
                 NavigationLearning.BeginOrResumeTrip(
                     entry.Name, tripWorldKey, order.Kind,
                     order.X, order.Y, order.Seq,
@@ -713,8 +714,6 @@ internal static class GenuineClientManager
                     : "blocked";
             action = done ? "idle" : "walking";
 
-            string tripWorldKey = NavigationLearning.WorldKey(
-                Main.worldName, Main.maxTilesX, Main.maxTilesY);
             if (done && string.Equals(state, "done", StringComparison.OrdinalIgnoreCase))
             {
                 if (NavigationLearning.TryGetTripProgress(
