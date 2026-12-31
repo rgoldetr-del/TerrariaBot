@@ -1075,8 +1075,8 @@ internal static class Program
                 toX, toY, fromX, fromY, "Walk", now) == 0f,
             "edge failure memory must preserve direction instead of blocking the reverse route");
         Require(failed.GetTransitionCostAdjustment(
-                192f, 320f, toX, toY, "Walk", now) == failurePenalty,
-            "the same destination and direction must remain penalized after replanning from a shifted live pose");
+                192f, 320f, toX + 8f, toY, "Walk", now) == failurePenalty,
+            "a nearby graph node in the same destination tile must remain penalized after replanning from a shifted live pose");
         Require(failed.GetTransitionCostAdjustment(
                 fromX, fromY, toX, toY, "Jump", now) == 0f,
             "failure of one movement kind must not poison a different transition kind");
