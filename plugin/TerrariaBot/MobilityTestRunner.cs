@@ -629,17 +629,20 @@ internal static class MobilityTestRunner
             }
         }, StartCenterOffset: 12.5f, StartFloorDelta: -16, TargetFloorDelta: -4,
             MinimumFallCount: 3, MinimumDropThroughCount: 3, RequireFallLanding: true),
-        new("M069-recover-after-unexpected-support-loss", 40, true, static (x, y) =>
-        {
-            for (int tileX = x + 4; tileX <= x + 24; tileX++)
-                SetSolid(tileX, y - 4);
-        }, StartCenterOffset: 8.5f, StartFloorDelta: -4,
+        new("M069-recover-after-unexpected-support-loss", 40, true, static (_, _) => { },
+            StartCenterOffset: 8.5f,
             BeforeTick: static (x, y, tick) =>
             {
                 if (tick == 35)
                 {
-                    for (int tileX = x + 4; tileX <= x + 24; tileX++)
-                        ClearTile(tileX, y - 4);
+                    // Turn a normal flat Walk corridor into a shallow trench under
+                    // the moving player after the route has already been planned.
+                    // This is an unexpected support loss, not a planned Fall edge.
+                    for (int tileX = x + 10; tileX <= x + 13; tileX++)
+                    {
+                        ClearTile(tileX, y);
+                        SetSolid(tileX, y + 2);
+                    }
                 }
             },
             RequiredRecoveryCause: GenuineRecoveryCause.UnexpectedSupportLoss,
