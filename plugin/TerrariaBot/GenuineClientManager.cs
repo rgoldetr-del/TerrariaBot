@@ -1617,14 +1617,23 @@ internal static class GenuineClientManager
             ? GenuineClientSteering.ResourceInteractionRangePixels
             : kind == "fight" ? 280f : 40f;
 
-        SurfaceRouteResult? result = precomputedResult ?? SurfaceNavigator.FindRoute(
-            player, clientX, clientY, clientVelocityX, clientVelocityY,
-            target.X * 16f + 8f, target.Y * 16f + 8f, rangeX, rangeY,
-            out string routeDiagnostic,
-            NavigationLearning.GetSnapshot(
-                entry.Name, NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY)));
+        SurfaceRouteResult? result;
+        string routeDiagnostic;
         if (precomputedResult != null)
+        {
+            result = precomputedResult;
             routeDiagnostic = "reused validated remembered-safe-surface route";
+        }
+        else
+        {
+            result = SurfaceNavigator.FindRoute(
+                player, clientX, clientY, clientVelocityX, clientVelocityY,
+                target.X * 16f + 8f, target.Y * 16f + 8f, rangeX, rangeY,
+                out routeDiagnostic,
+                NavigationLearning.GetSnapshot(
+                    entry.Name, NavigationLearning.WorldKey(
+                        Main.worldName, Main.maxTilesX, Main.maxTilesY)));
+        }
         List<SurfaceWaypoint>? waypoints = result?.Waypoints.ToList();
 
         entry.Route = waypoints;
