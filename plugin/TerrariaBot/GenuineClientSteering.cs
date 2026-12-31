@@ -12,6 +12,29 @@ internal readonly record struct GenuineSteeringPlan(
     AdapterInput Input,
     GenuineSteeringMemory Memory);
 
+internal enum GenuineRecoveryCause : byte
+{
+    None,
+    UnexpectedSupportLoss,
+    FailedJumpTakeoff,
+    UnexpectedJumpLanding,
+    StalledWaypoint
+}
+
+internal readonly record struct GenuineRecoveryObservation(
+    bool MovementExpected,
+    bool AdapterBlocked,
+    bool PreviouslyGrounded,
+    bool Grounded,
+    bool ExpectedSupportLoss,
+    bool JumpWaypoint,
+    bool JumpHeld,
+    bool JumpAirborne,
+    DateTime JumpStartedUtc,
+    DateTime LastProgressUtc,
+    DateTime Now,
+    bool UnexpectedJumpLanding);
+
 /// <summary>One post-physics sample from the genuine Terraria engine.</summary>
 internal readonly record struct HorizontalMotionSample(
     float CenterX, float GoalCenterX, float VelocityX, float VelocityY,
@@ -133,6 +156,78 @@ internal static class GenuineClientSteering
     private const float MaximumBrakingMarginPixels = 48f;
     internal const int MaxRoutePlanFailures = 3;
     internal const int MaxStuckRouteReplans = 4;
+    internal static readonly TimeSpan FailedJumpTakeoffTimeout = TimeSpan.FromMilliseconds(450);
+    internal static readonly TimeSpan StuckWaypointTimeout = TimeSpan.FromMilliseconds(2600);
+
+    /// <summary>
+    /// Classifies recovery from real client observations. The caller must pass
+    /// false for MovementExpected while there is no active waypoint, the order is
+    /// idle, or an adapter/UI gate has paused movement. No physics are inferred.
+    /// </summary>
+    internal static GenuineRecoveryCause DetectRecoveryCause(
+        in GenuineRecoveryObservation observation)
+    {
+        if (!observation.MovementExpected || observation.AdapterBlocked ||
+            observation.Now == DateTime.MinValue)
+            return GenuineRecoveryCause.None;
+
+        if (observation.UnexpectedJumpLanding)
+            return GenuineRecoveryCause.UnexpectedJumpLanding;
+
+        if (observation.PreviouslyGrounded &&
+            !observation.Grounded &&
+            !observation.ExpectedSupportLoss)
+            return GenuineRecoveryCause.UnexpectedSupportLoss;
+
+        if (observation.JumpWaypoint &&
+            observation.JumpHeld &&
+            !observation.JumpAirborne &&
+            observation.Grounded &&
+            observation.JumpStartedUtc != DateTime.MinValue &&
+            observation.Now >= observation.JumpStartedUtc &&
+            observation.Now - observation.JumpStartedUtc >= FailedJumpTakeoffTimeout)
+            return GenuineRecoveryCause.FailedJumpTakeoff;
+
+        if (observation.LastProgressUtc != DateTime.MinValue &&
+            observation.Now >= observation.LastProgressUtc &&
+            observation.Now - observation.LastProgressUtc >= StuckWaypointTimeout)
+            return GenuineRecoveryCause.StalledWaypoint;
+
+        return GenuineRecoveryCause.None;
+    }
+
+    /// <summary>
+    /// Recovery is bounded per failed route episode. Repeating a previously
+    /// failed route is an immediate escalation, even when the numeric budget
+    /// still has room; this prevents A-B-A route oscillation.
+    /// </summary>
+    internal static bool ShouldEscalateRecovery(int recoveryAttempts, bool repeatedFailedRoute)
+        => repeatedFailedRoute || recoveryAttempts >= MaxStuckRouteReplans;
+
+    internal static bool IsUnexpectedJumpLanding(
+        bool jumpWaypoint,
+        bool jumpWasAirborne,
+        bool grounded,
+        float currentCenterX,
+        float currentFootY,
+        float targetCenterX,
+        float targetFootY,
+        float horizontalTolerance = WaypointHorizontalArrivalTolerance,
+        float verticalTolerance = 12f)
+        => jumpWaypoint &&
+           jumpWasAirborne &&
+           grounded &&
+           float.IsFinite(currentCenterX) &&
+           float.IsFinite(currentFootY) &&
+           float.IsFinite(targetCenterX) &&
+           float.IsFinite(targetFootY) &&
+           Math.Abs(currentCenterX - targetCenterX) > Math.Max(0f, horizontalTolerance) ||
+           jumpWaypoint &&
+           jumpWasAirborne &&
+           grounded &&
+           float.IsFinite(currentFootY) &&
+           float.IsFinite(targetFootY) &&
+           Math.Abs(currentFootY - targetFootY) > Math.Max(0f, verticalTolerance);
 
     /// <summary>
     /// Detects teleport/spawn/network-correction jumps in genuine position telemetry.
