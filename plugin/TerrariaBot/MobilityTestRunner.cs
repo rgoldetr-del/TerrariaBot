@@ -74,7 +74,8 @@ internal static class MobilityTestRunner
         bool RequireJumpInRecoveryRoute = false,
         bool SeedFailedFirstTransition = false,
         bool RequireAvoidFailedTransition = false,
-        bool SeedVisitedFrontier = false);
+        bool SeedVisitedFrontier = false,
+        bool SeedSafeSpotFallback = false);
 
     private sealed record TileBackup(
         Tile Target,
@@ -681,7 +682,20 @@ internal static class MobilityTestRunner
             RequireNoJump: true,
             RequireGroundedThroughout: true,
             ExpectedHorizontalDirection: 1,
-            SeedVisitedFrontier: true)
+            SeedVisitedFrontier: true),
+        new("M073-recovery-selects-older-safe-platform", 5, true,
+            static (x, y) =>
+            {
+                // The newest remembered surface is placed behind a naked-character
+                // wall that exceeds the validated jump envelope.
+                for (int row = 1; row <= 7; row++)
+                    SetSolid(x + 12, y - row);
+            },
+            StartCenterOffset: 8.5f,
+            ExpectedHorizontalDirection: -1,
+            RequireNoJump: true,
+            RequireGroundedThroughout: true,
+            SeedSafeSpotFallback: true)
     ];
 
     internal static string Start()
@@ -1113,6 +1127,69 @@ internal static class MobilityTestRunner
         session.DropPulseUntilTick = 0;
         session.NextDropPulseTick = 0;
         session.NeedsScenarioSetup = false;
+
+        if (scenario.SeedSafeSpotFallback)
+        {
+            const string safeSpotWorld = "stage5-safe-surface-fixture";
+            float newestSafeX = (session.OriginX + 16.5f) * 16f;
+            float olderSafeX = (session.OriginX + 5.5f) * 16f;
+            float safeFootY = startFootY;
+
+            session.NavigationMemory.RecordLandingOutcome(
+                "mobility-test", safeSpotWorld,
+                newestSafeX, safeFootY, "Fall",
+                success: true, utcNow: ScenarioTime(session), grounded: true);
+            session.NavigationMemory.RecordLandingOutcome(
+                "mobility-test", safeSpotWorld,
+                olderSafeX, safeFootY, "Walk",
+                success: true, utcNow: ScenarioTime(session).AddMinutes(-10),
+                grounded: true);
+
+            IReadOnlyList<NavigationSafeSpot> safeSpots =
+                session.NavigationMemory.GetSafeSpots(
+                    "mobility-test", safeSpotWorld, maxCount: 16,
+                    utcNow: ScenarioTime(session));
+            if (safeSpots.Count < 2 ||
+                Math.Abs(safeSpots[0].CenterX - newestSafeX) > 1f)
+            {
+                CompleteScenario(session, false,
+                    "safe-surface memory did not return both platforms in newest-first order");
+                return;
+            }
+
+            if (!SurfaceNavigator.TryFindSafeRecoveryRoute(
+                    player,
+                    player.position.X,
+                    player.position.Y,
+                    player.velocity.X,
+                    player.velocity.Y,
+                    safeSpots,
+                    session.NavigationMemory.GetSnapshot("mobility-test", safeSpotWorld),
+                    out NavigationSafeSpot selectedSafeSpot,
+                    out Microsoft.Xna.Framework.Point safeTarget,
+                    out SurfaceRouteResult? recoveryRoute,
+                    out string recoveryDiagnostic) ||
+                recoveryRoute == null)
+            {
+                CompleteScenario(session, false,
+                    $"no remembered safe platform was reachable: {recoveryDiagnostic}");
+                return;
+            }
+
+            if (Math.Abs(selectedSafeSpot.CenterX - olderSafeX) > 1f)
+            {
+                CompleteScenario(session, false,
+                    $"recovery selected the wrong safe surface: ({selectedSafeSpot.CenterX:0.0},{selectedSafeSpot.FootY:0.0})");
+                return;
+            }
+
+            session.GoalX = safeTarget.X * 16f + 8f;
+            session.GoalY = safeTarget.Y * 16f + 8f;
+            session.TerrainDiagnostic =
+                $"newestUnsafeSafeSurface=({newestSafeX:0.0},{safeFootY:0.0}) " +
+                $"selectedOlderSafeSurface=({selectedSafeSpot.CenterX:0.0},{selectedSafeSpot.FootY:0.0}) " +
+                $"routePoints={recoveryRoute.Waypoints.Count}";
+        }
 
         if (scenario.SeedVisitedFrontier)
         {
