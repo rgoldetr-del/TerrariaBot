@@ -135,8 +135,8 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 72) {
-        throw "Expected 72 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 + 1 Stage 3 + 1 Stage 4 + 1 Stage 5 + 1 Stage 6 long-trip case), found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 75) {
+        throw "Expected 75 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 + 1 Stage 3 + 1 Stage 4 + 1 Stage 5 + 1 Stage 6 + 3 Stage 7 robustness cases), found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
         'M005-brake-to-stop',
@@ -196,6 +196,19 @@ try {
         'RequireTripCheckpoint: true',
         'completedSegment: true',
         'TripCheckpointCount',
+        'M075-seeded-mixed-terrain-west-to-east',
+        'M076-seeded-mixed-terrain-east-to-west',
+        'M077-seeded-world-window-boundaries',
+        'BuildSeededMixedTerrain',
+        'Seed: 7075',
+        'Seed: 7076',
+        'Seed: 7077',
+        'RequireNoLavaContact: true',
+        'RequireWorldBoundaryRejection: true',
+        'outsideWorldRouteRejected=true',
+        'snapshotBoundaryBlocks=true',
+        'TryReadPlayerBooleanField',
+        'LavaContactObserved',
         'RecordTransitionOutcome',
         'TryGetScenarioTransitionForWaypoint',
         'TryGetFailedScenarioTransition',
@@ -560,6 +573,18 @@ try {
         $steeringTests -notmatch 'long-trip memory must preserve confirmed waypoints' -or
         $steeringTests -notmatch 'long-trip checkpoints and best progress must survive an atomic store reload') {
         throw 'Stage 6 must persist resumable long-trip goals, monotonic progress, confirmed waypoints and intermediate segment checkpoints.'
+    }
+
+    if ($navigationMap -notmatch 'IntersectsUnknown' -or
+        $navigationMap -notmatch 'out-of-snapshot tile cell' -or
+        $surfaceNavigator -notmatch 'WorldGen\.InWorld' -or
+        $surfaceNavigator -notmatch 'start outside navigation bounds' -or
+        $mobilityRunner -notmatch 'RequireNoLavaContact' -or
+        $mobilityRunner -notmatch 'LavaWet' -or
+        $mobilityRunner -notmatch 'outsideWorldRoute' -or
+        $mobilityRunner -notmatch 'BuildSeededMixedTerrain' -or
+        $mobilityRunner -notmatch 'TryReadPlayerBooleanField') {
+        throw 'Stage 7 must exercise seeded mixed terrain, record lava contact on genuine engine frames, and reject unknown/world-exterior navigation.'
     }
 
     if ($navigationMap -notmatch 'internal readonly bool Known' -or
