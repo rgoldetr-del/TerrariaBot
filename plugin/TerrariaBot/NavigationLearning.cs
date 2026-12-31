@@ -10,6 +10,14 @@ internal sealed class NavigationLandingMemory
     public DateTime LastFailureUtc { get; set; }
 }
 
+internal sealed class NavigationTransitionMemory
+{
+    public int Successes { get; set; }
+    public int Failures { get; set; }
+    public DateTime LastSuccessUtc { get; set; }
+    public DateTime LastFailureUtc { get; set; }
+}
+
 internal sealed class NavigationFrontierMemory
 {
     public int Attempts { get; set; }
@@ -34,6 +42,7 @@ internal sealed class NavigationLearningDocument
     public int SchemaVersion { get; set; } = 1;
     public string WorldKey { get; set; } = "";
     public Dictionary<string, NavigationLandingMemory> Landings { get; set; } = new();
+    public Dictionary<string, NavigationTransitionMemory> Transitions { get; set; } = new();
     public Dictionary<string, NavigationFrontierMemory> Frontiers { get; set; } = new();
     public NavigationSafeSpotMemory? LastSafeSpot { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
@@ -45,13 +54,25 @@ internal readonly record struct NavigationFrontierCandidate(int X, int Y, double
 internal sealed class NavigationLearningSnapshot
 {
     private readonly Dictionary<string, NavigationLandingMemory> _landings;
+    private readonly Dictionary<string, NavigationTransitionMemory> _transitions;
 
     internal NavigationLearningSnapshot(
-        IReadOnlyDictionary<string, NavigationLandingMemory> landings)
+        IReadOnlyDictionary<string, NavigationLandingMemory> landings,
+        IReadOnlyDictionary<string, NavigationTransitionMemory> transitions)
     {
         _landings = landings.ToDictionary(
             pair => pair.Key,
             pair => new NavigationLandingMemory
+            {
+                Successes = pair.Value.Successes,
+                Failures = pair.Value.Failures,
+                LastSuccessUtc = pair.Value.LastSuccessUtc,
+                LastFailureUtc = pair.Value.LastFailureUtc
+            },
+            StringComparer.Ordinal);
+        _transitions = transitions.ToDictionary(
+            pair => pair.Key,
+            pair => new NavigationTransitionMemory
             {
                 Successes = pair.Value.Successes,
                 Failures = pair.Value.Failures,
@@ -93,6 +114,51 @@ internal sealed class NavigationLearningSnapshot
 
         return Math.Clamp(penalty - reward, -4f, 24f);
     }
+
+    /// <summary>
+    /// Failed directed transitions receive a strong but temporary detour cost.
+    /// The cost never makes an invalid edge valid; it only changes which valid
+    /// path A* prefers. Successes reduce the cost and old failures expire.
+    /// </summary>
+    internal float GetTransitionCostAdjustment(
+        float fromCenterX, float fromFootY,
+        float toCenterX, float toFootY,
+        string moveKind, DateTime? utcNow = null)
+    {
+        if (!float.IsFinite(fromCenterX) || !float.IsFinite(fromFootY) ||
+            !float.IsFinite(toCenterX) || !float.IsFinite(toFootY) ||
+            string.IsNullOrWhiteSpace(moveKind) ||
+            string.Equals(moveKind, "RunUp", StringComparison.OrdinalIgnoreCase))
+            return 0f;
+
+        string key = NavigationLearningStore.TransitionKey(
+            fromCenterX, fromFootY, toCenterX, toFootY, moveKind);
+        if (!_transitions.TryGetValue(key, out NavigationTransitionMemory? memory))
+            return 0f;
+
+        DateTime now = utcNow ?? DateTime.UtcNow;
+        float penalty = 0f;
+        if (memory.Failures > 0 && memory.LastFailureUtc != DateTime.MinValue)
+        {
+            double ageMinutes = Math.Max(0d, (now - memory.LastFailureUtc).TotalMinutes);
+            if (ageMinutes < 45d)
+            {
+                float basePenalty = Math.Min(160f, 64f + Math.Max(0, memory.Failures - 1) * 24f);
+                penalty = basePenalty * (float)Math.Max(0d, 1d - ageMinutes / 45d);
+            }
+        }
+
+        float reward = 0f;
+        if (memory.Successes > 0 && memory.LastSuccessUtc != DateTime.MinValue)
+        {
+            double ageDays = Math.Max(0d, (now - memory.LastSuccessUtc).TotalDays);
+            if (ageDays < 7d)
+                reward = Math.Min(4f, memory.Successes) *
+                         (float)Math.Max(0d, 1d - ageDays / 7d);
+        }
+
+        return Math.Clamp(penalty - reward, -4f, 160f);
+    }
 }
 
 /// <summary>
@@ -118,7 +184,10 @@ internal sealed class NavigationLearningStore
     internal NavigationLearningSnapshot GetSnapshot(string botName, string worldKey)
     {
         lock (_gate)
-            return new NavigationLearningSnapshot(GetDocumentLocked(botName, worldKey).Landings);
+        {
+            NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
+            return new NavigationLearningSnapshot(document.Landings, document.Transitions);
+        }
     }
 
     internal bool TryGetLastSafeSpot(
@@ -185,6 +254,48 @@ internal sealed class NavigationLearningStore
             }
 
             TrimLandings(document);
+            SaveIfDueLocked(botName, document, now, force: false);
+        }
+    }
+
+    internal void RecordTransitionOutcome(
+        string botName, string worldKey,
+        float fromCenterX, float fromFootY,
+        float toCenterX, float toFootY,
+        string moveKind, bool success, DateTime? utcNow = null)
+    {
+        if (string.IsNullOrWhiteSpace(botName) ||
+            !float.IsFinite(fromCenterX) || !float.IsFinite(fromFootY) ||
+            !float.IsFinite(toCenterX) || !float.IsFinite(toFootY) ||
+            string.IsNullOrWhiteSpace(moveKind) ||
+            string.Equals(moveKind, "RunUp", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        DateTime now = utcNow ?? DateTime.UtcNow;
+        lock (_gate)
+        {
+            NavigationLearningDocument document = GetDocumentLocked(botName, worldKey);
+            string key = TransitionKey(
+                fromCenterX, fromFootY, toCenterX, toFootY, moveKind);
+            if (!document.Transitions.TryGetValue(key, out NavigationTransitionMemory? memory))
+            {
+                memory = new NavigationTransitionMemory();
+                document.Transitions[key] = memory;
+            }
+
+            if (success)
+            {
+                memory.Successes = Math.Min(1000, memory.Successes + 1);
+                memory.LastSuccessUtc = now;
+                memory.Failures = Math.Max(0, memory.Failures - 1);
+            }
+            else
+            {
+                memory.Failures = Math.Min(1000, memory.Failures + 1);
+                memory.LastFailureUtc = now;
+            }
+
+            TrimTransitions(document);
             SaveIfDueLocked(botName, document, now, force: false);
         }
     }
@@ -321,6 +432,14 @@ internal sealed class NavigationLearningStore
     internal static string LandingKey(float centerX, float footY, string moveKind)
         => $"{(int)MathF.Round(centerX / 8f)}:{(int)MathF.Round(footY / 8f)}:{moveKind}";
 
+    // One-tile quantization tolerates small live-pose differences between the
+    // failed edge and a replan, while direction and movement kind stay distinct.
+    internal static string TransitionKey(
+        float fromCenterX, float fromFootY,
+        float toCenterX, float toFootY, string moveKind)
+        => $"{(int)MathF.Round(fromCenterX / 16f)}:{(int)MathF.Round(fromFootY / 16f)}>" +
+           $"{(int)MathF.Round(toCenterX / 16f)}:{(int)MathF.Round(toFootY / 16f)}:{moveKind}";
+
     private static string FrontierKey(int tileX, int tileY) => $"{tileX}:{tileY}";
 
     private NavigationLearningDocument GetDocumentLocked(string botName, string worldKey)
@@ -348,6 +467,7 @@ internal sealed class NavigationLearningStore
                 {
                     document = loaded;
                     document.Landings ??= new();
+                    document.Transitions ??= new();
                     document.Frontiers ??= new();
                 }
             }
@@ -400,6 +520,18 @@ internal sealed class NavigationLearningStore
                      .Take(document.Landings.Count - limit)
                      .Select(pair => pair.Key).ToArray())
             document.Landings.Remove(key);
+    }
+
+    private static void TrimTransitions(NavigationLearningDocument document)
+    {
+        const int limit = 4096;
+        if (document.Transitions.Count <= limit)
+            return;
+        foreach (string key in document.Transitions
+                     .OrderBy(pair => MaxDate(pair.Value.LastSuccessUtc, pair.Value.LastFailureUtc))
+                     .Take(document.Transitions.Count - limit)
+                     .Select(pair => pair.Key).ToArray())
+            document.Transitions.Remove(key);
     }
 
     private static void TrimFrontiers(NavigationLearningDocument document)
@@ -469,6 +601,18 @@ internal static class NavigationLearning
         lock (Gate)
             _store.RecordLandingOutcome(
                 botName, worldKey, centerX, footY, moveKind, success, grounded: grounded);
+    }
+
+    internal static void RecordTransitionOutcome(
+        string botName, string worldKey,
+        float fromCenterX, float fromFootY,
+        float toCenterX, float toFootY,
+        string moveKind, bool success)
+    {
+        lock (Gate)
+            _store.RecordTransitionOutcome(
+                botName, worldKey, fromCenterX, fromFootY,
+                toCenterX, toFootY, moveKind, success);
     }
 
     internal static void RecordFrontierAttempt(
