@@ -1321,16 +1321,22 @@ internal static class GenuineClientManager
                 entry.Name, worldKey,
                 failedTransition.FromCenterX, failedTransition.FromFootY,
                 failedTransition.ToCenterX, failedTransition.ToFootY,
-                failedTransition.MoveKind.ToString(), success: false);
+                failedTransition.MoveKind.ToString(), success: false,
+                failureReason: cause.ToString(),
+                failureCenterX: clientX + player.width * 0.5f,
+                failureFootY: clientY + player.height);
         }
 
         NavigationLearning.RecordLandingOutcome(
             entry.Name,
-            NavigationLearning.WorldKey(Main.worldName, Main.maxTilesX, Main.maxTilesY),
+            worldKey,
             failedWaypoint.CenterX,
             failedWaypoint.FootY,
             failedWaypoint.MoveKind.ToString(),
-            success: false);
+            success: false,
+            failureReason: cause.ToString(),
+            failureCenterX: clientX + player.width * 0.5f,
+            failureFootY: clientY + player.height);
 
         bool repeatedFailedRoute = false;
         if (entry.RouteSignature != 0UL)
