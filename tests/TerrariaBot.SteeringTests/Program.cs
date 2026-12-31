@@ -994,6 +994,32 @@ internal static class Program
                 Math.Abs(unchangedSafeSpot.CenterX - 160f) < 0.01f,
             "an airborne waypoint must never overwrite the last safe surface");
 
+        store.RecordLandingOutcome(
+            "bot-a", world, 320f, 320f, "Walk",
+            success: true, utcNow: now.AddMinutes(1), grounded: true);
+        store.RecordLandingOutcome(
+            "bot-a", world, 400f, 320f, "Fall",
+            success: true, utcNow: now.AddMinutes(2), grounded: false);
+        NavigationSafeSpot[] rememberedSafeSpots = store.GetSafeSpots(
+            "bot-a", world, maxCount: 16, utcNow: now.AddMinutes(3)).ToArray();
+        Require(rememberedSafeSpots.Length == 2 &&
+                rememberedSafeSpots[0].CenterX == 320f &&
+                rememberedSafeSpots.Any(spot => spot.CenterX == 160f) &&
+                rememberedSafeSpots.All(spot => spot.CenterX != 400f),
+            "safe-surface memory must retain multiple grounded platforms, prefer recent verification, and exclude airborne waypoints");
+
+        store.RecordLandingOutcome(
+            "bot-a", world, 160f, 320f, "Fall",
+            success: false, utcNow: now.AddMinutes(4),
+            failureReason: "UnexpectedJumpLanding",
+            failureCenterX: 176f, failureFootY: 318f);
+        Require(store.GetSnapshot("bot-a", world).TryGetLandingFailureEvidence(
+                160f, 320f, "Fall", out NavigationFailureEvidence landingEvidence) &&
+                landingEvidence.Reason == "UnexpectedJumpLanding" &&
+                Math.Abs(landingEvidence.CenterX - 176f) < 0.01f &&
+                Math.Abs(landingEvidence.FootY - 318f) < 0.01f,
+            "landing failure memory must preserve the observed cause and player pose");
+
         NavigationFrontierCandidate[] initialFrontiers = store.GetFrontierCandidates(
             "bot-a", world, 100, 200, now).ToArray();
         Require(initialFrontiers.Length >= 60,
@@ -1081,12 +1107,21 @@ internal static class Program
 
         store.RecordTransitionOutcome(
             "bot-a", world, fromX, fromY, toX, toY, "Walk",
-            success: false, utcNow: now);
+            success: false, utcNow: now,
+            failureReason: "StalledWaypoint",
+            failureCenterX: 180f, failureFootY: 321f);
         NavigationLearningSnapshot failed = store.GetSnapshot("bot-a", world);
         float failurePenalty = failed.GetTransitionCostAdjustment(
             fromX, fromY, toX, toY, "Walk", now);
         Require(failurePenalty >= 64f,
             "a failed directed edge must receive a strong detour penalty");
+        Require(failed.TryGetTransitionFailureEvidence(
+                fromX, fromY, toX, toY, "Walk",
+                out NavigationFailureEvidence transitionEvidence) &&
+                transitionEvidence.Reason == "StalledWaypoint" &&
+                Math.Abs(transitionEvidence.CenterX - 180f) < 0.01f &&
+                Math.Abs(transitionEvidence.FootY - 321f) < 0.01f,
+            "failed transitions must retain the recovery reason and exact observed player pose");
 
         Require(failed.GetTransitionCostAdjustment(
                 toX, toY, fromX, fromY, "Walk", now) == 0f,
@@ -1136,7 +1171,9 @@ internal static class Program
             var persistent = new NavigationLearningStore(root);
             persistent.RecordTransitionOutcome(
                 "persisted", world, fromX, fromY, toX, toY, "Walk",
-                success: false, utcNow: now);
+                success: false, utcNow: now,
+                failureReason: "StalledWaypoint",
+                failureCenterX: 180f, failureFootY: 321f);
             persistent.SaveAll();
 
             var restored = new NavigationLearningStore(root);
@@ -1144,6 +1181,12 @@ internal static class Program
                 .GetTransitionCostAdjustment(fromX, fromY, toX, toY, "Walk", now);
             Require(restoredPenalty >= 64f,
                 "failed transition memory must survive an atomic store reload");
+            Require(restored.GetSnapshot("persisted", world).TryGetTransitionFailureEvidence(
+                    fromX, fromY, toX, toY, "Walk",
+                    out NavigationFailureEvidence restoredEvidence) &&
+                    restoredEvidence.Reason == "StalledWaypoint" &&
+                    Math.Abs(restoredEvidence.CenterX - 180f) < 0.01f,
+                "failure reason and observed pose must survive an atomic store reload");
         }
         finally
         {
