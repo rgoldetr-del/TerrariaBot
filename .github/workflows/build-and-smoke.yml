@@ -188,6 +188,19 @@ jobs:
             throw 'Control panel process log callback type was not loaded.'
           }
 
+      - name: Compile asynchronous control panel HTTP helper
+        shell: pwsh
+        run: |
+          Add-Type -Path scripts/TerrariaBotPanelAsyncHttp.cs -ErrorAction Stop
+          if (-not ('TerrariaBotPanelAsyncHttp' -as [type])) {
+            throw 'Asynchronous control panel HTTP helper type was not loaded.'
+          }
+          $request = [TerrariaBotPanelAsyncHttp]::GetAsync('http://127.0.0.1:1/health', 250)
+          $result = $request.GetAwaiter().GetResult()
+          if ($null -eq $result -or $result.StatusCode -ne 0) {
+            throw 'Asynchronous HTTP helper did not report the unreachable local endpoint safely.'
+          }
+
       - name: Verify redirected UTF-8 process logs
         shell: pwsh
         run: |
