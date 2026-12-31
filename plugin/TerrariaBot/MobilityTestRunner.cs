@@ -70,7 +70,8 @@ internal static class MobilityTestRunner
         int MinimumDropThroughCount = 0,
         bool RequireFallLanding = false,
         GenuineRecoveryCause RequiredRecoveryCause = GenuineRecoveryCause.None,
-        int MinimumRecoveryEvents = 0);
+        int MinimumRecoveryEvents = 0,
+        bool RequireJumpInRecoveryRoute = false);
 
     private sealed record TileBackup(
         Tile Target,
@@ -113,6 +114,7 @@ internal static class MobilityTestRunner
         int RecoveryEvents,
         string RecoveryCauses,
         int FirstRecoveryTick,
+        bool RecoveryRouteHadJump,
         float StartX,
         float StartY,
         int PlayerWidth,
@@ -198,6 +200,7 @@ internal static class MobilityTestRunner
         internal bool JumpFlightObserved;
         internal ulong RouteSignature;
         internal readonly HashSet<ulong> FailedRouteSignatures = [];
+        internal bool RecoveryRouteHadJump;
         internal int WaypointIndex;
         internal int LastProgressTick;
         internal int LastProgressWaypointIndex = -1;
@@ -659,7 +662,8 @@ internal static class MobilityTestRunner
                 }
             },
             RequiredRecoveryCause: GenuineRecoveryCause.StalledWaypoint,
-            MinimumRecoveryEvents: 1)
+            MinimumRecoveryEvents: 1,
+            RequireJumpInRecoveryRoute: true)
     ];
 
     internal static string Start()
@@ -1075,6 +1079,7 @@ internal static class MobilityTestRunner
         session.JumpFlightObserved = false;
         session.RouteSignature = 0UL;
         session.FailedRouteSignatures.Clear();
+        session.RecoveryRouteHadJump = false;
         session.HasGroundedSample = true;
         session.LastGroundedSample = session.ScenarioStartGrounded;
         session.WaypointIndex = 0;
@@ -1315,6 +1320,8 @@ internal static class MobilityTestRunner
                 return;
             }
 
+            session.RecoveryRouteHadJump |= session.Waypoints.Any(
+                waypoint => waypoint.MoveKind == SurfaceMoveKind.Jump);
             session.LastProgressTick = session.ScenarioTicks;
             session.LastProgressX = centerX;
             session.LastProgressY = feetY;
@@ -2357,6 +2364,11 @@ internal static class MobilityTestRunner
             passed = false;
             reason = $"{reason}; required recovery cause {scenario.RequiredRecoveryCause} was not observed";
         }
+        if (passed && scenario.RequireJumpInRecoveryRoute && !session.RecoveryRouteHadJump)
+        {
+            passed = false;
+            reason = $"{reason}; recovery route did not contain a genuine Jump edge";
+        }
 
         ScenarioResult result = new(
             scenario.Id,
@@ -2371,6 +2383,7 @@ internal static class MobilityTestRunner
             session.RecoveryCauses.Count,
             string.Join("->", session.RecoveryCauses),
             session.FirstRecoveryTick,
+            session.RecoveryRouteHadJump,
             session.StartX,
             session.StartY,
             player.width,
@@ -2417,7 +2430,7 @@ internal static class MobilityTestRunner
             session.TerrainDiagnostic);
 
         session.Results.Add(result);
-        Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; recovery={session.RecoveryCauses.Count}[{string.Join("->", session.RecoveryCauses)}]; replans={session.TotalRecoveryReplans}; jump={jumpMotion.Diagnostic}; fall={fallMotion.Diagnostic}; ticks={session.ScenarioTicks} pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
+        Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; recovery={session.RecoveryCauses.Count}[{string.Join("->", session.RecoveryCauses)}]; recoveryJump={session.RecoveryRouteHadJump}; replans={session.TotalRecoveryReplans}; jump={jumpMotion.Diagnostic}; fall={fallMotion.Diagnostic}; ticks={session.ScenarioTicks} pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
         session.ScenarioIndex++;
         session.NeedsScenarioSetup = true;
     }
