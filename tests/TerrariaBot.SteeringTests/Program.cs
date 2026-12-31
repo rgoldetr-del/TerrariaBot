@@ -1020,6 +1020,52 @@ internal static class Program
                 Math.Abs(landingEvidence.FootY - 318f) < 0.01f,
             "landing failure memory must preserve the observed cause and player pose");
 
+        const string tripWorld = "long-trip-world|4200x1200";
+        NavigationTripProgress trip = store.BeginOrResumeTrip(
+            "bot-a", tripWorld, "goto", 300, 200,
+            orderSequence: 10, currentCenterX: 1600f, currentFootY: 320f, utcNow: now);
+        float tripStartDistance = trip.StartDistancePixels;
+        store.RecordTripObservation(
+            "bot-a", tripWorld, 10,
+            currentCenterX: 960f, currentFootY: 320f,
+            confirmedWaypoint: true, completedSegment: true,
+            replanned: true, utcNow: now.AddMinutes(1));
+        Require(store.TryGetTripProgress("bot-a", tripWorld, out NavigationTripProgress progressedTrip) &&
+                progressedTrip.CompletedSegments == 1 &&
+                progressedTrip.ConfirmedWaypoints == 1 &&
+                progressedTrip.ReplanCount == 1 &&
+                progressedTrip.BestDistancePixels < tripStartDistance,
+            "long-trip memory must preserve confirmed waypoints, segment checkpoints and improved goal distance");
+
+        float bestTripDistance = progressedTrip.BestDistancePixels;
+        store.RecordTripObservation(
+            "bot-a", tripWorld, 10,
+            currentCenterX: 1800f, currentFootY: 320f,
+            utcNow: now.AddMinutes(2));
+        Require(store.TryGetTripProgress("bot-a", tripWorld, out NavigationTripProgress noRegressionTrip) &&
+                Math.Abs(noRegressionTrip.BestDistancePixels - bestTripDistance) < 0.01f,
+            "a detour or temporary retreat must not overwrite the best achieved long-trip progress");
+
+        store.MarkTripBlocked("bot-a", tripWorld, 10, now.AddMinutes(3));
+        NavigationTripProgress resumedTrip = store.BeginOrResumeTrip(
+            "bot-a", tripWorld, "goto", 300, 200,
+            orderSequence: 11, currentCenterX: 900f, currentFootY: 320f,
+            utcNow: now.AddMinutes(4));
+        Require(resumedTrip.CompletedSegments == 1 &&
+                resumedTrip.ConfirmedWaypoints == 1 &&
+                resumedTrip.BlockedCount == 1 &&
+                resumedTrip.LastOrderSequence == 11,
+            "reissuing the same long-distance goal must resume its checkpoint history instead of resetting it");
+
+        store.CompleteTrip("bot-a", tripWorld, 11, now.AddMinutes(5));
+        NavigationTripProgress newTrip = store.BeginOrResumeTrip(
+            "bot-a", tripWorld, "goto", 301, 200,
+            orderSequence: 12, currentCenterX: 900f, currentFootY: 320f,
+            utcNow: now.AddMinutes(6));
+        Require(newTrip.TargetX == 301 && newTrip.CompletedSegments == 0 &&
+                newTrip.ConfirmedWaypoints == 0,
+            "a new destination after trip completion must start a distinct progress record");
+
         NavigationFrontierCandidate[] initialFrontiers = store.GetFrontierCandidates(
             "bot-a", world, 100, 200, now).ToArray();
         Require(initialFrontiers.Length >= 60,
@@ -1071,6 +1117,15 @@ internal static class Program
         {
             var persistent = new NavigationLearningStore(root);
             persistent.RecordLandingOutcome("persisted", world, 240f, 400f, "Jump", true, now);
+            persistent.SaveAll();
+
+            persistent.BeginOrResumeTrip(
+                "persisted", tripWorld, "explore", 250, 190,
+                orderSequence: 7, currentCenterX: 400f, currentFootY: 320f, utcNow: now);
+            persistent.RecordTripObservation(
+                "persisted", tripWorld, 7,
+                currentCenterX: 320f, currentFootY: 320f,
+                confirmedWaypoint: true, completedSegment: true, utcNow: now.AddMinutes(1));
             persistent.SaveAll();
 
             var restored = new NavigationLearningStore(root);
@@ -1181,6 +1236,12 @@ internal static class Program
                 .GetTransitionCostAdjustment(fromX, fromY, toX, toY, "Walk", now);
             Require(restoredPenalty >= 64f,
                 "failed transition memory must survive an atomic store reload");
+            Require(restored.TryGetTripProgress(
+                    "persisted", tripWorld, out NavigationTripProgress restoredTrip) &&
+                    restoredTrip.CompletedSegments == 1 &&
+                    restoredTrip.ConfirmedWaypoints == 1 &&
+                    restoredTrip.BestDistancePixels < restoredTrip.StartDistancePixels,
+                "long-trip checkpoints and best progress must survive an atomic store reload");
             Require(restored.GetSnapshot("persisted", world).TryGetTransitionFailureEvidence(
                     fromX, fromY, toX, toY, "Walk",
                     out NavigationFailureEvidence restoredEvidence) &&
