@@ -1336,8 +1336,7 @@ internal static class MobilityTestRunner
                 TryGetScenarioTransition(
                     session.Waypoints, observedWaypointIndex,
                     session.RouteStartCenterX, session.RouteStartFootY,
-                    out float failedFromX, out float failedFromY,
-                    out SurfaceWaypoint failedDestination))
+                    out _, out _, out SurfaceWaypoint failedDestination))
             {
                 session.NavigationMemory.RecordTransitionOutcome(
                     "mobility-test", "stage3-detour-fixture",
