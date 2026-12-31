@@ -76,7 +76,9 @@ internal static class MobilityTestRunner
         bool SeedFailedFirstTransition = false,
         bool RequireAvoidFailedTransition = false,
         bool SeedVisitedFrontier = false,
-        bool SeedSafeSpotFallback = false);
+        bool SeedSafeSpotFallback = false,
+        bool RequireNoLavaContact = false,
+        bool RequireWorldBoundaryRejection = false);
 
     private sealed record TileBackup(
         Tile Target,
@@ -97,6 +99,7 @@ internal static class MobilityTestRunner
         bool Jump,
         bool GroundedBefore,
         bool Grounded,
+        bool LavaWet,
         int WaypointIndex,
         float? WaypointCenterX,
         float? WaypointFootY,
@@ -153,6 +156,7 @@ internal static class MobilityTestRunner
         int FirstDropLandingTick,
         int MaximumDropPulseTicks,
         string FallMotionDiagnostic,
+        bool LavaContactObserved,
         string RouteDiagnostic,
         string RouteWaypoints,
         string RoutePathTrace,
@@ -216,6 +220,8 @@ internal static class MobilityTestRunner
         internal List<SurfaceRouteEdge> RouteEdges = [];
         internal int RouteEdgeProgressIndex;
         internal int TripCheckpointCount;
+        internal bool LavaTelemetryAvailable;
+        internal bool LavaContactObserved;
         internal string? FailedTransitionKey;
         internal NavigationLearningStore NavigationMemory = new(rootPath: null);
         internal float GoalX;
@@ -718,6 +724,42 @@ internal static class MobilityTestRunner
             MaximumJumpRisePixels: 110f,
             RequireJumpLanding: true,
             RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3),
+        new("M075-seeded-mixed-terrain-west-to-east", 134, true,
+            static (x, y) => BuildSeededMixedTerrain(x, y, 7075),
+            Seed: 7075,
+            TickLimit: 2400,
+            RequireNoLavaContact: true,
+            MinimumJumpCount: 1,
+            MinimumJumpRisePixels: 25f,
+            MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true,
+            RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3),
+        new("M076-seeded-mixed-terrain-east-to-west", 28, true,
+            static (x, y) => BuildSeededMixedTerrain(x, y, 7076),
+            StartCenterOffset: 140.5f,
+            ExpectedHorizontalDirection: -1,
+            Seed: 7076,
+            TickLimit: 2400,
+            RequireNoLavaContact: true,
+            MinimumJumpCount: 1,
+            MinimumJumpRisePixels: 25f,
+            MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true,
+            RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3),
+        new("M077-seeded-world-window-boundaries", 134, true,
+            static (x, y) => BuildSeededMixedTerrain(x, y, 7077),
+            Seed: 7077,
+            TickLimit: 2400,
+            RequireNoLavaContact: true,
+            RequireWorldBoundaryRejection: true,
+            MinimumJumpCount: 1,
+            MinimumJumpRisePixels: 25f,
+            MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true,
+            RequireJumpReleaseAtApex: true,
             StableLandingTicks: 3)
     ];
 
@@ -1140,6 +1182,8 @@ internal static class MobilityTestRunner
         session.RouteEdges.Clear();
         session.RouteEdgeProgressIndex = 0;
         session.TripCheckpointCount = 0;
+        session.LavaTelemetryAvailable = false;
+        session.LavaContactObserved = false;
         session.HasGroundedSample = true;
         session.LastGroundedSample = session.ScenarioStartGrounded;
         session.WaypointIndex = 0;
