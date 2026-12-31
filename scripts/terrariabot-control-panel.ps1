@@ -13,9 +13,15 @@ $script:WorldFile = Join-Path $script:ServerRoot 'worlds\TerrariaBotTest.wld'
 $script:PluginDll = Join-Path $script:ServerRoot 'ServerPlugins\TerrariaBot.dll'
 $script:LlamaExe = Join-Path $script:ProjectRoot 'vendor\llama.cpp\cuda\llama-server.exe'
 $script:LlamaModel = Join-Path $script:ProjectRoot 'models\qwen2.5-3b-instruct-q4_k_m.gguf'
-$script:ServerLogPath = Join-Path $env:TEMP 'TerrariaBot-control-server.log'
-$script:LlmLogPath = Join-Path $env:TEMP 'TerrariaBot-control-llm.log'
-$script:PanelLogPath = Join-Path $env:TEMP 'TerrariaBot-control-panel.log'
+$script:LogDirectory = Join-Path $env:LOCALAPPDATA 'TerrariaBot\Logs'
+if (-not (Test-Path -LiteralPath $script:LogDirectory -PathType Container)) {
+    New-Item -ItemType Directory -Path $script:LogDirectory -Force | Out-Null
+}
+$script:PanelLogPath = Join-Path $script:LogDirectory 'panel.log'
+$script:CombinedLogPath = Join-Path $script:LogDirectory 'all.log'
+$script:BotLogPath = Join-Path $script:LogDirectory 'bot.log'
+$script:ServerLogPath = Join-Path $script:LogDirectory ('tshock-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+$script:LlmLogPath = Join-Path $script:LogDirectory ('llm-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
 $script:PanelSessionId = [guid]::NewGuid().ToString('N')
 $script:ProcessLogSinkAvailable = $false
 
@@ -42,6 +48,15 @@ $script:ExternalLlm = $false
 $script:ServerLogPosition = [long]0
 $script:LlmLogPosition = [long]0
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$script:PendingHttpRequests = New-Object System.Collections.ArrayList
+$script:UiLogQueue = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
+$script:CommandHistory = New-Object System.Collections.ArrayList
+$script:CommandHistoryIndex = -1
+$script:LlmHealthTask = $null
+$script:LlmHealthReady = $false
+$script:NextLlmHealthCheckUtc = [DateTime]::MinValue
+$script:NextTaskRefreshUtc = [DateTime]::MinValue
+$script:LastLogViewerKey = ''
 
 function Write-PanelDiagnostic {
     param([string]$Message)
@@ -49,6 +64,17 @@ function Write-PanelDiagnostic {
         $stamp = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss.fff'
         [System.IO.File]::AppendAllText($script:PanelLogPath, "[$stamp][$($script:PanelSessionId)] $Message" + [Environment]::NewLine, $script:Utf8NoBom)
     } catch { }
+}
+
+$asyncHttpPath = Join-Path $PSScriptRoot 'TerrariaBotPanelAsyncHttp.cs'
+try {
+    if (-not ('TerrariaBotPanelAsyncHttp' -as [type])) {
+        Add-Type -Path $asyncHttpPath -ErrorAction Stop
+    }
+}
+catch {
+    Write-PanelDiagnostic ("ASYNC HTTP HELPER COMPILE ERROR: " + $_.Exception.ToString())
+    throw
 }
 
 $processLogSinkPath = Join-Path $PSScriptRoot 'TerrariaBotProcessLogSink.cs'
@@ -85,21 +111,24 @@ function Add-PanelLog {
     if ([string]::IsNullOrWhiteSpace($Message)) { return }
     $stamp = Get-Date -Format 'HH:mm:ss'
     $line = "[$stamp] $Message"
-    Write-PanelDiagnostic $Message
+    if ($Message -notmatch '^\[(TShock|LLM)\]') { Write-PanelDiagnostic $Message }
+    $script:UiLogQueue.Enqueue($line)
+}
+
+function Flush-PanelLogQueue {
+    $batch = New-Object System.Collections.Generic.List[string]
+    $line = $null
+    while ($batch.Count -lt 500 -and $script:UiLogQueue.TryDequeue([ref]$line)) {
+        $batch.Add($line)
+    }
+    if ($batch.Count -eq 0) { return }
     try {
-        if ($script:LogBox -and -not $script:LogBox.IsDisposed) {
-            $script:LogBox.AppendText($line + [Environment]::NewLine)
-            $script:LogBox.SelectionStart = $script:LogBox.TextLength
-            $script:LogBox.ScrollToCaret()
-            $lines = $script:LogBox.Lines
-            if ($lines.Length -gt 1200) {
-                $script:LogBox.Lines = $lines[($lines.Length - 900)..($lines.Length - 1)]
-            }
-        }
+        [System.IO.File]::AppendAllText(
+            $script:CombinedLogPath,
+            (($batch -join [Environment]::NewLine) + [Environment]::NewLine),
+            $script:Utf8NoBom)
     }
-    catch {
-        Write-PanelDiagnostic ("LOG UI ERROR: " + $_.Exception.ToString())
-    }
+    catch { Write-PanelDiagnostic ("COMBINED LOG WRITE ERROR: " + $_.Exception.Message) }
 }
 
 function Set-CheckState {
@@ -272,7 +301,8 @@ function Start-CapturedProcess {
         [string]$FilePath,
         [string]$Arguments,
         [string]$WorkingDirectory,
-        [string]$LogPath
+        [string]$LogPath,
+        [string]$BotLogPath
     )
     if (Test-Path -LiteralPath $LogPath) { Remove-Item -LiteralPath $LogPath -Force }
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -292,22 +322,40 @@ function Start-CapturedProcess {
     $process = New-Object System.Diagnostics.Process
     $process.StartInfo = $psi
     if ($script:ProcessLogSinkAvailable) {
-        $process.add_OutputDataReceived([TerrariaBotProcessLogSink]::CreateHandler($LogPath, ''))
-        $process.add_ErrorDataReceived([TerrariaBotProcessLogSink]::CreateHandler($LogPath, '[stderr] '))
+        if ($BotLogPath) {
+            $process.add_OutputDataReceived([TerrariaBotProcessLogSink]::CreateHandler($LogPath, '', $BotLogPath))
+            $process.add_ErrorDataReceived([TerrariaBotProcessLogSink]::CreateHandler($LogPath, '[stderr] ', $BotLogPath))
+        }
+        else {
+            $process.add_OutputDataReceived([TerrariaBotProcessLogSink]::CreateHandler($LogPath, ''))
+            $process.add_ErrorDataReceived([TerrariaBotProcessLogSink]::CreateHandler($LogPath, '[stderr] '))
+        }
     }
     else {
         $logPathForOutput = $LogPath
+        $botLogPathForOutput = $BotLogPath
         $encodingForOutput = New-Object System.Text.UTF8Encoding($false)
         $outHandler = {
             param($sender, $eventArgs)
             if (-not [string]::IsNullOrEmpty($eventArgs.Data)) {
-                try { [System.IO.File]::AppendAllText($logPathForOutput, $eventArgs.Data + [Environment]::NewLine, $encodingForOutput) } catch { }
+                try {
+                    [System.IO.File]::AppendAllText($logPathForOutput, $eventArgs.Data + [Environment]::NewLine, $encodingForOutput)
+                    if ($botLogPathForOutput -and $eventArgs.Data -match '\[(TerrariaBot|genuine-client|mobility-test|manual-route|bot|bt|brain|llm)\]') {
+                        [System.IO.File]::AppendAllText($botLogPathForOutput, $eventArgs.Data + [Environment]::NewLine, $encodingForOutput)
+                    }
+                } catch { }
             }
         }.GetNewClosure()
         $errHandler = {
             param($sender, $eventArgs)
             if (-not [string]::IsNullOrEmpty($eventArgs.Data)) {
-                try { [System.IO.File]::AppendAllText($logPathForOutput, '[stderr] ' + $eventArgs.Data + [Environment]::NewLine, $encodingForOutput) } catch { }
+                try {
+                    $line = '[stderr] ' + $eventArgs.Data + [Environment]::NewLine
+                    [System.IO.File]::AppendAllText($logPathForOutput, $line, $encodingForOutput)
+                    if ($botLogPathForOutput -and $eventArgs.Data -match '\[(TerrariaBot|genuine-client|mobility-test|manual-route|bot|bt|brain|llm)\]') {
+                        [System.IO.File]::AppendAllText($botLogPathForOutput, $line, $encodingForOutput)
+                    }
+                } catch { }
             }
         }.GetNewClosure()
         $process.add_OutputDataReceived($outHandler)
@@ -396,25 +444,120 @@ function Read-NewLogLines {
     }
 }
 
+function Get-TShockResponseText {
+    param([string]$Body)
+    if ([string]::IsNullOrWhiteSpace($Body)) { return '' }
+    try {
+        $payload = ConvertFrom-Json -InputObject $Body -ErrorAction Stop
+        foreach ($property in @('response', 'message', 'data', 'result')) {
+            if ($null -ne $payload.$property) {
+                if ($payload.$property -is [string]) { return [string]$payload.$property }
+                return ($payload.$property | ConvertTo-Json -Depth 8)
+            }
+        }
+    } catch { }
+    return $Body
+}
+
+function Append-TShockConsole {
+    param([string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text) -or -not $script:TShockConsoleBox) { return }
+    $script:TShockConsoleBox.AppendText($Text.TrimEnd() + [Environment]::NewLine)
+    if ($script:TShockConsoleBox.Lines.Length -gt 1500) {
+        $script:TShockConsoleBox.Lines = $script:TShockConsoleBox.Lines[($script:TShockConsoleBox.Lines.Length - 1200)..($script:TShockConsoleBox.Lines.Length - 1)]
+    }
+    $script:TShockConsoleBox.SelectionStart = $script:TShockConsoleBox.TextLength
+    $script:TShockConsoleBox.ScrollToCaret()
+}
+
+function Update-TaskGridFromResponse {
+    param([string]$Text)
+    if (-not $script:TaskGrid) { return }
+    $script:TaskGrid.Rows.Clear()
+    foreach ($rawLine in ($Text -split '\r?\n')) {
+        $markerIndex = $rawLine.IndexOf('TASK|', [StringComparison]::Ordinal)
+        if ($markerIndex -lt 0) { continue }
+        $fields = $rawLine.Substring($markerIndex).Split('|')
+        if ($fields.Length -lt 15 -or $fields[1] -eq 'none') { continue }
+        $target = if ($fields[6] -eq '0' -and $fields[7] -eq '0') { '-' } else { "$($fields[6]), $($fields[7])" }
+        $state = "$($fields[8]) / $($fields[9])"
+        $position = if ($fields[11] -eq '-' -or $fields[12] -eq '-') { '-' } else { "$($fields[11]), $($fields[12])" }
+        $presence = "$($fields[3]) / body $($fields[4])"
+        [void]$script:TaskGrid.Rows.Add($fields[1], $fields[2], $presence, "$($fields[5]) $target", $state, $position, $fields[13], $fields[14])
+    }
+    $script:TaskStatusLabel.Text = "Обновлено: $(Get-Date -Format 'HH:mm:ss') · задач/ботов: $($script:TaskGrid.Rows.Count)"
+}
+
+function Update-LogViewer {
+    if (-not $script:LogBox -or -not $script:LogSource) { return }
+    $selected = [string]$script:LogSource.SelectedItem
+    $path = switch ($selected) {
+        'Все события' { $script:CombinedLogPath }
+        'Логи бота' { $script:BotLogPath }
+        'TShock' { $script:ServerLogPath }
+        'LLM' { $script:LlmLogPath }
+        default { $script:PanelLogPath }
+    }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        $script:LogBox.Text = "Файл пока не создан: $path"
+        return
+    }
+    try {
+        $item = Get-Item -LiteralPath $path
+        $key = "$path|$($item.Length)|$($item.LastWriteTimeUtc.Ticks)"
+        if ($key -eq $script:LastLogViewerKey) { return }
+        $script:LastLogViewerKey = $key
+        $script:LogBox.Lines = @(Get-Content -LiteralPath $path -Tail 700 -Encoding UTF8 -ErrorAction Stop)
+        $script:LogBox.SelectionStart = $script:LogBox.TextLength
+        $script:LogBox.ScrollToCaret()
+    }
+    catch { $script:LogBox.Text = "Не удалось прочитать лог: $($_.Exception.Message)" }
+}
+
+function Complete-PanelHttpRequests {
+    for ($i = $script:PendingHttpRequests.Count - 1; $i -ge 0; $i--) {
+        $pending = $script:PendingHttpRequests[$i]
+        if (-not $pending.Task.IsCompleted) { continue }
+        try { $result = $pending.Task.GetAwaiter().GetResult() }
+        catch { $result = [pscustomobject]@{ StatusCode = 0; Body = ''; Error = $_.Exception.Message } }
+        [void]$script:PendingHttpRequests.RemoveAt($i)
+        if (-not (Test-TShockRestSuccess $result)) {
+            $details = if ($result.Body) { Get-TShockResponseText $result.Body } else { $result.Error }
+            $message = "TShock не выполнил '$($pending.Command)' (HTTP $($result.StatusCode)): $details"
+            Add-PanelLog $message
+            if ($pending.Purpose -eq 'console') { Append-TShockConsole $message }
+            if ($pending.Purpose -eq 'tasks') { $script:TaskStatusLabel.Text = "Ошибка обновления: $details" }
+            continue
+        }
+        $responseText = Get-TShockResponseText $result.Body
+        if ($pending.Purpose -eq 'console') {
+            if ([string]::IsNullOrWhiteSpace($responseText)) { Append-TShockConsole 'Команда отправлена; сервер не вернул текстовый ответ.' }
+            else { Append-TShockConsole $responseText }
+        }
+        elseif ($pending.Purpose -eq 'tasks') { Update-TaskGridFromResponse $responseText }
+        Add-PanelLog "TShock принял команду: $($pending.Command)"
+    }
+}
+
 function Send-ServerCommand {
-    param([string]$Command)
+    param([string]$Command, [string]$Purpose = 'general')
     $settings = Get-ActiveTShockRestSettings
     if (-not $settings) {
-        Add-PanelLog 'Команда не отправлена: для этого экземпляра TShock нет проверенного REST-токена. Перезапусти сервер переключателем панели.'
+        Add-PanelLog 'Команда не отправлена: для этого экземпляра TShock нет проверенного REST-токена.'
         return $false
     }
     $rawCommand = $Command.Trim()
     if ([string]::IsNullOrWhiteSpace($rawCommand)) { return $false }
     if (-not $rawCommand.StartsWith('/')) { $rawCommand = '/' + $rawCommand }
-
-    $response = Invoke-TShockRestRequest -Endpoint '/v3/server/rawcmd' -Parameters @{ cmd = $rawCommand } -Token $settings.Token -Port $settings.Port
-    if (-not (Test-TShockRestSuccess $response)) {
-        $details = if ($response.Body) { $response.Body } else { $response.Error }
-        Add-PanelLog "TShock REST-команда отклонена (HTTP $($response.StatusCode)): $details"
-        return $false
+    $query = 'token=' + [System.Uri]::EscapeDataString($settings.Token) + '&cmd=' + [System.Uri]::EscapeDataString($rawCommand)
+    $uri = 'http://127.0.0.1:' + $settings.Port + '/v3/server/rawcmd?' + $query
+    try {
+        $task = [TerrariaBotPanelAsyncHttp]::GetAsync($uri, 3500)
+        [void]$script:PendingHttpRequests.Add([pscustomobject]@{ Task = $task; Command = $rawCommand; Purpose = $Purpose })
+        if ($Purpose -eq 'console') { Append-TShockConsole ("> $rawCommand") }
+        return $true
     }
-    Add-PanelLog "> $rawCommand"
-    return $true
+    catch { Add-PanelLog "Не удалось поставить команду в очередь: $($_.Exception.Message)"; return $false }
 }
 
 function Acquire-TShockStartLease {
@@ -632,7 +775,8 @@ function Start-TShock {
             '-rest-token', $script:ServerRestToken
         )
         $arguments = ($argsList | ForEach-Object { Quote-ProcessArgument ([string]$_) }) -join ' '
-        $script:ServerProcess = Start-CapturedProcess -FilePath $script:ServerExe -Arguments $arguments -WorkingDirectory $script:ServerRoot -LogPath $script:ServerLogPath
+        $script:ServerLogPath = Join-Path $script:LogDirectory ('tshock-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+        $script:ServerProcess = Start-CapturedProcess -FilePath $script:ServerExe -Arguments $arguments -WorkingDirectory $script:ServerRoot -LogPath $script:ServerLogPath -BotLogPath $script:BotLogPath
         Add-PanelLog "TShock запущен, PID=$($script:ServerProcess.Id). REST-управление включено на 127.0.0.1:$($script:ServerRestPort); ожидаю загрузку мира и TerrariaBot."
     }
     catch {
@@ -866,6 +1010,7 @@ function Start-Llm {
             Add-PanelLog "Свободно VRAM: $gpuFree MiB (или nvidia-smi недоступен). Запускаю LLM на CPU, чтобы не перегружать видеопамять."
         }
         $arguments = ($argsList | ForEach-Object { Quote-ProcessArgument ([string]$_) }) -join ' '
+        $script:LlmLogPath = Join-Path $script:LogDirectory ('llm-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
         $script:LlmLogPosition = 0
         $script:LlmProcess = Start-CapturedProcess -FilePath $script:LlamaExe -Arguments $arguments -WorkingDirectory $script:ProjectRoot -LogPath $script:LlmLogPath
         Add-PanelLog "LLM запускается, PID=$($script:LlmProcess.Id). Готовность проверяется по /health."
