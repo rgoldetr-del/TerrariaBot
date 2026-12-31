@@ -1823,8 +1823,20 @@ internal static class MobilityTestRunner
         for (int i = 0; i < Main.projectile.Length; i++)
         {
             Projectile? projectile = Main.projectile[i];
-            if (projectile?.active == true &&
-                new Rectangle(
+            if (projectile?.active != true)
+                continue;
+
+            // Natural Falling Stars are world-owned friendly projectiles. They can
+            // drift down from the sky into the reserved arena at night; they cannot
+            // damage the test player, so they must not abort an otherwise safe run.
+            // Keep rejecting every other projectile, including hostile projectiles.
+            if (projectile.type == ProjectileID.FallingStar &&
+                projectile.owner == Main.maxPlayers &&
+                projectile.friendly &&
+                !projectile.hostile)
+                continue;
+
+            if (new Rectangle(
                     (int)projectile.position.X,
                     (int)projectile.position.Y,
                     projectile.width,
