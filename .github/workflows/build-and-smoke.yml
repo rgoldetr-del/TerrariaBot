@@ -43,6 +43,34 @@ jobs:
           }
           & $path
 
+      - name: Validate panel scripts and C# helpers in Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $paths = @(
+            'scripts/terrariabot-control-panel.ps1',
+            'scripts/start-terrariabot.ps1',
+            'scripts/install-terrariabot-shortcut.ps1'
+          )
+          foreach ($path in $paths) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | Format-List *
+              throw "Windows PowerShell 5.1 could not parse $path"
+            }
+          }
+          Add-Type -Path scripts/TerrariaBotProcessLogSink.cs -ErrorAction Stop
+          Add-Type -Path scripts/TerrariaBotPanelAsyncHttp.cs -ErrorAction Stop
+          if (-not ('TerrariaBotProcessLogSink' -as [type]) -or -not ('TerrariaBotPanelAsyncHttp' -as [type])) {
+            throw 'Control panel helper types did not load in Windows PowerShell 5.1.'
+          }
+          $probe = [TerrariaBotPanelAsyncHttp]::GetAsync('http://127.0.0.1:1/health', 250)
+          $probeResult = $probe.GetAwaiter().GetResult()
+          if ($null -eq $probeResult -or $probeResult.StatusCode -ne 0) {
+            throw 'Panel async HTTP helper did not safely handle an unreachable endpoint in Windows PowerShell 5.1.'
+          }
+
       - name: Validate PowerShell launch scripts
         shell: pwsh
         run: |
