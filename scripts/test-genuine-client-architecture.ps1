@@ -135,8 +135,8 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 67) {
-        throw "Expected 67 vanilla mobility scenarios (66 Stage 1 + 1 Stage 2 recovery case), found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 68) {
+        throw "Expected 68 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 recovery cases), found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
         'M005-brake-to-stop',
@@ -178,6 +178,8 @@ try {
         'M068-three-consecutive-platform-drops',
         'M069-recover-after-unexpected-support-loss',
         'RequiredRecoveryCause: GenuineRecoveryCause.UnexpectedSupportLoss',
+        'M070-recover-after-stalled-waypoint',
+        'RequiredRecoveryCause: GenuineRecoveryCause.StalledWaypoint',
         'MinimumRecoveryEvents: 1',
         'ValidateFallMotionSequence',
         'FallMotionSample',
