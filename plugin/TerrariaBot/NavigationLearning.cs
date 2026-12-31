@@ -879,23 +879,31 @@ internal static class NavigationLearning
 
     internal static void RecordLandingOutcome(
         string botName, string worldKey, float centerX, float footY,
-        string moveKind, bool success, bool grounded = true)
+        string moveKind, bool success, bool grounded = true,
+        string? failureReason = null,
+        float? failureCenterX = null, float? failureFootY = null)
     {
         lock (Gate)
             _store.RecordLandingOutcome(
-                botName, worldKey, centerX, footY, moveKind, success, grounded: grounded);
+                botName, worldKey, centerX, footY, moveKind, success,
+                grounded: grounded, failureReason: failureReason,
+                failureCenterX: failureCenterX, failureFootY: failureFootY);
     }
 
     internal static void RecordTransitionOutcome(
         string botName, string worldKey,
         float fromCenterX, float fromFootY,
         float toCenterX, float toFootY,
-        string moveKind, bool success)
+        string moveKind, bool success,
+        string? failureReason = null,
+        float? failureCenterX = null, float? failureFootY = null)
     {
         lock (Gate)
             _store.RecordTransitionOutcome(
                 botName, worldKey, fromCenterX, fromFootY,
-                toCenterX, toFootY, moveKind, success);
+                toCenterX, toFootY, moveKind, success,
+                failureReason: failureReason,
+                failureCenterX: failureCenterX, failureFootY: failureFootY);
     }
 
     internal static void RecordFrontierAttempt(
