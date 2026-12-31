@@ -239,6 +239,10 @@ try {
         $mobilityRunner -notmatch 'string\.Equals\(Main\.worldName, "TerrariaBotTest"' -or
         $mobilityRunner -notmatch 'Main\.npc\.Length' -or
         $mobilityRunner -notmatch 'Main\.projectile\.Length' -or
+        $mobilityRunner -notmatch 'projectile\.type == ProjectileID\.FallingStar' -or
+        $mobilityRunner -notmatch 'projectile\.owner == Main\.maxPlayers' -or
+        $mobilityRunner -notmatch 'projectile\.friendly' -or
+        $mobilityRunner -notmatch '!projectile\.hostile' -or
         $mobilityRunner -notmatch 'SetRopeColumn' -or
         $mobilityRunner -notmatch 'Main\.tileRope' -or
         $mobilityRunner -match 'player\.position\s*=' -or
