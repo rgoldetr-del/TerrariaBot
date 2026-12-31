@@ -716,9 +716,24 @@ internal static class GenuineClientManager
             string tripWorldKey = NavigationLearning.WorldKey(
                 Main.worldName, Main.maxTilesX, Main.maxTilesY);
             if (done && string.Equals(state, "done", StringComparison.OrdinalIgnoreCase))
-                NavigationLearning.CompleteTrip(entry.Name, tripWorldKey, order.Seq);
+            {
+                if (NavigationLearning.TryGetTripProgress(
+                        entry.Name, tripWorldKey, out NavigationTripProgress tripProgress) &&
+                    !tripProgress.IsCompleted &&
+                    tripProgress.TargetX == order.X && tripProgress.TargetY == order.Y &&
+                    string.Equals(tripProgress.OrderKind, order.Kind, StringComparison.OrdinalIgnoreCase))
+                {
+                    NavigationLearning.BeginOrResumeTrip(
+                        entry.Name, tripWorldKey, order.Kind,
+                        order.X, order.Y, order.Seq,
+                        clientCenterX, clientFeetY);
+                    NavigationLearning.CompleteTrip(entry.Name, tripWorldKey, order.Seq);
+                }
+            }
             else if (string.Equals(state, "blocked", StringComparison.OrdinalIgnoreCase))
+            {
                 NavigationLearning.MarkTripBlocked(entry.Name, tripWorldKey, order.Seq);
+            }
         }
         else if (order.Kind is "fight" or "attack")
         {
