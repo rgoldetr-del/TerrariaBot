@@ -107,6 +107,7 @@ try {
     $mobilityRunner = Get-Content 'plugin/TerrariaBot/MobilityTestRunner.cs' -Raw
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
     $clientManager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
+    $steeringTests = Get-Content 'tests/TerrariaBot.SteeringTests/Program.cs' -Raw
     $deployScript = Get-Content 'scripts/update-build-deploy.ps1' -Raw
     if ($mobilityRunner -notmatch 'string Status,' -or
         $mobilityRunner -notmatch 'string\? TerminationReason,' -or
@@ -134,8 +135,8 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 66) {
-        throw "Expected 66 vanilla mobility scenarios, found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 67) {
+        throw "Expected 67 vanilla mobility scenarios (66 Stage 1 + 1 Stage 2 recovery case), found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
         'M005-brake-to-stop',
@@ -175,6 +176,9 @@ try {
         'M066-fall-to-lower-supported-platform',
         'M067-exact-maximum-safe-drop',
         'M068-three-consecutive-platform-drops',
+        'M069-recover-after-unexpected-support-loss',
+        'RequiredRecoveryCause: GenuineRecoveryCause.UnexpectedSupportLoss',
+        'MinimumRecoveryEvents: 1',
         'ValidateFallMotionSequence',
         'FallMotionSample',
         'groundedBeforeUpdate',
@@ -223,6 +227,10 @@ try {
         $mobilityRunner -notmatch 'scenario\.MinimumFallCount' -or
         $mobilityRunner -notmatch 'scenario\.MinimumDropThroughCount' -or
         $mobilityRunner -notmatch 'scenario\.RequireFallLanding' -or
+        $mobilityRunner -notmatch 'scenario\.MinimumRecoveryEvents' -or
+        $mobilityRunner -notmatch 'scenario\.RequiredRecoveryCause' -or
+        $mobilityRunner -notmatch 'scenario\.BeforeTick\?\.Invoke' -or
+        $mobilityRunner -notmatch 'ClearTile\(tileX, y\)' -or
         $mobilityRunner -notmatch 'fallMotion\.Diagnostic' -or
         $mobilityRunner -notmatch 'waypoint\.MoveKind == SurfaceMoveKind\.Jump' -or
         $mobilityRunner -notmatch 'Math\.Abs\(player\.velocity\.X\) <= 0\.8f' -or
@@ -444,10 +452,24 @@ try {
         $mobilityRunner -notmatch 'jumpMotion.FirstLandingTick') {
         throw 'Stage 1B must validate measured jump height, apex key release, landing and stable ground contact from genuine engine frames.'
     }
-    if ($steering -notmatch 'ShouldReplanAfterUnexpectedJumpLanding' -or
-        $manager -notmatch 'ShouldReplanAfterUnexpectedJumpLanding' -or
-        $mobilityRunner -notmatch 'ShouldReplanAfterUnexpectedJumpLanding') {
-        throw 'Unexpected intermediate jump landings must trigger an immediate production and engine-runner replan.'
+    if ($steering -notmatch 'DetectRecoveryCause' -or
+        $steering -notmatch 'FailedJumpTakeoffTimeout' -or
+        $steering -notmatch 'StuckWaypointTimeout' -or
+        $steering -notmatch 'IsUnexpectedJumpLanding' -or
+        $steering -notmatch 'ShouldEscalateRecovery' -or
+        $manager -notmatch 'GenuineClientSteering\.DetectRecoveryCause' -or
+        $manager -notmatch 'TryRecoverFromRouteFailure' -or
+        $manager -notmatch 'CalculateRouteSignature' -or
+        $manager -notmatch 'FailedRouteSignatures' -or
+        $manager -notmatch 'entry\.RouteReplans = 0;' -or
+        $mobilityRunner -notmatch 'GenuineClientSteering\.DetectRecoveryCause' -or
+        $mobilityRunner -notmatch 'session\.FailedRouteSignatures' -or
+        $mobilityRunner -notmatch 'session\.TotalRecoveryReplans' -or
+        $mobilityRunner -notmatch 'RecoveryCauses' -or
+        $steeringTests -notmatch 'TestRecoveryCauseDetection' -or
+        $steeringTests -notmatch 'TestUnexpectedJumpLandingDetection' -or
+        $steeringTests -notmatch 'TestRecoveryEscalation') {
+        throw 'Stage 2 must detect unexpected support loss, failed takeoff, wrong landing and stalls; replan from observed pose and stop repeated routes within a bounded budget.'
     }
     if ($steering -notmatch 'ShouldWalkOffSupportForLowerWalkWaypoint' -or
         $manager -notmatch 'walkingDownStep' -or
