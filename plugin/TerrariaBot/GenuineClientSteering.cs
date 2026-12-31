@@ -27,6 +27,17 @@ internal readonly record struct JumpMotionResult(
     int FirstTakeoffTick, int FirstApexTick, int FirstLandingTick,
     int FirstReleaseTick, int TotalJumpHoldTicks, string Diagnostic);
 
+/// <summary>One observed post-physics frame used to validate falling and platform drop-through.</summary>
+internal readonly record struct FallMotionSample(
+    int Tick, float FootYBefore, float FootYAfter, float VelocityY,
+    bool DownPressed, bool JumpPressed, bool GroundedBefore, bool GroundedAfter);
+
+internal readonly record struct FallMotionResult(
+    bool Passed, int FallCount, int DropThroughCount,
+    int FirstFallTakeoffTick, int FirstFallLandingTick,
+    int FirstDropThroughTick, int FirstDropLandingTick,
+    int MaximumDropPulseTicks, string Diagnostic);
+
 /// <summary>
 /// Converts an already validated surface waypoint into real input keys.
 /// It never detects obstacles or invents jumps; only SurfaceNavigator may
@@ -437,6 +448,124 @@ internal static class GenuineClientSteering
             float.IsFinite(smallestRise) ? smallestRise : 0f, largestRise,
             firstTakeoffTick, firstApexTick, firstLandingTick, firstReleaseTick, totalJumpHoldTicks, diagnostic);
     }
+    /// <summary>
+    /// Validates observed loss of support, bounded Down+Jump drop-through pulses,
+    /// and subsequent grounded landings. It reads engine telemetry only.
+    /// </summary>
+    internal static FallMotionResult ValidateFallMotionSequence(
+        IReadOnlyList<FallMotionSample> samples,
+        int minimumFallCount,
+        int minimumDropThroughCount,
+        bool requireLanding,
+        int maximumDropPulseTicks = 2)
+    {
+        if (samples == null || samples.Count == 0)
+            return new(false, 0, 0, 0, 0, 0, 0, 0,
+                "FAIL no engine frames were captured for fall analysis");
+        if (minimumFallCount < 0 || minimumDropThroughCount < 0 ||
+            maximumDropPulseTicks < 1)
+            return new(false, 0, 0, 0, 0, 0, 0, 0,
+                "FAIL invalid fall/drop-through validation thresholds");
+
+        for (int i = 0; i < samples.Count; i++)
+        {
+            FallMotionSample sample = samples[i];
+            if (!float.IsFinite(sample.FootYBefore) ||
+                !float.IsFinite(sample.FootYAfter) ||
+                !float.IsFinite(sample.VelocityY))
+                return new(false, 0, 0, 0, 0, 0, 0, 0,
+                    $"FAIL non-finite fall telemetry at tick {sample.Tick}");
+        }
+
+        int fallCount = 0;
+        int dropThroughCount = 0;
+        int firstFallTakeoffTick = 0;
+        int firstFallLandingTick = 0;
+        int firstDropThroughTick = 0;
+        int firstDropLandingTick = 0;
+        int currentDropPulseTicks = 0;
+        int maximumObservedDropPulseTicks = 0;
+        int unlandedFalls = 0;
+
+        for (int i = 0; i < samples.Count; i++)
+        {
+            FallMotionSample sample = samples[i];
+            bool dropPulse = sample.DownPressed && sample.JumpPressed;
+            if (dropPulse)
+            {
+                currentDropPulseTicks++;
+                maximumObservedDropPulseTicks = Math.Max(
+                    maximumObservedDropPulseTicks, currentDropPulseTicks);
+            }
+            else
+            {
+                currentDropPulseTicks = 0;
+            }
+
+            // A regular jump is not a fall. Drop-through is counted separately
+            // because both Down and Jump must be present at the real takeoff.
+            if (!sample.GroundedBefore || sample.GroundedAfter ||
+                (sample.JumpPressed && !sample.DownPressed))
+                continue;
+
+            fallCount++;
+            if (firstFallTakeoffTick == 0)
+                firstFallTakeoffTick = sample.Tick;
+
+            bool isDropThrough = dropPulse;
+            if (isDropThrough)
+            {
+                dropThroughCount++;
+                if (firstDropThroughTick == 0)
+                    firstDropThroughTick = sample.Tick;
+            }
+
+            int landingIndex = -1;
+            for (int next = i + 1; next < samples.Count; next++)
+            {
+                if (samples[next].GroundedAfter)
+                {
+                    landingIndex = next;
+                    break;
+                }
+            }
+
+            if (landingIndex >= 0)
+            {
+                if (firstFallLandingTick == 0)
+                    firstFallLandingTick = samples[landingIndex].Tick;
+                if (isDropThrough && firstDropLandingTick == 0)
+                    firstDropLandingTick = samples[landingIndex].Tick;
+            }
+            else
+            {
+                unlandedFalls++;
+            }
+        }
+
+        string? failure = null;
+        if (fallCount < minimumFallCount)
+            failure = $"observed {fallCount} real fall transition(s), fewer than required {minimumFallCount}";
+        if (failure == null && dropThroughCount < minimumDropThroughCount)
+            failure = $"observed {dropThroughCount} Down+Jump drop-through(s), fewer than required {minimumDropThroughCount}";
+        if (failure == null && requireLanding && unlandedFalls > 0)
+            failure = $"{unlandedFalls} fall/drop-through transition(s) did not produce a grounded landing";
+        if (failure == null && minimumDropThroughCount > 0 &&
+            maximumObservedDropPulseTicks > maximumDropPulseTicks)
+            failure = $"Down+Jump remained held for {maximumObservedDropPulseTicks} consecutive ticks; maximum is {maximumDropPulseTicks}";
+
+        string metrics =
+            $"falls={fallCount} dropThroughs={dropThroughCount} " +
+            $"firstFallTakeoff={firstFallTakeoffTick} firstFallLanding={firstFallLandingTick} " +
+            $"firstDrop={firstDropThroughTick} firstDropLanding={firstDropLandingTick} " +
+            $"maxDropPulse={maximumObservedDropPulseTicks}";
+        string diagnostic = failure == null ? "PASS " + metrics : "FAIL " + failure + "; " + metrics;
+        return new(failure == null, fallCount, dropThroughCount,
+            firstFallTakeoffTick, firstFallLandingTick,
+            firstDropThroughTick, firstDropLandingTick,
+            maximumObservedDropPulseTicks, diagnostic);
+    }
+
     /// <summary>Validates observed action order; it never simulates Terraria physics.</summary>
     internal static string ValidateHorizontalMotionSequence(
         IReadOnlyList<HorizontalMotionSample> samples,

@@ -96,6 +96,14 @@ try {
         throw 'Control panel does not recognize genuine Terraria client startup.'
     }
 
+    $navigationMap = Get-Content 'plugin/TerrariaBot/NavigationMap.cs' -Raw
+    if ($navigationMap -notmatch 'internal readonly bool Known;' -or
+        $navigationMap -notmatch 'if \(active && !validType\)' -or
+        $navigationMap -notmatch 'if \(!tile\.Known\)' -or
+        $navigationMap -notmatch 'IntersectsUnknown\(position, width, height\)') {
+        throw 'NavigationMap must treat unknown active tiles and out-of-snapshot player poses as blocked, never as empty air or support.'
+    }
+
     $mobilityRunner = Get-Content 'plugin/TerrariaBot/MobilityTestRunner.cs' -Raw
     if ($mobilityRunner -notmatch 'private static IEnumerable<FieldInfo> GetInstanceFields\(Type type\)' -or
         $mobilityRunner -notmatch 'BindingFlags\.DeclaredOnly' -or
@@ -103,8 +111,8 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 54) {
-        throw "Expected 45 vanilla mobility scenarios, found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 66) {
+        throw "Expected 66 vanilla mobility scenarios, found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
         'M005-brake-to-stop',
@@ -132,6 +140,24 @@ try {
         'M054-jump-across-six-tile-gap',
         'M055-two-successive-wide-gap-jumps',
         'M056-low-ceiling-blocks-two-block-jump',
+        'M057-fall-off-raised-ledge-right',
+        'M058-fall-off-raised-ledge-left',
+        'M059-drop-through-to-lower-platform',
+        'M060-drop-through-two-platform-layers',
+        'M061-fall-to-narrow-platform',
+        'M062-reject-fall-over-safe-limit',
+        'M063-fall-with-rightward-momentum',
+        'M064-fall-with-leftward-momentum',
+        'M065-one-block-step-down-without-jump',
+        'M066-fall-to-lower-supported-platform',
+        'M067-exact-maximum-safe-drop',
+        'M068-three-consecutive-platform-drops',
+        'ValidateFallMotionSequence',
+        'FallMotionSample',
+        'groundedBeforeUpdate',
+        'MinimumFallCount: 1',
+        'MinimumDropThroughCount: 1',
+        'RequireFallLanding: true',
         'ValidateHorizontalMotionSequence',
         'ValidateJumpMotionSequence',
         'MinimumJumpRisePixels: 95f',
@@ -171,6 +197,10 @@ try {
         $mobilityRunner -notmatch 'scenario\.BeforeTick\?\.Invoke' -or
         $mobilityRunner -notmatch 'scenario\.RequireStopped' -or
         $mobilityRunner -notmatch 'scenario\.RequireRopeExitJump' -or
+        $mobilityRunner -notmatch 'scenario\.MinimumFallCount' -or
+        $mobilityRunner -notmatch 'scenario\.MinimumDropThroughCount' -or
+        $mobilityRunner -notmatch 'scenario\.RequireFallLanding' -or
+        $mobilityRunner -notmatch 'fallMotion\.Diagnostic' -or
         $mobilityRunner -notmatch 'waypoint\.MoveKind == SurfaceMoveKind\.Jump' -or
         $mobilityRunner -notmatch 'Math\.Abs\(player\.velocity\.X\) <= 0\.8f' -or
         $mobilityRunner -notmatch 'scenario\.Seed' -or

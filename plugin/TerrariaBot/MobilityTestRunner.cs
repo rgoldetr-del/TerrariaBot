@@ -67,7 +67,10 @@ internal static class MobilityTestRunner
         float MaximumJumpRisePixels = 0f,
         bool RequireJumpLanding = false,
         bool RequireJumpReleaseAtApex = false,
-        int StableLandingTicks = 0);
+        int StableLandingTicks = 0,
+        int MinimumFallCount = 0,
+        int MinimumDropThroughCount = 0,
+        bool RequireFallLanding = false);
 
     private sealed record TileBackup(
         Tile Target,
@@ -76,6 +79,7 @@ internal static class MobilityTestRunner
     private sealed record MobilityFrame(
         string Scenario,
         int Tick,
+        float FootYBefore,
         float X,
         float Y,
         float VelocityX,
@@ -85,6 +89,7 @@ internal static class MobilityTestRunner
         bool Up,
         bool Down,
         bool Jump,
+        bool GroundedBefore,
         bool Grounded,
         int WaypointIndex,
         float? WaypointCenterX,
@@ -129,6 +134,14 @@ internal static class MobilityTestRunner
         int FirstJumpReleaseTick,
         int TotalJumpHoldTicks,
         string JumpMotionDiagnostic,
+        int FallCount,
+        int DropThroughCount,
+        int FirstFallTakeoffTick,
+        int FirstFallLandingTick,
+        int FirstDropThroughTick,
+        int FirstDropLandingTick,
+        int MaximumDropPulseTicks,
+        string FallMotionDiagnostic,
         string RouteDiagnostic,
         string RouteWaypoints,
         string RoutePathTrace,
@@ -254,12 +267,16 @@ internal static class MobilityTestRunner
         {
             for (int tileX = x + 2; tileX <= x + 8; tileX++)
                 SetSolid(tileX, y - 3);
-        }, StartCenterOffset: 5.5f, StartFloorDelta: -3),
+        }, StartCenterOffset: 5.5f, StartFloorDelta: -3,
+            ExpectedHorizontalDirection: 1,
+            MinimumFallCount: 1, RequireFallLanding: true, RequireNoJump: true),
         new("M022-long-safe-fall", 38, true, static (x, y) =>
         {
             for (int tileX = x + 2; tileX <= x + 10; tileX++)
                 SetPlatform(tileX, y - 16);
-        }, StartCenterOffset: 6.5f, StartFloorDelta: -16),
+        }, StartCenterOffset: 6.5f, StartFloorDelta: -16,
+            ExpectedHorizontalDirection: 1,
+            MinimumFallCount: 1, RequireFallLanding: true, RequireNoJump: true),
         new("M023-platform-mid-gap-landing", 30, true, static (x, y) =>
         {
             SetFloorGap(x, y, 9, 13);
@@ -275,7 +292,8 @@ internal static class MobilityTestRunner
         {
             for (int tileX = x + 8; tileX <= x + 18; tileX++)
                 SetPlatform(tileX, y - 5);
-        }, StartCenterOffset: 11.5f, StartFloorDelta: -5),
+        }, StartCenterOffset: 11.5f, StartFloorDelta: -5,
+            MinimumFallCount: 1, MinimumDropThroughCount: 1, RequireFallLanding: true),
         new("M026-slope-up-right", 30, true, static (x, y) =>
         {
             SetSlopeTile(x + 12, y - 1, 3);
@@ -500,7 +518,100 @@ internal static class MobilityTestRunner
             SetSolid(x + 12, y - 2);
             for (int tileX = x + 1; tileX <= x + 45; tileX++)
                 SetSolid(tileX, y - 4);
-        })
+        }),
+        new("M057-fall-off-raised-ledge-right", 16, true, static (x, y) =>
+        {
+            for (int tileX = x + 4; tileX <= x + 12; tileX++)
+                SetSolid(tileX, y - 8);
+        }, StartCenterOffset: 10.5f, StartFloorDelta: -8,
+            ExpectedHorizontalDirection: 1,
+            MinimumFallCount: 1, RequireFallLanding: true, RequireNoJump: true),
+        new("M058-fall-off-raised-ledge-left", 84, true, static (x, y) =>
+        {
+            for (int tileX = x + 88; tileX <= x + 96; tileX++)
+                SetSolid(tileX, y - 8);
+        }, StartCenterOffset: 90.5f, StartFloorDelta: -8,
+            ExpectedHorizontalDirection: -1,
+            MinimumFallCount: 1, RequireFallLanding: true, RequireNoJump: true),
+        new("M059-drop-through-to-lower-platform", 14, true, static (x, y) =>
+        {
+            for (int tileX = x + 8; tileX <= x + 18; tileX++)
+            {
+                SetPlatform(tileX, y - 10);
+                SetPlatform(tileX, y - 5);
+            }
+        }, StartCenterOffset: 12.5f, StartFloorDelta: -10, TargetFloorDelta: -5,
+            MinimumFallCount: 1, MinimumDropThroughCount: 1, RequireFallLanding: true),
+        new("M060-drop-through-two-platform-layers", 13, true, static (x, y) =>
+        {
+            for (int tileX = x + 8; tileX <= x + 18; tileX++)
+            {
+                SetPlatform(tileX, y - 12);
+                SetPlatform(tileX, y - 8);
+                SetPlatform(tileX, y - 4);
+            }
+        }, StartCenterOffset: 12.5f, StartFloorDelta: -12, TargetFloorDelta: -4,
+            MinimumFallCount: 2, MinimumDropThroughCount: 2, RequireFallLanding: true),
+        new("M061-fall-to-narrow-platform", 16, true, static (x, y) =>
+        {
+            for (int tileX = x + 8; tileX <= x + 14; tileX++)
+                SetSolid(tileX, y - 10);
+            for (int tileX = x + 15; tileX <= x + 17; tileX++)
+                SetPlatform(tileX, y - 5);
+        }, StartCenterOffset: 12.5f, StartFloorDelta: -10, TargetFloorDelta: -5,
+            ExpectedHorizontalDirection: 1,
+            MinimumFallCount: 1, RequireFallLanding: true, RequireNoJump: true),
+        new("M062-reject-fall-over-safe-limit", 13, false, static (x, y) =>
+        {
+            for (int tileX = x + 8; tileX <= x + 18; tileX++)
+                SetPlatform(tileX, y - 21);
+        }, StartCenterOffset: 12.5f, StartFloorDelta: -21),
+        new("M063-fall-with-rightward-momentum", 17, true, static (x, y) =>
+        {
+            for (int tileX = x + 8; tileX <= x + 14; tileX++)
+                SetSolid(tileX, y - 8);
+        }, StartCenterOffset: 12.5f, StartFloorDelta: -8, StartVelocityX: 3.5f,
+            ExpectedHorizontalDirection: 1,
+            MinimumFallCount: 1, RequireFallLanding: true, RequireNoJump: true),
+        new("M064-fall-with-leftward-momentum", 82, true, static (x, y) =>
+        {
+            for (int tileX = x + 86; tileX <= x + 92; tileX++)
+                SetSolid(tileX, y - 8);
+        }, StartCenterOffset: 88.5f, StartFloorDelta: -8, StartVelocityX: -3.5f,
+            ExpectedHorizontalDirection: -1,
+            MinimumFallCount: 1, RequireFallLanding: true, RequireNoJump: true),
+        new("M065-one-block-step-down-without-jump", 30, true, static (x, y) =>
+        {
+            for (int tileX = x + 4; tileX <= x + 12; tileX++)
+                SetSolid(tileX, y - 1);
+        }, StartCenterOffset: 10.5f, StartFloorDelta: -1,
+            ExpectedHorizontalDirection: 1, RequireNoJump: true, StableLandingTicks: 3),
+        new("M066-fall-to-lower-supported-platform", 14, true, static (x, y) =>
+        {
+            for (int tileX = x + 8; tileX <= x + 12; tileX++)
+                SetSolid(tileX, y - 12);
+            for (int tileX = x + 13; tileX <= x + 15; tileX++)
+                SetPlatform(tileX, y - 7);
+        }, StartCenterOffset: 10.5f, StartFloorDelta: -12, TargetFloorDelta: -7,
+            ExpectedHorizontalDirection: 1,
+            MinimumFallCount: 1, RequireFallLanding: true, RequireNoJump: true),
+        new("M067-exact-maximum-safe-drop", 13, true, static (x, y) =>
+        {
+            for (int tileX = x + 8; tileX <= x + 18; tileX++)
+                SetPlatform(tileX, y - 20);
+        }, StartCenterOffset: 12.5f, StartFloorDelta: -20,
+            MinimumFallCount: 1, MinimumDropThroughCount: 1, RequireFallLanding: true),
+        new("M068-three-consecutive-platform-drops", 13, true, static (x, y) =>
+        {
+            for (int tileX = x + 8; tileX <= x + 18; tileX++)
+            {
+                SetPlatform(tileX, y - 16);
+                SetPlatform(tileX, y - 12);
+                SetPlatform(tileX, y - 8);
+                SetPlatform(tileX, y - 4);
+            }
+        }, StartCenterOffset: 12.5f, StartFloorDelta: -16, TargetFloorDelta: -4,
+            MinimumFallCount: 3, MinimumDropThroughCount: 3, RequireFallLanding: true)
     ];
 
     internal static string Start()
@@ -991,6 +1102,9 @@ internal static class MobilityTestRunner
         player.controlUp = input.Up;
         player.controlDown = input.Down;
         player.controlJump = input.Jump;
+        bool groundedBeforeUpdate = GenuineClientManager.IsGrounded(
+            player, player.position.X, player.position.Y, player.velocity.Y);
+        float footYBeforeUpdate = player.position.Y + player.height;
         player.controlUseItem = false;
         player.controlUseTile = false;
 
@@ -1028,6 +1142,7 @@ internal static class MobilityTestRunner
         session.Frames.Add(new MobilityFrame(
             scenario.Id,
             session.ScenarioTicks,
+            footYBeforeUpdate,
             player.position.X,
             player.position.Y,
             player.velocity.X,
@@ -1037,6 +1152,7 @@ internal static class MobilityTestRunner
             input.Up,
             input.Down,
             input.Jump,
+            groundedBeforeUpdate,
             groundedAfterUpdate,
             session.WaypointIndex,
             waypointCenterX,
@@ -1996,10 +2112,24 @@ internal static class MobilityTestRunner
                 scenario.RequireJumpLanding, scenario.RequireJumpReleaseAtApex)
             : new JumpMotionResult(true, 0, 0f, 0f, 0, 0, 0, 0, 0, "not-required");
 
+        bool hasFallMotionContract = scenario.MinimumFallCount > 0 ||
+            scenario.MinimumDropThroughCount > 0 || scenario.RequireFallLanding;
+        FallMotionResult fallMotion = hasFallMotionContract
+            ? GenuineClientSteering.ValidateFallMotionSequence(
+                scenarioFrames.Select(frame => new FallMotionSample(
+                    frame.Tick, frame.FootYBefore, frame.Y + player.height,
+                    frame.VelocityY, frame.Down, frame.Jump,
+                    frame.GroundedBefore, frame.Grounded)).ToArray(),
+                scenario.MinimumFallCount, scenario.MinimumDropThroughCount,
+                scenario.RequireFallLanding)
+            : new FallMotionResult(true, 0, 0, 0, 0, 0, 0, 0, "not-required");
+
         if (passed && motionSequenceDiagnostic.StartsWith("FAIL", StringComparison.Ordinal))
         { passed = false; reason = $"{reason}; {motionSequenceDiagnostic}"; }
         if (passed && !jumpMotion.Passed)
         { passed = false; reason = $"{reason}; {jumpMotion.Diagnostic}"; }
+        if (passed && !fallMotion.Passed)
+        { passed = false; reason = $"{reason}; {fallMotion.Diagnostic}"; }
 
         ScenarioResult result = new(
             scenario.Id,
@@ -2042,6 +2172,14 @@ internal static class MobilityTestRunner
             jumpMotion.FirstReleaseTick,
             jumpMotion.TotalJumpHoldTicks,
             jumpMotion.Diagnostic,
+            fallMotion.FallCount,
+            fallMotion.DropThroughCount,
+            fallMotion.FirstFallTakeoffTick,
+            fallMotion.FirstFallLandingTick,
+            fallMotion.FirstDropThroughTick,
+            fallMotion.FirstDropLandingTick,
+            fallMotion.MaximumDropPulseTicks,
+            fallMotion.Diagnostic,
             session.RouteDiagnostic,
             string.Join(";", session.Waypoints.Select(waypoint =>
                 $"{waypoint.MoveKind}@{waypoint.CenterX:0.0},{waypoint.FootY:0.0}")),
@@ -2049,7 +2187,7 @@ internal static class MobilityTestRunner
             session.TerrainDiagnostic);
 
         session.Results.Add(result);
-        Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; jump={jumpMotion.Diagnostic}; ticks={session.ScenarioTicks} pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
+        Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; jump={jumpMotion.Diagnostic}; fall={fallMotion.Diagnostic}; ticks={session.ScenarioTicks} pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
         session.ScenarioIndex++;
         session.NeedsScenarioSetup = true;
     }

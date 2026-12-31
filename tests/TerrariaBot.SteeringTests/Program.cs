@@ -18,6 +18,7 @@ internal static class Program
             ("horizontal sequence rejects airborne and jump contamination", TestHorizontalSequenceSafety),
             ("jump requires a planned edge and releases at apex", TestJumpLifecycle),
             ("jump trajectory height, apex release and landing validation", TestJumpMotionValidation),
+            ("fall takeoff, drop-through pulse and grounded landing validation", TestFallMotionValidation),
             ("jump may launch from verified rope contact", TestRopeJumpEligibility),
             ("jump safety timeout", TestJumpSafetyTimeout),
             ("run-up launch window", TestRunUpLaunchWindow),
@@ -319,6 +320,76 @@ internal static class Program
         JumpMotionResult missedTakeoff = GenuineClientSteering.ValidateJumpMotionSequence(noTakeoff, 1, 95f, 110f, true, true);
         Require(!missedTakeoff.Passed && missedTakeoff.Diagnostic.Contains("no grounded-to-airborne", StringComparison.Ordinal),
             "a Jump key without a real takeoff transition must fail");
+    }
+
+    private static void TestFallMotionValidation()
+    {
+        FallMotionSample[] ledgeFall =
+        [
+            new(1, 100f, 100f, 0f, false, false, true, false),
+            new(2, 100f, 103f, 2f, false, false, false, false),
+            new(3, 103f, 109f, 3f, false, false, false, false),
+            new(4, 109f, 109f, 0f, false, false, false, true)
+        ];
+        FallMotionResult fall = GenuineClientSteering.ValidateFallMotionSequence(
+            ledgeFall, 1, 0, requireLanding: true);
+        Require(fall.Passed && fall.FallCount == 1 &&
+                fall.FirstFallTakeoffTick == 1 && fall.FirstFallLandingTick == 4,
+            "a ledge exit must be observed as a real fall followed by a grounded landing: " + fall.Diagnostic);
+
+        FallMotionSample[] platformDrop =
+        [
+            new(1, 100f, 103f, 2f, true, true, true, false),
+            new(2, 103f, 109f, 3f, false, false, false, false),
+            new(3, 109f, 119f, 5f, false, false, false, false),
+            new(4, 119f, 119f, 0f, false, false, false, true)
+        ];
+        FallMotionResult drop = GenuineClientSteering.ValidateFallMotionSequence(
+            platformDrop, 1, 1, requireLanding: true, maximumDropPulseTicks: 2);
+        Require(drop.Passed && drop.FallCount == 1 && drop.DropThroughCount == 1 &&
+                drop.FirstDropThroughTick == 1 && drop.FirstDropLandingTick == 4 &&
+                drop.MaximumDropPulseTicks == 1,
+            "a platform drop must use a real Down+Jump takeoff, a bounded pulse and a grounded landing: " + drop.Diagnostic);
+
+        FallMotionResult missingLanding = GenuineClientSteering.ValidateFallMotionSequence(
+            platformDrop[..^1], 1, 1, requireLanding: true);
+        Require(!missingLanding.Passed &&
+                missingLanding.Diagnostic.Contains("did not produce a grounded landing", StringComparison.Ordinal),
+            "a drop-through that never lands must fail");
+
+        FallMotionSample[] noDropInput = platformDrop.ToArray();
+        noDropInput[0] = noDropInput[0] with { DownPressed = false, JumpPressed = false };
+        FallMotionResult missingPulse = GenuineClientSteering.ValidateFallMotionSequence(
+            noDropInput, 1, 1, requireLanding: true);
+        Require(!missingPulse.Passed &&
+                missingPulse.Diagnostic.Contains("fewer than required 1", StringComparison.Ordinal),
+            "falling without the Down+Jump input must not count as a platform drop-through");
+
+        FallMotionSample[] heldPulse = platformDrop.ToArray();
+        heldPulse[1] = heldPulse[1] with { DownPressed = true, JumpPressed = true };
+        heldPulse[2] = heldPulse[2] with { DownPressed = true, JumpPressed = true };
+        FallMotionResult longPulse = GenuineClientSteering.ValidateFallMotionSequence(
+            heldPulse, 1, 1, requireLanding: true, maximumDropPulseTicks: 2);
+        Require(!longPulse.Passed &&
+                longPulse.Diagnostic.Contains("maximum is 2", StringComparison.Ordinal),
+            "a held Down+Jump sequence longer than two consecutive test ticks must fail");
+
+        FallMotionSample[] repeatedDrops =
+        [
+            new(1, 100f, 103f, 2f, true, true, true, false),
+            new(2, 103f, 109f, 3f, false, false, false, false),
+            new(3, 109f, 109f, 0f, false, false, false, true),
+            new(4, 109f, 112f, 2f, true, true, true, false),
+            new(5, 112f, 118f, 3f, false, false, false, false),
+            new(6, 118f, 118f, 0f, false, false, false, true)
+        ];
+        FallMotionResult repeated = GenuineClientSteering.ValidateFallMotionSequence(
+            repeatedDrops, 2, 2, requireLanding: true);
+        Require(repeated.Passed && repeated.FallCount == 2 &&
+                repeated.DropThroughCount == 2 &&
+                repeated.FirstFallLandingTick == 3 &&
+                repeated.FirstDropLandingTick == 3,
+            "two separated platform drops must count as two takeoff-and-landing cycles: " + repeated.Diagnostic);
     }
 
     private static void TestRopeJumpEligibility()

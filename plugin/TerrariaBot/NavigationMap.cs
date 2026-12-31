@@ -107,7 +107,22 @@ internal readonly struct NavigationTile
         bool active = tile.active();
         bool actuated = tile.inActive();
         int type = tile.type;
-        bool validType = type >= 0 && type < Main.tileSolid.Length;
+        bool validType = type >= 0 &&
+            type < Main.tileSolid.Length &&
+            type < Main.tileSolidTop.Length &&
+            type < Main.tileRope.Length &&
+            type < TileID.Sets.ForAdvancedCollision.ClosedDoors.Length;
+        if (active && !validType)
+        {
+            // An active modded/unknown tile must not silently become empty air
+            // just because the collision metadata table cannot describe it.
+            return new NavigationTile(
+                false, (ushort)type, true, actuated,
+                false, false, false, false,
+                tile.halfBrick(), tile.slope(),
+                tile.liquid, tile.liquidType(), NavigationTileShape.Empty);
+        }
+
         bool solid = validType && Main.tileSolid[type];
         bool solidTop = type >= 0 && type < Main.tileSolidTop.Length && Main.tileSolidTop[type];
         bool rope = type >= 0 && type < Main.tileRope.Length && Main.tileRope[type];
@@ -242,6 +257,11 @@ internal sealed class NavigationMap
     {
         if (width <= 0 || height <= 0)
             return false;
+
+        // The collision helper is conservative even when called independently:
+        // leaving the captured snapshot is unknown, not a clear rectangle.
+        if (IntersectsUnknown(position, width, height))
+            return true;
 
         float right = position.X + width;
         float bottom = position.Y + height;
