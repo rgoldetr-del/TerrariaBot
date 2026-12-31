@@ -184,7 +184,8 @@ try {
         'SeedFailedFirstTransition: true',
         'RequireAvoidFailedTransition: true',
         'RecordTransitionOutcome',
-        'TryGetScenarioTransition',
+        'TryGetScenarioTransitionForWaypoint',
+        'TryGetFailedScenarioTransition',
         'RouteContainsTransition',
         'RequireJumpInRecoveryRoute: true',
         'MinimumRecoveryEvents: 1',
@@ -227,8 +228,14 @@ try {
         $navigationLearning -notmatch '45d' -or
         $navigationLearning -notmatch 'TransitionKey' -or
         $surfaceNavigator -notmatch 'GetTransitionCostAdjustment' -or
+        $surfaceNavigator -notmatch 'record struct SurfaceRouteEdge' -or
+        $surfaceNavigator -notmatch 'TransitionEdges' -or
         $clientManager -notmatch 'NavigationLearning\.RecordTransitionOutcome' -or
+        $clientManager -notmatch 'TryGetFailedRouteTransition' -or
+        $clientManager -notmatch 'RouteEdges' -or
         $mobilityRunner -notmatch 'NavigationMemory\.GetSnapshot' -or
+        $mobilityRunner -notmatch 'TryGetFailedScenarioTransition' -or
+        $mobilityRunner -notmatch 'RouteEdges' -or
         $steeringTests -notmatch 'TestNavigationTransitionLearning') {
         throw 'Stage 3 detour planning must persist bounded failed-edge memory, feed it into the surface A* costs, and test it.'
     }
