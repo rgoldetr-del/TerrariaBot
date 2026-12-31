@@ -149,6 +149,8 @@ internal static class MobilityTestRunner
 
     private sealed record RunReport(
         string RunId,
+        string Status,
+        string? TerminationReason,
         DateTimeOffset StartedUtc,
         DateTimeOffset FinishedUtc,
         string WorldName,
@@ -173,6 +175,7 @@ internal static class MobilityTestRunner
         internal required Player Player { get; set; }
         internal required List<TileBackup> TileBackups { get; init; }
         internal required bool OriginalAutoSave { get; init; }
+        internal string? TerminationReason;
         internal DateTime ScenarioStartUtc;
         internal readonly List<ScenarioResult> Results = [];
         internal readonly List<MobilityFrame> Frames = [];
@@ -913,6 +916,7 @@ internal static class MobilityTestRunner
 
         try
         {
+            session.TerminationReason = "stopped by /bot mobility stop command";
             SaveReport(session, "stopped-by-command");
         }
         finally
@@ -2217,6 +2221,8 @@ internal static class MobilityTestRunner
 
         var report = new RunReport(
             session.RunId,
+            status,
+            session.TerminationReason,
             session.StartedUtc,
             DateTimeOffset.UtcNow,
             Main.worldName,
@@ -2239,6 +2245,7 @@ internal static class MobilityTestRunner
 
     private static void Abort(Session session, string reason)
     {
+        session.TerminationReason = reason;
         Plugin.Log($"[mobility-test] ABORT run={session.RunId}: {reason}");
         try
         {

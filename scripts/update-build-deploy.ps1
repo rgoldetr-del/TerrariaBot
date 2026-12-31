@@ -619,15 +619,26 @@ function Invoke-VanillaMobilityTestsThroughPanel {
         Write-Host 'Все 66 сценариев прошли на оригинальном Terraria.Player.Update.' -ForegroundColor Green
     }
     finally {
-        # If this script is interrupted or times out, ask the loaded plugin to
-        # restore the reserved tile arena and the temporary Player slot.
+        # An aborted report means the plugin already executed Abort() and its
+        # Restore() finally block. Re-query here to cover an abort racing this
+        # script's last poll, and only send stop when no terminal report exists.
         if ($runnerStarted -and $null -eq $completedReport) {
-            try {
-                [void](Invoke-PanelRestCommand -Server $server -Command '/bot mobility stop')
-                Write-Warning 'Отправлен /bot mobility stop; runner должен сохранить отчёт и восстановить тестовую арену.'
+            if ($null -eq $abortedReport) {
+                $abortedName = "mobility-$runId-aborted.json"
+                $abortedReport = Get-ChildItem -LiteralPath $ServerRoot -Filter $abortedName -File -Recurse -ErrorAction SilentlyContinue |
+                    Select-Object -First 1
             }
-            catch {
-                Write-Warning "Не удалось отправить аварийную команду остановки mobility runner: $($_.Exception.Message)"
+            if ($null -eq $abortedReport) {
+                try {
+                    [void](Invoke-PanelRestCommand -Server $server -Command '/bot mobility stop')
+                    Write-Warning 'Отправлен /bot mobility stop; runner должен сохранить отчёт и восстановить тестовую арену.'
+                }
+                catch {
+                    Write-Warning "Не удалось отправить аварийную команду остановки mobility runner: $($_.Exception.Message)"
+                }
+            }
+            else {
+                Write-Host 'Runner уже создал aborted-отчёт; его аварийный обработчик выполнил восстановление арены, повторная stop-команда не отправляется.' -ForegroundColor DarkYellow
             }
         }
     }

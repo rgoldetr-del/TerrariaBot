@@ -107,6 +107,13 @@ try {
     $mobilityRunner = Get-Content 'plugin/TerrariaBot/MobilityTestRunner.cs' -Raw
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
     $clientManager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
+    $deployScript = Get-Content 'scripts/update-build-deploy.ps1' -Raw
+    if ($mobilityRunner -notmatch 'string Status,' -or
+        $mobilityRunner -notmatch 'string\? TerminationReason,' -or
+        $mobilityRunner -notmatch 'session\.TerminationReason = reason;' -or
+        $deployScript -notmatch '\$null -eq \$abortedReport') {
+        throw 'Mobility terminal reports must preserve the abort reason, and the deploy script must not send a redundant stop after an aborted report.'
+    }
     if ($mobilityRunner -notmatch 'GenuineClientSteering\.DropThroughPulseDurationTicks' -or
         $mobilityRunner -notmatch 'GenuineClientSteering\.DropThroughCooldownTicks' -or
         $mobilityRunner -notmatch 'GenuineClientSteering\.ApplyDropThroughPulse' -or
