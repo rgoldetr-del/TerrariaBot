@@ -1244,8 +1244,7 @@ internal static class GenuineClientManager
             TryGetPlannedTransition(
                 entry.Route, entry.RouteIndex,
                 entry.RouteStartCenterX, entry.RouteStartFootY,
-                out float fromCenterX, out float fromFootY,
-                out SurfaceWaypoint transitionTarget))
+                out _, out _, out SurfaceWaypoint transitionTarget))
         {
             // The next search starts from this exact observed pose, so the
             // failure key must describe the live source, not the old route origin.
