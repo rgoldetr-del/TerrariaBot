@@ -563,7 +563,8 @@ try {
         $learning -notmatch 'ConsecutiveDirectionVisits' -or
         $learning -notmatch 'LastObservedUtc' -or
         $needs -notmatch 'GetFrontierCandidates' -or
-        $manager -notmatch 'RecordFrontierVisited') {
+        $manager -notmatch 'RecordFrontierVisited' -or
+        $manager -notmatch 'LastFrontierOutcomeOrderSeq != order\.Seq') {
         throw 'Exploration must record observed footprints, avoid recently explored sectors, diversify direction, and keep every candidate subject to the genuine surface planner.'
     }
     if ($steering -notmatch 'IsPositionDiscontinuity' -or
