@@ -135,8 +135,8 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 69) {
-        throw "Expected 69 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 + 1 Stage 3 detour case), found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 70) {
+        throw "Expected 70 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 + 1 Stage 3 + 1 Stage 4 exploration case), found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
         'M005-brake-to-stop',
@@ -183,6 +183,11 @@ try {
         'M071-alternate-route-after-failed-edge',
         'SeedFailedFirstTransition: true',
         'RequireAvoidFailedTransition: true',
+        'M072-frontier-expands-into-unvisited-sector',
+        'SeedVisitedFrontier: true',
+        'frontierOrigin=',
+        'previouslyVisited=',
+        'selected=',
         'RecordTransitionOutcome',
         'TryGetScenarioTransitionForWaypoint',
         'TryGetFailedScenarioTransition',
@@ -552,8 +557,14 @@ try {
         $surfaceNavigator -notmatch 'terminalRangeY = Math\.Max') {
         throw 'Long-trip segments must accept reachable nearby detour stances and replan toward the original goal.'
     }
-    if ($learning -notmatch 'Math\.Abs\(radius - 28d\) \* 0\.5d') {
-        throw 'Exploration must prefer a moderate frontier horizon before testing the farthest candidate.'
+    if ($learning -notmatch 'Math\.Abs\(radius - 28d\) \* 0\.5d' -or
+        $learning -notmatch 'exploredRadiusTiles = 18d' -or
+        $learning -notmatch 'LastDirectionUtc' -or
+        $learning -notmatch 'ConsecutiveDirectionVisits' -or
+        $learning -notmatch 'LastObservedUtc' -or
+        $needs -notmatch 'GetFrontierCandidates' -or
+        $manager -notmatch 'RecordFrontierVisited') {
+        throw 'Exploration must record observed footprints, avoid recently explored sectors, diversify direction, and keep every candidate subject to the genuine surface planner.'
     }
     if ($steering -notmatch 'IsPositionDiscontinuity' -or
         $manager -notmatch 'HasClientPose' -or
