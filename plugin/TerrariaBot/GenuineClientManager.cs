@@ -984,9 +984,9 @@ internal static class GenuineClientManager
                 ? GetRouteWaypointDistance(entry.Route[entry.RouteIndex],
                     clientCenterX, clientCenterY, player.height)
                 : float.PositiveInfinity;
-            // Keep NextDropUtc across consecutive DropThrough waypoints. Clearing
-            // it here causes the next Down+Jump to be sent on the first landing
-            // frame, which vanilla 1.4.6.2 can interpret as an ordinary jump.
+            // Keep NextDropUtc across consecutive DropThrough waypoints. The
+            // controller emits Down-only; a Jump chord would start an ordinary jump
+            // after the initial releaseJump gate has been cleared.
             entry.DropPulseUntilUtc = DateTime.MinValue;
         }
 
