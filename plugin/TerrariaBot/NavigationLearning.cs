@@ -432,13 +432,13 @@ internal sealed class NavigationLearningStore
     internal static string LandingKey(float centerX, float footY, string moveKind)
         => $"{(int)MathF.Round(centerX / 8f)}:{(int)MathF.Round(footY / 8f)}:{moveKind}";
 
-    // One-tile quantization tolerates small live-pose differences between the
-    // failed edge and a replan, while direction and movement kind stay distinct.
+    // Eight-pixel quantization distinguishes the graph's horizontal stance
+    // spacing while tolerating sub-cell noise in live client telemetry.
     internal static string TransitionKey(
         float fromCenterX, float fromFootY,
         float toCenterX, float toFootY, string moveKind)
-        => $"{(int)MathF.Round(fromCenterX / 16f)}:{(int)MathF.Round(fromFootY / 16f)}>" +
-           $"{(int)MathF.Round(toCenterX / 16f)}:{(int)MathF.Round(toFootY / 16f)}:{moveKind}";
+        => $"{(int)MathF.Round(fromCenterX / 8f)}:{(int)MathF.Round(fromFootY / 8f)}>" +
+           $"{(int)MathF.Round(toCenterX / 8f)}:{(int)MathF.Round(toFootY / 8f)}:{moveKind}";
 
     private static string FrontierKey(int tileX, int tileY) => $"{tileX}:{tileY}";
 
