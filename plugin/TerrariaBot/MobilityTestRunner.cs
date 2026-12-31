@@ -1402,8 +1402,22 @@ internal static class MobilityTestRunner
                     failedTransition.FromCenterX, failedTransition.FromFootY,
                     failedTransition.ToCenterX, failedTransition.ToFootY,
                     failedTransition.MoveKind.ToString(), success: false,
-                    utcNow: ScenarioTime(session));
+                    utcNow: ScenarioTime(session),
+                    failureReason: recoveryCause.ToString(),
+                    failureCenterX: centerX, failureFootY: feetY);
             }
+
+            if (observedWaypoint is SurfaceWaypoint landingFailureWaypoint)
+            {
+                session.NavigationMemory.RecordLandingOutcome(
+                    "mobility-test", "stage3-detour-fixture",
+                    landingFailureWaypoint.CenterX, landingFailureWaypoint.FootY,
+                    landingFailureWaypoint.MoveKind.ToString(), success: false,
+                    utcNow: ScenarioTime(session),
+                    failureReason: recoveryCause.ToString(),
+                    failureCenterX: centerX, failureFootY: feetY);
+            }
+
             session.RecoveryCauses.Add(recoveryCause);
             if (session.FirstRecoveryTick == 0)
                 session.FirstRecoveryTick = session.ScenarioTicks;
@@ -1622,6 +1636,12 @@ internal static class MobilityTestRunner
 
                 session.RouteEdgeProgressIndex = completedEdgeIndex + 1;
             }
+
+            session.NavigationMemory.RecordLandingOutcome(
+                "mobility-test", "stage3-detour-fixture",
+                waypoint.CenterX, waypoint.FootY,
+                waypoint.MoveKind.ToString(), success: true,
+                utcNow: ScenarioTime(session), grounded: grounded);
 
             session.WaypointIndex++;
             session.RecoveryReplans = 0;
