@@ -353,6 +353,24 @@ internal sealed class NavigationLearningStore
             exploration.SelectionOriginY = centerTileY;
             exploration.HasSelectionOrigin = true;
 
+            var recentVisited = new List<(int X, int Y, double AgeWeight)>();
+            foreach (var visitedPair in document.Frontiers)
+            {
+                NavigationFrontierMemory visited = visitedPair.Value;
+                if (visited.LastVisitedUtc == DateTime.MinValue)
+                    continue;
+                double ageMinutes = Math.Max(0d,
+                    (now - visited.LastVisitedUtc).TotalMinutes);
+                if (ageMinutes >= 120d)
+                    continue;
+                string[] coordinates = visitedPair.Key.Split(':');
+                if (coordinates.Length != 2 ||
+                    !int.TryParse(coordinates[0], out int visitedX) ||
+                    !int.TryParse(coordinates[1], out int visitedY))
+                    continue;
+                recentVisited.Add((visitedX, visitedY, 1d - ageMinutes / 120d));
+            }
+
             int[] radii = [12, 20, 28, 36, 44, 52, 60];
             int[] verticalOffsets = [-16, -8, 0, 8, 16];
             var candidates = new Dictionary<string, NavigationFrontierCandidate>(StringComparer.Ordinal);
@@ -399,28 +417,14 @@ internal sealed class NavigationLearningStore
                         // Avoid selecting a frontier immediately beside terrain
                         // the bot has just visited. Exact-coordinate memory alone
                         // is insufficient because the origin moves after every trip.
-                        foreach (var visitedPair in document.Frontiers)
+                        foreach ((int visitedX, int visitedY, double ageWeight) in recentVisited)
                         {
-                            NavigationFrontierMemory visited = visitedPair.Value;
-                            if (visited.LastVisitedUtc == DateTime.MinValue)
-                                continue;
-                            double ageMinutes = Math.Max(0d,
-                                (now - visited.LastVisitedUtc).TotalMinutes);
-                            if (ageMinutes >= 120d)
-                                continue;
-                            string[] coordinates = visitedPair.Key.Split(':');
-                            if (coordinates.Length != 2 ||
-                                !int.TryParse(coordinates[0], out int visitedX) ||
-                                !int.TryParse(coordinates[1], out int visitedY))
-                                continue;
-
                             int dxVisited = x - visitedX;
                             int dyVisited = y - visitedY;
                             double distance = Math.Sqrt(dxVisited * dxVisited + dyVisited * dyVisited);
                             const double exploredRadiusTiles = 18d;
                             if (distance < exploredRadiusTiles)
                             {
-                                double ageWeight = 1d - ageMinutes / 120d;
                                 score += 360d *
                                          (1d - distance / exploredRadiusTiles) *
                                          ageWeight;
