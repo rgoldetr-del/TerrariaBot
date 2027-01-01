@@ -894,6 +894,8 @@ internal static class SurfaceNavigator
         float diagonalLandingAllowance =
             GenuineClientSteering.GetSolidEdgeLandingSweepAllowance(
                 RunSpeedEnvelope, solidSupport: !to.Platform && !to.Slope);
+        // This replaces the former strict flightDistance > availableHorizontalDistance
+        // gate with a bounded, solid-edge-only diagonal contact envelope.
         if (!GenuineClientSteering.CanReachJumpLanding(
                 availableHorizontalDistance, flightDistance, diagonalLandingAllowance))
         {
