@@ -25,6 +25,8 @@ internal static class Program
             ("jump may launch from verified rope contact", TestRopeJumpEligibility),
             ("jump safety timeout", TestJumpSafetyTimeout),
             ("run-up launch window", TestRunUpLaunchWindow),
+            ("supported run-up speed and cap", TestRunUpSpeedSaturation),
+            ("takeoff waypoint waits for grounded stance", TestTakeoffWaypoint),
             ("jump reach includes acceleration after run-up", TestJumpReachEnvelope),
             ("run-up overshoot correction", TestRunUpOvershootCorrection),
             ("velocity-aware braking", TestVelocityAwareBraking),
@@ -549,6 +551,29 @@ internal static class Program
             48f, 0f, 0.08f, 3f, 2.5f, 18f);
         Require(fullSpeedLaunchOffset >= 42f && fullSpeedLaunchOffset <= 43f,
             "a 2.5 px/tick launch still requires the full acceleration distance");
+    }
+
+    private static void TestRunUpSpeedSaturation()
+    {
+        float oneTile = GenuineClientSteering.CalculateRunSpeedAfterDistance(0f, 0.08f, 3f, 16f);
+        float twoTiles = GenuineClientSteering.CalculateRunSpeedAfterDistance(0f, 0.08f, 3f, 32f);
+        float longRun = GenuineClientSteering.CalculateRunSpeedAfterDistance(0f, 0.08f, 3f, 1600f);
+        float longerRun = GenuineClientSteering.CalculateRunSpeedAfterDistance(0f, 0.08f, 3f, 3200f);
+        Require(oneTile < 2f, "one tile cannot be credited with the 2px/tick launch threshold");
+        Require(twoTiles >= 2f && twoTiles < 3f, "two tiles must credit only the speed actually reached");
+        Require(longRun == 3f && longerRun == 3f, "additional runway after the vanilla cap must not add speed");
+    }
+
+    private static void TestTakeoffWaypoint()
+    {
+        Require(GenuineClientSteering.IsTakeoffReady(5f, 0f, grounded: true),
+            "grounded player inside the takeoff marker may launch");
+        Require(!GenuineClientSteering.IsTakeoffReady(20f, 0f, grounded: true),
+            "player must approach the takeoff marker before launch");
+        Require(!GenuineClientSteering.IsTakeoffReady(0f, 0f, grounded: false),
+            "airborne player cannot consume a takeoff marker");
+        Require(!GenuineClientSteering.IsTakeoffReady(0f, 9f, grounded: true),
+            "takeoff marker must match actual support height");
     }
 
     private static void TestRunUpOvershootCorrection()

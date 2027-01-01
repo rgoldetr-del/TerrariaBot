@@ -1208,6 +1208,7 @@ internal static class GenuineClientManager
             float horizontalTolerance = waypoint.MoveKind switch
             {
                 SurfaceMoveKind.RunUp => 10f,
+                SurfaceMoveKind.Takeoff => 6f,
                 SurfaceMoveKind.Climb => GenuineClientSteering.ClimbHorizontalArrivalTolerance,
                 _ => GenuineClientSteering.WaypointHorizontalArrivalTolerance
             };
@@ -1216,6 +1217,8 @@ internal static class GenuineClientManager
 
             bool reached = Math.Abs(dx) <= horizontalTolerance &&
                            Math.Abs(dy) <= verticalTolerance;
+            bool groundedAtWaypoint = IsGrounded(
+                player, clientX, clientY, clientVelocityY);
             if (waypoint.MoveKind == SurfaceMoveKind.RunUp)
             {
                 int launchDirection = entry.RouteIndex + 1 < entry.Route.Count &&
@@ -1223,8 +1226,12 @@ internal static class GenuineClientManager
                     ? Math.Sign(entry.Route[entry.RouteIndex + 1].CenterX - waypoint.CenterX)
                     : Math.Sign(dx);
                 reached = GenuineClientSteering.IsRunUpReady(
-                    dx, dy, clientVelocityX, launchDirection,
-                    IsGrounded(player, clientX, clientY, clientVelocityY));
+                    dx, dy, clientVelocityX, launchDirection, groundedAtWaypoint);
+            }
+            else if (waypoint.MoveKind == SurfaceMoveKind.Takeoff)
+            {
+                reached = GenuineClientSteering.IsTakeoffReady(
+                    dx, dy, groundedAtWaypoint);
             }
             if (waypoint.MoveKind is SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough)
                 reached &= IsGrounded(player, clientX, clientY, clientVelocityY);
@@ -1233,7 +1240,7 @@ internal static class GenuineClientManager
             if (!reached)
                 break;
 
-            if (waypoint.MoveKind != SurfaceMoveKind.RunUp)
+            if (waypoint.MoveKind is not (SurfaceMoveKind.RunUp or SurfaceMoveKind.Takeoff))
             {
                 string worldKey = NavigationLearning.WorldKey(
                     Main.worldName, Main.maxTilesX, Main.maxTilesY);
@@ -1766,9 +1773,12 @@ internal static class GenuineClientManager
                 IsGrounded(player, clientX, clientY, clientVelocityY));
         }
 
-        float stopDistance = waypoint.MoveKind == SurfaceMoveKind.Climb
-            ? GenuineClientSteering.ClimbHorizontalStopDistance
-            : Math.Clamp(horizontalStopDistance, 10f, 18f);
+        float stopDistance = waypoint.MoveKind switch
+        {
+            SurfaceMoveKind.Takeoff => 2f,
+            SurfaceMoveKind.Climb => GenuineClientSteering.ClimbHorizontalStopDistance,
+            _ => Math.Clamp(horizontalStopDistance, 10f, 18f)
+        };
 
         if (waypoint.MoveKind == SurfaceMoveKind.DropThrough)
         {
@@ -1933,9 +1943,12 @@ internal static class GenuineClientManager
         float clientCenterY = clientY + player.height * 0.5f;
         bool grounded = IsGrounded(player, clientX, clientY, clientVelocityY);
         float dx = targetX - clientCenterX;
-        float arrivalTolerance = moveKind == SurfaceMoveKind.Climb
-            ? GenuineClientSteering.ClimbHorizontalArrivalTolerance
-            : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
+        float arrivalTolerance = moveKind switch
+        {
+            SurfaceMoveKind.Takeoff => 6f,
+            SurfaceMoveKind.Climb => GenuineClientSteering.ClimbHorizontalArrivalTolerance,
+            _ => GenuineClientSteering.WaypointHorizontalArrivalTolerance
+        };
         bool walkingOffEdge = moveKind is SurfaceMoveKind.Fall or SurfaceMoveKind.Jump &&
             GenuineClientSteering.ShouldWalkOffEdgeForFall(
                 grounded, clientCenterY, targetY, dx);

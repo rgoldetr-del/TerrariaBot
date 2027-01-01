@@ -508,6 +508,7 @@ try {
     }
     foreach ($required in @(
         'SurfaceMoveKind\.RunUp',
+        'SurfaceMoveKind\.Takeoff',
         'SurfaceMoveKind\.Jump',
         'SurfaceMoveKind\.Fall',
         'SurfaceMoveKind\.DropThrough',
@@ -520,6 +521,7 @@ try {
         'JumpPhaseTwoStartSpeed = BaseJumpSpeed - GravityEnvelope \* 2f',
         'for \(float upwardSpeed = JumpPhaseTwoStartSpeed',
         'BaseRunAcceleration = 0\.08f',
+        'CalculateRunSpeedAfterDistance',
         'CalculateBaseJumpHorizontalDistance',
         'availableHorizontalDistance',
         'RunSpeedEnvelope = 3f',
@@ -747,6 +749,15 @@ try {
     $hybrid = Get-Content 'plugin/TerrariaBot/HybridBodies.cs' -Raw
     if ($hybrid -notmatch 'Main\.ServerSideCharacter' -or $hybrid -notmatch 'serverInventory=') {
         throw 'Body binding must log authoritative inventory slots and TShock SSC state.'
+    }
+
+    if ($surfaceNavigator -notmatch 'launchHorizontalSpeed = GenuineClientSteering\.CalculateRunSpeedAfterDistance' -or
+        $manager -notmatch 'GenuineClientSteering\.IsTakeoffReady' -or
+        $manager -notmatch 'SurfaceMoveKind\.Takeoff' -or
+        $steering -notmatch 'internal static float CalculateRunSpeedAfterDistance' -or
+        $steeringTests -notmatch 'TestRunUpSpeedSaturation' -or
+        $steeringTests -notmatch 'TestTakeoffWaypoint') {
+        throw 'Jump planning must credit only acceleration measured over a supported runway and must reach an explicit grounded takeoff waypoint before requesting Jump.'
     }
 
     Write-Host 'Genuine-client architecture check passed: genuine-client movement uses a collision-checked surface graph with walk, run-up, jump, fall, platform drop-through and rope primitives.'

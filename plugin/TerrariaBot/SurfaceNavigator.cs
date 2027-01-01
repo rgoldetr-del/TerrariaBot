@@ -10,6 +10,7 @@ internal enum SurfaceMoveKind : byte
 {
     Walk,
     RunUp,
+    Takeoff,
     Jump,
     Fall,
     DropThrough,
@@ -809,6 +810,7 @@ internal static class SurfaceNavigator
         float initialHorizontalSpeed = Math.Clamp(
             Math.Max(0f, liveVelocityX * runUpDirection),
             0f, RunSpeedEnvelope);
+        float launchHorizontalSpeed = initialHorizontalSpeed;
 
         string runUpFallback = string.Empty;
         if (runUp > 0f)
@@ -822,22 +824,23 @@ internal static class SurfaceNavigator
                 player, map, from, runUpDirection, launchOffset,
                 out launch, out string runUpRejection))
             {
-                // A long jump does not become impossible just because this
-                // stance cannot supply the preferred 48px runway. Re-evaluate
-                // the same vanilla jump arc from the real source stance and
-                // its observed speed. This is deliberately conservative:
-                // no unobserved run-up speed is credited to a direct launch.
-                // Collision, landing support and the complete flight envelope
-                // below still have to pass before this edge enters the graph.
+                // Credit no speed if any part of the acceleration corridor is
+                // unsupported or obstructed; retry from the actual source pose.
                 float markerX = from.X + runUpDirection * runUp;
                 runUpFallback =
                     $"run-up unavailable at marker x={markerX:0.0} ({runUpRejection})";
                 runUp = 0f;
                 launch = from;
             }
-            // A supported forward takeoff pose is useful for positioning near
-            // the edge, but it does not grant a synthetic launch-speed bonus.
-            // Only speed observed in the live player velocity is credited.
+            else
+            {
+                // Only discrete vanilla acceleration over the validated
+                // runway contributes launch speed; the speed cap prevents
+                // excess runway from increasing the jump envelope.
+                launchHorizontalSpeed = GenuineClientSteering.CalculateRunSpeedAfterDistance(
+                    initialHorizontalSpeed, BaseRunAcceleration,
+                    RunSpeedEnvelope, launchOffset);
+            }
         }
 
         float flightDx = to.X - launch.X;
@@ -861,11 +864,11 @@ internal static class SurfaceNavigator
         float landingTime = JumpApexTime +
             (float)Math.Sqrt(2f * Math.Max(0f, dropAfterApex) / GravityEnvelope);
         float availableHorizontalDistance =
-            CalculateBaseJumpHorizontalDistance(initialHorizontalSpeed, landingTime + 1f);
+            CalculateBaseJumpHorizontalDistance(launchHorizontalSpeed, landingTime + 1f);
         if (flightDistance > availableHorizontalDistance + 0.01f)
         {
             rejection = (runUpFallback.Length == 0 ? string.Empty : runUpFallback + "; ") +
-                $"horizontal reach {availableHorizontalDistance:0.0}px < required {flightDistance:0.0}px (launch={launch.X:0.0}, target={to.X:0.0}, runUp={runUp:0.0}, speed={initialHorizontalSpeed:0.00})";
+                $"horizontal reach {availableHorizontalDistance:0.0}px < required {flightDistance:0.0}px (launch={launch.X:0.0}, target={to.X:0.0}, runUp={runUp:0.0}, speed={launchHorizontalSpeed:0.00})";
             return false;
         }
 
@@ -1692,6 +1695,7 @@ internal static class SurfaceNavigator
             if (current.move == SurfaceMoveKind.Jump)
             {
                 float runUp = CalculateRunUpDistance(current.source, current.node);
+                bool hasRunUpWaypoint = false;
                 if (runUp > 0f)
                 {
                     int direction = Math.Sign(current.node.X - current.source.X);
@@ -1702,9 +1706,19 @@ internal static class SurfaceNavigator
                     if (TryBuildSupportedRunUpPose(
                         player, map, current.source, direction, launchOffset,
                         out Node launch, out _))
+                    {
                         result.Add(new SurfaceWaypoint(
                             launch.X, launch.FootY, SurfaceMoveKind.RunUp));
+                        hasRunUpWaypoint = true;
+                    }
                 }
+
+                // Approach a real grounded take-off stance before the landing
+                // waypoint is allowed to request the Jump key.
+                if (!hasRunUpWaypoint)
+                    result.Add(new SurfaceWaypoint(
+                        current.source.X, current.source.FootY, SurfaceMoveKind.Takeoff));
+
                 result.Add(new SurfaceWaypoint(current.node.X, current.node.FootY, SurfaceMoveKind.Jump));
             }
             else if (current.move != SurfaceMoveKind.Walk || last || nextChangesMove || nextChangesDirection)

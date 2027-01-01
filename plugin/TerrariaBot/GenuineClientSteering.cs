@@ -116,6 +116,37 @@ internal static class GenuineClientSteering
         return distance;
     }
 
+    /// <summary>Simulates discrete horizontal acceleration over a validated supported runway.</summary>
+    internal static float CalculateRunSpeedAfterDistance(
+        float initialSpeed,
+        float acceleration,
+        float maximumSpeed,
+        float distance)
+    {
+        if (!float.IsFinite(initialSpeed) || !float.IsFinite(acceleration) ||
+            !float.IsFinite(maximumSpeed) || !float.IsFinite(distance) ||
+            acceleration < 0f || maximumSpeed <= 0f || distance < 0f)
+            return 0f;
+
+        float speed = Math.Clamp(initialSpeed, 0f, maximumSpeed);
+        float travelled = 0f;
+        for (int tick = 0; tick < 10000 && travelled + 0.0001f < distance; tick++)
+        {
+            speed = Math.Min(maximumSpeed, speed + acceleration);
+            travelled += speed;
+        }
+        return speed;
+    }
+
+    internal static bool IsTakeoffReady(
+        float deltaX,
+        float footDelta,
+        bool grounded,
+        float horizontalTolerance = 6f)
+        => grounded && float.IsFinite(deltaX) && float.IsFinite(footDelta) &&
+           float.IsFinite(horizontalTolerance) && horizontalTolerance >= 0f &&
+           Math.Abs(deltaX) <= horizontalTolerance && Math.Abs(footDelta) <= 8f;
+
     internal static float CalculateRunUpLaunchOffset(
         float runUpDistance,
         float initialHorizontalSpeed,
