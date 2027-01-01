@@ -660,6 +660,7 @@ try {
         $manager -notmatch 'RecoveryGoalActive' -or
         $manager -notmatch 'NavigationLearning\.GetSafeSpots' -or
         $surfaceNavigator -notmatch 'TryFindSafeRecoveryRoute' -or
+        $manager -notmatch 'if \(!entry\.RouteTerminalFailure &&\s*!entry\.RecoveryGoalActive &&\s*TryStartSafeRecovery' -or
         $manager -notmatch 'recovered to last safe surface') {
         throw 'Bounded recovery must try multiple remembered safe landings and revalidate each through the production surface planner.'
     }
