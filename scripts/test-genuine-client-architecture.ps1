@@ -590,7 +590,7 @@ try {
         $surfaceNavigator -notmatch 'node.EdgeSupport \|\| slopeSupport' -or
         $surfaceNavigator -notmatch 'horizontal < 48f && rise < 64f' -or
         $surfaceNavigator -notmatch 'MinimumSupportedRunUpSpeed = 1.0f' -or
-        $surfaceNavigator -notmatch 'LandingEdgeOverlapPixels = 6f' -or
+        $surfaceNavigator -notmatch 'LandingEdgeOverlapPixels = 1f' -or
         $surfaceNavigator -notmatch 'TryBuildEdgeLandingNode' -or
         $surfaceNavigator -notmatch 'Node jumpLanding = TryBuildEdgeLandingNode' -or
         $mobilityRunner -notmatch 'tileY <= 13' -or
@@ -598,7 +598,7 @@ try {
         $mobilityRunner -notmatch 'SurfaceMoveKind\.Jump => GenuineClientSteering\.JumpHorizontalStopDistance' -or
         $manager -notmatch 'targetY - clientCenterY, clientVelocityY' -or
         $steering -notmatch 'verticalVelocity > 0\.15f' -or
-        $steering -notmatch 'timeToContact' -or
+        $steering -match 'timeToContact|distanceBeforeContact' -or
         $surfaceNavigator -notmatch 'left \+ 0.5f' -or
         $surfaceNavigator -notmatch 'right - 0.5f' -or
         $surfaceNavigator -notmatch 'flightDistance > availableHorizontalDistance' -or
