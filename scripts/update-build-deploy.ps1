@@ -204,6 +204,75 @@ function Ensure-ControlPanelOpen {
     Write-Host "Открыта панель управления TerrariaBot." -ForegroundColor Green
 }
 
+function Get-ControlPanelProcesses {
+    param([Parameter(Mandatory = $true)][string]$PanelScript)
+
+    $panelPath = [System.IO.Path]::GetFullPath($PanelScript)
+    $processes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='powershell.exe' OR Name='powershell_ise.exe' OR Name='pwsh.exe'" -ErrorAction SilentlyContinue)
+    foreach ($candidate in $processes) {
+        if ([string]::IsNullOrWhiteSpace([string]$candidate.CommandLine) -or
+            $candidate.CommandLine.IndexOf($panelPath, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+            continue
+        }
+        try {
+            $process = Get-Process -Id ([int]$candidate.ProcessId) -ErrorAction Stop
+            if (-not $process.HasExited) { $process }
+        }
+        catch { }
+    }
+}
+
+function Close-ControlPanelForUpdate {
+    param([Parameter(Mandatory = $true)][string]$PanelScript)
+
+    $existing = @(Get-ControlPanelProcesses -PanelScript $PanelScript)
+    if ($existing.Count -eq 0) { return }
+
+    Write-Host "Найдена старая панель управления (PID: $(($existing | ForEach-Object Id) -join ', '))." -ForegroundColor Yellow
+    Write-Host "После подтверждения закрытия старая панель завершится. TShock уже должен быть остановлен; сервер и мир не прерываются этим шагом." -ForegroundColor Yellow
+    foreach ($process in $existing) {
+        try {
+            if (-not $process.CloseMainWindow()) {
+                throw "Не удалось отправить запрос закрытия панели PID=$($process.Id)."
+            }
+        }
+        catch {
+            throw "Не удалось штатно закрыть старую панель PID=$($process.Id): $($_.Exception.Message)"
+        }
+    }
+
+    $deadline = (Get-Date).AddMinutes(2)
+    do {
+        Start-Sleep -Milliseconds 500
+        $remaining = @(Get-ControlPanelProcesses -PanelScript $PanelScript)
+    } while ($remaining.Count -gt 0 -and (Get-Date) -lt $deadline)
+
+    if ($remaining.Count -gt 0) {
+        $ids = ($remaining | ForEach-Object Id) -join ', '
+        throw "Старая панель не закрылась (PID: $ids). Подтверди её закрытие в окне TerrariaBot; DLL не заменялись."
+    }
+    Write-Host "Старая панель закрыта. После установки будет запущена актуальная версия интерфейса." -ForegroundColor Green
+}
+
+function Start-ControlPanelAfterUpdate {
+    param([Parameter(Mandatory = $true)][string]$PanelScript)
+
+    $existing = @(Get-ControlPanelProcesses -PanelScript $PanelScript)
+    if ($existing.Count -gt 0) {
+        Write-Host "Актуальная панель уже запущена (PID=$($existing[0].Id))." -ForegroundColor Green
+        return
+    }
+
+    $panelPath = [System.IO.Path]::GetFullPath($PanelScript)
+    $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not (Test-Path -LiteralPath $windowsPowerShell -PathType Leaf)) {
+        throw "Не найден Windows PowerShell 5.1 для запуска панели: $windowsPowerShell"
+    }
+    $arguments = '-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $panelPath.Replace('"', '\"') + '"'
+    Start-Process -FilePath $windowsPowerShell -ArgumentList $arguments
+    Write-Host "Запущена новая панель управления из обновлённого скрипта." -ForegroundColor Green
+}
+
 Push-Location $repoRoot
 try {
     Write-Stage "1/6: обновление main"
@@ -310,6 +379,12 @@ try {
         Write-Host 'TShock штатно остановлен через панель. Продолжаю сборку.' -ForegroundColor Green
     }
 
+    # A WinForms panel keeps its PowerShell script loaded in memory. Replacing the
+    # script on disk cannot update that running UI, so close it after TShock has
+    # stopped and relaunch it from the freshly updated script after deployment.
+    $panelScript = Join-Path $PSScriptRoot 'terrariabot-control-panel.ps1'
+    Close-ControlPanelForUpdate -PanelScript $panelScript
+
     Write-Stage "4/6: сборка плагина против DLL установленного TShock"
 
     $pluginBuildScript = Join-Path $repoRoot "scripts\build-plugin.ps1"
@@ -413,6 +488,7 @@ try {
     Write-Host ""
     Write-Host "Обновление, сборка и установка завершены." -ForegroundColor Green
     Write-Host "Игровые тесты не запускались. Для них используй scripts\run-bot-mobility-tests.ps1." -ForegroundColor DarkCyan
+    Start-ControlPanelAfterUpdate -PanelScript $panelScript
 }
 finally {
     Pop-Location
