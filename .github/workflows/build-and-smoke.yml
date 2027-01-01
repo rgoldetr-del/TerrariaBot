@@ -198,8 +198,15 @@ jobs:
           $clientManager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
           $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
           $worldSnapshot = Get-Content 'plugin/TerrariaBot/WorldSnapshot.cs' -Raw
+          $steeringTests = Get-Content 'tests/TerrariaBot.SteeringTests/Program.cs' -Raw
+          foreach ($required in @('TestServerClientPoseDesync', 'TestDevelopmentDecisionInterval')) {
+            if (-not $steeringTests.Contains($required)) {
+              throw "Steering regression suite is missing a required regression test: $required"
+            }
+          }
           foreach ($required in @(
             'DevelopmentPercent',
+            'DevelopmentPercent { get; set; } = 100',
             'DevelopmentPercent = ClampInt(DevelopmentPercent, 0, 100'
           )) {
             if (-not $configuration.Contains($required)) {
@@ -209,6 +216,7 @@ jobs:
           foreach ($required in @(
             'internal static void ApplyDevelopmentPercent(int percent)',
             'private static bool IsDevelopmentDecisionDue(string name, int percent)',
+            'GenuineClientSteering.GetDevelopmentDecisionIntervalTicks(',
             'if (Config.DevelopmentPercent <= 0) return;',
             'if (!IsDevelopmentDecisionDue(name, Config.DevelopmentPercent)) return;',
             'internal static bool IsValidCombatNpc(NPC? npc)',
@@ -251,6 +259,7 @@ jobs:
           foreach ($required in @(
             'GetServerClientPoseDistance',
             'IsServerClientPoseDesynchronized',
+            'GetDevelopmentDecisionIntervalTicks',
             'ServerPoseDesyncPauseDistancePixels = 128f',
             'ServerPoseDesyncResumeDistancePixels = 48f'
           )) {
