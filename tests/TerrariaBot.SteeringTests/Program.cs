@@ -533,6 +533,11 @@ internal static class Program
         Require(afterRunUp > 134f,
             "a 2.5 px/tick run-up launch must include continued air acceleration toward 3 px/tick");
 
+        float shortRunwayDirectReach = GenuineClientSteering.CalculateRunDistance(
+            0f, 49f, 0.08f, 3f);
+        Require(shortRunwayDirectReach >= 76f && shortRunwayDirectReach < 96f,
+            "when the run-up corridor is unavailable, a direct jump must receive only its from-rest air-control reach");
+
         float launchOffset = GenuineClientSteering.CalculateRunUpLaunchOffset(
             48f, 0f, 0.08f, 3f, 2.5f, 18f);
         Require(launchOffset >= 42f && launchOffset <= 43f,
