@@ -810,6 +810,7 @@ internal static class SurfaceNavigator
             Math.Max(0f, liveVelocityX * runUpDirection),
             0f, RunSpeedEnvelope);
 
+        string runUpFallback = string.Empty;
         if (runUp > 0f)
         {
             // Sloped surfaces are valid run-up corridors. Follow their actual
@@ -821,15 +822,26 @@ internal static class SurfaceNavigator
                 player, map, from, runUpDirection, launchOffset,
                 out launch, out string runUpRejection))
             {
+                // A long jump does not become impossible just because this
+                // stance cannot supply the preferred 48px runway. Re-evaluate
+                // the same vanilla jump arc from the real source stance and
+                // its observed speed. This is deliberately conservative:
+                // no 2.5px/tick run-up speed is credited to a direct launch.
+                // Collision, landing support and the complete flight envelope
+                // below still have to pass before this edge enters the graph.
                 float markerX = from.X + runUpDirection * runUp;
-                rejection = $"no supported run-up corridor to launch x={launch.X:0.0} marker={markerX:0.0}: {runUpRejection}";
-                return false;
+                runUpFallback =
+                    $"run-up unavailable at marker x={markerX:0.0} ({runUpRejection})";
+                runUp = 0f;
+                launch = from;
             }
-
-            // The steering layer launches at >=2.5 px/tick. Model the same
-            // launch speed, then allow vanilla air-control acceleration to 3.
-            initialHorizontalSpeed = Math.Max(
-                MinimumRunUpLaunchSpeed, initialHorizontalSpeed);
+            else
+            {
+                // The steering layer launches at >=2.5 px/tick. Model the same
+                // launch speed, then allow vanilla air-control acceleration to 3.
+                initialHorizontalSpeed = Math.Max(
+                    MinimumRunUpLaunchSpeed, initialHorizontalSpeed);
+            }
         }
 
         float flightDx = to.X - launch.X;
@@ -856,7 +868,8 @@ internal static class SurfaceNavigator
             CalculateBaseJumpHorizontalDistance(initialHorizontalSpeed, landingTime + 1f);
         if (flightDistance > availableHorizontalDistance + 0.01f)
         {
-            rejection = $"horizontal reach {availableHorizontalDistance:0.0}px < required {flightDistance:0.0}px (launch={launch.X:0.0}, target={to.X:0.0}, runUp={runUp:0.0}, speed={initialHorizontalSpeed:0.00})";
+            rejection = (runUpFallback.Length == 0 ? string.Empty : runUpFallback + "; ") +
+                $"horizontal reach {availableHorizontalDistance:0.0}px < required {flightDistance:0.0}px (launch={launch.X:0.0}, target={to.X:0.0}, runUp={runUp:0.0}, speed={initialHorizontalSpeed:0.00})";
             return false;
         }
 
@@ -927,10 +940,16 @@ internal static class SurfaceNavigator
         }
 
         if (!arcClear)
+        {
+            if (runUpFallback.Length > 0)
+                rejection = runUpFallback + "; direct jump rejected: " + rejection;
             return false;
+        }
         if (!HasStableSupport(player, map, to))
         {
             rejection = $"target x={to.X:0.0} foot={to.FootY:0.0} has no stable support";
+            if (runUpFallback.Length > 0)
+                rejection = runUpFallback + "; direct jump rejected: " + rejection;
             return false;
         }
         if (!PoseClear(player, map, to.X, to.FootY, to.SupportX, to.SupportY))
