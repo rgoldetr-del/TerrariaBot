@@ -223,6 +223,19 @@ internal static class ManualRouteRunner
         return $"Этап 1 запущен: бот идёт от ({challenge.StartX},{challenge.StartY}) к ({challenge.FinishX},{challenge.FinishY}). Ты можешь двигаться рядом; бот управляется своим клиентом и сам выбирает путь.";
     }
 
+    private static void ReleaseBlockedMovementOrder(
+        DummyPlayer bot,
+        Challenge challenge,
+        string stage)
+    {
+        long previousSeq = challenge.OrderSeq;
+        BrainHttp.SetOrder(bot.Name, "rest", 0, 0, "manual-stage1-blocked", 0);
+        long replacementSeq = BrainHttp.CurrentOrder(bot.Name).Seq;
+        Plugin.Log(
+            $"[manual-route] released stale movement order after blocked {stage} " +
+            $"bot='{bot.Name}' previousSeq={previousSeq} replacementSeq={replacementSeq}");
+    }
+
     private static string Status(TSPlayer caller)
     {
         Challenge? challenge = _challenge;
@@ -368,6 +381,8 @@ internal static class ManualRouteRunner
                     challenge.FinishedUtc = DateTimeOffset.UtcNow;
                     SaveReport(challenge);
                     Plugin.Log($"[manual-route] run finished phase='{challenge.Phase}' bot='{bot.Name}' state='{challenge.LastState}' start=({challenge.StartX},{challenge.StartY}) finish=({challenge.FinishX},{challenge.FinishY})");
+                    if (challenge.Phase == "blocked")
+                        ReleaseBlockedMovementOrder(bot, challenge, "finish");
                 }
                 else if (challenge.Phase == "approaching-start")
                 {
@@ -377,6 +392,7 @@ internal static class ManualRouteRunner
                         challenge.LastState = "unable-to-reach-start";
                     SaveReport(challenge);
                     Plugin.Log($"[manual-route] bot could not reach start bot='{bot.Name}' state='{challenge.LastState}' action='{challenge.LastAction}' start=({challenge.StartX},{challenge.StartY})");
+                    ReleaseBlockedMovementOrder(bot, challenge, "start");
                 }
             }
         }
