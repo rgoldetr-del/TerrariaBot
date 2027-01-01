@@ -1826,7 +1826,18 @@ internal static class SurfaceNavigator
                     result.Add(new SurfaceWaypoint(
                         current.source.X, current.source.FootY, SurfaceMoveKind.Takeoff));
 
-                result.Add(new SurfaceWaypoint(current.node.X, current.node.FootY, SurfaceMoveKind.Jump));
+                // CanJump validates the arc against the earliest legal edge-contact
+                // stance. The live controller must target that same stance; aiming
+                // at the center of the support tile can leave the hitbox short of
+                // the platform and turn a valid one-pixel landing into a fall.
+                Node jumpLanding = TryBuildEdgeLandingNode(
+                    player, map, current.node,
+                    Math.Sign(current.node.X - current.source.X),
+                    out Node edgeLanding)
+                    ? edgeLanding
+                    : current.node;
+                result.Add(new SurfaceWaypoint(
+                    jumpLanding.X, jumpLanding.FootY, SurfaceMoveKind.Jump));
             }
             else if (current.move != SurfaceMoveKind.Walk || last || nextChangesMove || nextChangesDirection)
             {
