@@ -146,7 +146,7 @@ internal static class SurfaceNavigator
     // Terraria's player hitbox can land with a one-pixel overlap onto the
     // destination tile. Model that edge contact instead of requiring the
     // player's center to reach the middle of the landing stance.
-    private const float LandingEdgeOverlapPixels = 1f;
+    private const float LandingEdgeOverlapPixels = 6f;
     private const float MaxFallSpeed = 10f;
     private const float MaxFallFrames = 90f;
     private readonly record struct Node(
