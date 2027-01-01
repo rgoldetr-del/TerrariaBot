@@ -25,23 +25,28 @@ jobs:
         shell: pwsh
         run: '& scripts/test-genuine-client-architecture.ps1'
 
-      - name: Verify Windows PowerShell 5.1 parses the architecture checks
+      - name: Verify Windows PowerShell 5.1 parses architecture and mobility scripts
         shell: powershell
         run: |
-          $path = 'scripts/test-genuine-client-architecture.ps1'
-          $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path $path))
-          if ($bytes.Length -lt 3 -or
-              $bytes[0] -ne 0xEF -or $bytes[1] -ne 0xBB -or $bytes[2] -ne 0xBF) {
-            throw "$path must be UTF-8 with BOM for Windows PowerShell 5.1."
+          $paths = @(
+            'scripts/test-genuine-client-architecture.ps1',
+            'scripts/run-bot-mobility-tests.ps1'
+          )
+          foreach ($path in $paths) {
+            $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path $path))
+            if ($bytes.Length -lt 3 -or
+                $bytes[0] -ne 0xEF -or $bytes[1] -ne 0xBB -or $bytes[2] -ne 0xBF) {
+              throw "$path must be UTF-8 with BOM for Windows PowerShell 5.1."
+            }
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | Format-List *
+              throw "Windows PowerShell 5.1 could not parse $path"
+            }
           }
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path), [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) {
-            $errors | Format-List *
-            throw "Windows PowerShell 5.1 could not parse $path"
-          }
-          & $path
+          & 'scripts/test-genuine-client-architecture.ps1'
 
       - name: Validate panel scripts and C# helpers in Windows PowerShell 5.1
         shell: powershell
