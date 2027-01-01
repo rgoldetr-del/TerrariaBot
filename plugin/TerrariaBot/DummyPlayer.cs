@@ -153,9 +153,73 @@ internal class DummyPlayer
         _lastExternalLife = life;
         _lastExternalLifeMax = lifeMax;
         if (previousLife >= 0 && life < previousLife)
-            Plugin.Log($"[combat] server HP for {Name}: {previousLife}->{life}/{lifeMax}");
+        {
+            string candidates = DescribeNearbyDamageCandidates(player);
+            Plugin.Log(
+                $"[combat] server HP for {Name}: {previousLife}->{life}/{lifeMax} " +
+                $"damageObserved={previousLife - life} nearbyServerCandidates=[{candidates}]");
+        }
 
         TSPlayer?.SendData(PacketTypes.PlayerHp, "", PlayerSlot);
+    }
+
+    // This is context, not proof of attribution: it records what the authoritative
+    // server had active when HP fell, so a missing client-side sprite can be
+    // distinguished from an NPC/projectile that the server still considered live.
+    private static string DescribeNearbyDamageCandidates(Player player)
+    {
+        var candidates = new List<(float Distance, string Description)>();
+
+        if (Main.npc != null)
+        {
+            for (int i = 0; i < Main.npc.Length; i++)
+            {
+                NPC npc = Main.npc[i];
+                if (npc == null || !npc.active || npc.life <= 0 ||
+                    npc.friendly || npc.townNPC || npc.damage <= 0)
+                    continue;
+
+                float dx = npc.Center.X - player.Center.X;
+                float dy = npc.Center.Y - player.Center.Y;
+                float distance = MathF.Sqrt(dx * dx + dy * dy) / 16f;
+                if (!float.IsFinite(distance) || distance > 120f)
+                    continue;
+
+                string name;
+                try { name = npc.FullName ?? ""; }
+                catch { name = $"type-{npc.type}"; }
+
+                candidates.Add((distance,
+                    $"npc#{i}:type={npc.type},name='{name}',dist={distance:0.0},hp={npc.life},damage={npc.damage},statue={npc.SpawnedFromStatue}"));
+            }
+        }
+
+        if (Main.projectile != null)
+        {
+            for (int i = 0; i < Main.projectile.Length; i++)
+            {
+                Projectile projectile = Main.projectile[i];
+                if (projectile == null || !projectile.active ||
+                    !projectile.hostile || projectile.damage <= 0)
+                    continue;
+
+                float dx = projectile.Center.X - player.Center.X;
+                float dy = projectile.Center.Y - player.Center.Y;
+                float distance = MathF.Sqrt(dx * dx + dy * dy) / 16f;
+                if (!float.IsFinite(distance) || distance > 120f)
+                    continue;
+
+                candidates.Add((distance,
+                    $"projectile#{i}:type={projectile.type},owner={projectile.owner},dist={distance:0.0},damage={projectile.damage}"));
+            }
+        }
+
+        string[] nearest = candidates
+            .OrderBy(candidate => candidate.Distance)
+            .Take(5)
+            .Select(candidate => candidate.Description)
+            .ToArray();
+        return nearest.Length == 0 ? "none" : string.Join("; ", nearest);
     }
 
     public void Close()
