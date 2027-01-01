@@ -29,6 +29,7 @@ internal static class Program
             ("run-up start waits for grounded supported stance", TestRunUpStartWaypoint),
             ("takeoff waypoint waits for grounded stance", TestTakeoffWaypoint),
             ("jump reach includes acceleration after run-up", TestJumpReachEnvelope),
+            ("solid-edge diagonal landing sweep preserves ten-tile but not eleven-tile jumps", TestSolidEdgeLandingSweep),
             ("run-up overshoot correction", TestRunUpOvershootCorrection),
             ("velocity-aware braking", TestVelocityAwareBraking),
             ("stalled waypoint recovery", TestStalledWaypointRecovery),
@@ -580,6 +581,38 @@ internal static class Program
             48f, 0f, 0.08f, 3f, 2.5f, 18f);
         Require(fullSpeedLaunchOffset >= 42f && fullSpeedLaunchOffset <= 43f,
             "a 2.5 px/tick launch still requires the full acceleration distance");
+    }
+
+    private static void TestSolidEdgeLandingSweep()
+    {
+        float allowance = GenuineClientSteering.GetSolidEdgeLandingSweepAllowance(
+            maximumHorizontalSpeed: 3f, solidSupport: true);
+        Require(Math.Abs(allowance - 12f) < 0.001f,
+            "solid-tile diagonal contact must be bounded to four frames at the 3px/tick run cap");
+
+        Require(GenuineClientSteering.CanReachJumpLanding(
+                availableHorizontalDistance: 150.4f,
+                requiredHorizontalDistance: 161f,
+                diagonalLandingAllowance: allowance),
+            "a ten-tile solid-floor gap must remain eligible for Terraria's diagonal edge catch");
+
+        Require(!GenuineClientSteering.CanReachJumpLanding(
+                availableHorizontalDistance: 150.4f,
+                requiredHorizontalDistance: 165f,
+                diagonalLandingAllowance: allowance),
+            "the eleven-tile negative-control gap must remain outside the diagonal contact envelope");
+
+        float platformAllowance = GenuineClientSteering.GetSolidEdgeLandingSweepAllowance(
+            maximumHorizontalSpeed: 3f, solidSupport: false);
+        Require(platformAllowance == 0f &&
+                !GenuineClientSteering.CanReachJumpLanding(150.4f, 161f, platformAllowance),
+            "one-way platforms must not receive the solid-tile diagonal landing allowance");
+
+        Require(GenuineClientSteering.GetSolidEdgeLandingSweepAllowance(
+                maximumHorizontalSpeed: float.NaN, solidSupport: true) == 0f &&
+                !GenuineClientSteering.CanReachJumpLanding(
+                    float.NaN, 161f, allowance),
+            "invalid physics values must fail closed");
     }
 
     private static void TestRunUpSpeedSaturation()
