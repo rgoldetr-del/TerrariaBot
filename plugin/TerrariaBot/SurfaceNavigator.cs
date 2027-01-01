@@ -882,10 +882,23 @@ internal static class SurfaceNavigator
             (float)Math.Sqrt(2f * Math.Max(0f, dropAfterApex) / GravityEnvelope);
         float availableHorizontalDistance =
             CalculateBaseJumpHorizontalDistance(launchHorizontalSpeed, landingTime + 1f);
-        if (flightDistance > availableHorizontalDistance + 0.01f)
+
+        // Terraria's solid-tile collision can catch a descending player on the
+        // tile corner while horizontal and vertical motion are resolved in the
+        // same update. A center-only landing estimate is too strict for this
+        // final diagonal contact: it rejects the vanilla ten-tile floor gap by
+        // roughly one short collision sweep, even though Player.Update can land
+        // on it. Keep this allowance small, tied to actual horizontal travel,
+        // and unavailable for one-way platforms/slopes. The full swept-body arc
+        // and stable-support checks below still have to pass.
+        float diagonalLandingAllowance =
+            GenuineClientSteering.GetSolidEdgeLandingSweepAllowance(
+                RunSpeedEnvelope, solidSupport: !to.Platform && !to.Slope);
+        if (!GenuineClientSteering.CanReachJumpLanding(
+                availableHorizontalDistance, flightDistance, diagonalLandingAllowance))
         {
             rejection = (runUpFallback.Length == 0 ? string.Empty : runUpFallback + "; ") +
-                $"horizontal reach {availableHorizontalDistance:0.0}px < required {flightDistance:0.0}px (edgeLanding={landing.X:0.0}, node={to.X:0.0}, overlap={LandingEdgeOverlapPixels:0.0}px, launch={launch.X:0.0}, runUp={runUp:0.0}, speed={launchHorizontalSpeed:0.00})";
+                $"horizontal reach {availableHorizontalDistance:0.0}px + diagonal solid-edge allowance {diagonalLandingAllowance:0.0}px < required {flightDistance:0.0}px (edgeLanding={landing.X:0.0}, node={to.X:0.0}, overlap={LandingEdgeOverlapPixels:0.0}px, launch={launch.X:0.0}, runUp={runUp:0.0}, speed={launchHorizontalSpeed:0.00})";
             return false;
         }
 
