@@ -1798,6 +1798,10 @@ internal static class GenuineClientManager
             SurfaceMoveKind.Takeoff => 2f,
             SurfaceMoveKind.Climb => GenuineClientSteering.ClimbHorizontalStopDistance,
             SurfaceMoveKind.Jump => GenuineClientSteering.JumpHorizontalStopDistance,
+            SurfaceMoveKind.Walk => GenuineClientSteering.GetWalkWaypointStopDistance(
+                horizontalStopDistance,
+                IsGrounded(player, clientX, clientY, clientVelocityY),
+                waypoint.FootY - (clientY + player.height)),
             _ => Math.Clamp(horizontalStopDistance, 10f, 18f)
         };
 
