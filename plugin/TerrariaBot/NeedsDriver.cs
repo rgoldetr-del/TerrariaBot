@@ -687,17 +687,26 @@ internal static class NeedsDriver
 
     private static bool IsResourceReachableFromCurrentPosition(Player player, int tileX, int tileY)
     {
-        const float interactionRange = GenuineClientSteering.ResourceInteractionRangePixels;
-        float targetX = tileX * 16f + 8f;
-        float targetY = tileY * 16f + 8f;
-        if (Math.Abs(targetX - player.Center.X) <= interactionRange &&
-            Math.Abs(targetY - player.Center.Y) <= interactionRange)
+        // Use the same integer tile rectangle Terraria uses for mining. A fixed
+        // 80px square incorrectly treats the three-tile vertical range as five.
+        if (TileReachMath.IsInTileInteractionRange(
+            player.position.X, player.position.Y,
+            player.width, player.height,
+            tileX, tileY,
+            Player.tileRangeX, Player.tileRangeY))
             return true;
+
+        TileReachMath.GetCenterRangePixels(
+            player.width, player.height,
+            Player.tileRangeX, Player.tileRangeY,
+            itemTileBoost: 0,
+            out float rangeX,
+            out float rangeY);
 
         return FindSurfaceRouteToTile(
             player, tileX, tileY,
-            horizontalRange: interactionRange,
-            verticalRange: interactionRange) != null;
+            horizontalRange: rangeX,
+            verticalRange: rangeY) != null;
     }
 
     private static SurfaceRouteResult? FindSurfaceRouteToTile(
