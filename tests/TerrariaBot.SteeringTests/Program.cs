@@ -14,6 +14,7 @@ internal static class Program
             ("walk direction and arrival stop", TestWalkDirectionAndStop),
             ("teleport and respawn route invalidation", TestPositionDiscontinuity),
             ("client-server pose desync pause hysteresis", TestServerClientPoseDesync),
+            ("development slider autonomous decision rate", TestDevelopmentDecisionInterval),
             ("horizontal acceleration-braking-stop order", TestHorizontalAccelerationBrakingStop),
             ("horizontal momentum reversal order", TestHorizontalMomentumReversal),
             ("horizontal sequence rejects airborne and jump contamination", TestHorizontalSequenceSafety),
@@ -91,6 +92,22 @@ internal static class Program
         Require(GenuineClientSteering.IsPositionDiscontinuity(
             float.NaN, 100f, 108f, 100f, 0.1d),
             "invalid pose telemetry must never preserve a stale route");
+    }
+
+    private static void TestDevelopmentDecisionInterval()
+    {
+        Require(GenuineClientSteering.GetDevelopmentDecisionIntervalTicks(100, 30) == 30,
+            "100% must retain the normal 30-tick autonomous decision interval");
+        Require(GenuineClientSteering.GetDevelopmentDecisionIntervalTicks(50, 30) == 60,
+            "50% must halve the frequency of new autonomous decisions");
+        Require(GenuineClientSteering.GetDevelopmentDecisionIntervalTicks(20, 30) == 150,
+            "20% must select a new autonomous goal roughly once every 2.5 seconds");
+        Require(GenuineClientSteering.GetDevelopmentDecisionIntervalTicks(1, 30) == 3000,
+            "1% must throttle new autonomous goals to a long interval");
+        Require(GenuineClientSteering.GetDevelopmentDecisionIntervalTicks(0, 30) == int.MaxValue,
+            "0% must never schedule an autonomous decision");
+        Require(GenuineClientSteering.GetDevelopmentDecisionIntervalTicks(50, 0) == 1,
+            "invalid base intervals must be normalized to at least one tick");
     }
 
     private static void TestServerClientPoseDesync()
