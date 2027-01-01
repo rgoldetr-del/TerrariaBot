@@ -87,6 +87,7 @@ internal static class GenuineClientManager
         internal readonly HashSet<ulong> FailedRouteSignatures = [];
         internal bool HasGroundedSample;
         internal bool LastGroundedSample;
+        internal bool PendingSupportRecovery;
         internal bool JumpFlightObserved;
         internal GenuineRecoveryCause LastRecoveryCause;
         internal int RecoveryEventCount;
@@ -991,6 +992,7 @@ internal static class GenuineClientManager
         entry.FailedRouteSignatures.Clear();
         entry.HasGroundedSample = false;
         entry.LastGroundedSample = false;
+        entry.PendingSupportRecovery = false;
         entry.JumpFlightObserved = false;
         entry.JumpHeld = false;
         entry.JumpAirborne = false;
@@ -1047,6 +1049,7 @@ internal static class GenuineClientManager
             entry.FailedRouteSignatures.Clear();
             entry.HasGroundedSample = false;
             entry.JumpFlightObserved = false;
+            entry.PendingSupportRecovery = false;
             entry.LastRecoveryCause = GenuineRecoveryCause.None;
             entry.RouteTerminalFailure = false;
             PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
@@ -1197,6 +1200,20 @@ internal static class GenuineClientManager
                     LastProgressUtc: lastProgressUtc,
                     Now: now,
                     UnexpectedJumpLanding: unexpectedJumpLanding));
+
+            // Do not ask the surface graph to plan from a transient unsupported
+            // pose. Keep the existing airborne steering until Terraria lands the
+            // player; then replan once from a real supported stance.
+            if (entry.PendingSupportRecovery && groundedNow)
+            {
+                entry.PendingSupportRecovery = false;
+                recoveryCause = GenuineRecoveryCause.UnexpectedSupportLoss;
+            }
+            else if (recoveryCause == GenuineRecoveryCause.UnexpectedSupportLoss && !groundedNow)
+            {
+                entry.PendingSupportRecovery = true;
+                recoveryCause = GenuineRecoveryCause.None;
+            }
 
             if (recoveryCause != GenuineRecoveryCause.None &&
                 !TryRecoverFromRouteFailure(
