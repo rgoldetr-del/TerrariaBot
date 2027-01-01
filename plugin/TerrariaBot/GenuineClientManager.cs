@@ -1242,7 +1242,8 @@ internal static class GenuineClientManager
             else if (waypoint.MoveKind == SurfaceMoveKind.Takeoff)
             {
                 reached = GenuineClientSteering.IsTakeoffReady(
-                    dx, dy, groundedAtWaypoint);
+                    dx, dy, groundedAtWaypoint,
+                    onRope: SurfaceNavigator.IsPlayerOnRope(player, clientX, clientY));
             }
             if (waypoint.MoveKind is SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough)
                 reached &= IsGrounded(player, clientX, clientY, clientVelocityY);

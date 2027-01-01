@@ -512,15 +512,17 @@ internal static class Program
 
     private static void TestRunUpLaunchWindow()
     {
-        Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, 1.9f, 1, grounded: true),
-            "a run-up below the 2.0 px/tick launch-speed threshold must not launch");
-        Require(GenuineClientSteering.IsRunUpReady(8f, 0f, 2.0f, 1, grounded: true),
-            "a short supported run-up may launch at the validated 2.0 px/tick threshold");
-        Require(GenuineClientSteering.IsRunUpReady(8f, 0f, 2.6f, 1, grounded: true),
-            "a faster rightward run-up may launch inside the take-off window");
-        Require(GenuineClientSteering.IsRunUpReady(-4f, 0f, -2.6f, -1, grounded: true),
-            "a leftward run-up must use signed horizontal velocity");
-        Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, -2.6f, 1, grounded: true),
+        Require(!GenuineClientSteering.IsRunUpReady(4f, 0f, 2.79f, 1, grounded: true),
+            "a run-up below the 2.8 px/tick near-cap launch threshold must not launch");
+        Require(GenuineClientSteering.IsRunUpReady(4f, 0f, 2.8f, 1, grounded: true),
+            "a supported run-up may launch once it reaches near-cap speed inside the tight take-off window");
+        Require(GenuineClientSteering.IsRunUpReady(4f, 0f, 3.0f, 1, grounded: true),
+            "a full-speed rightward run-up may launch at the marker");
+        Require(GenuineClientSteering.IsRunUpReady(-4f, 0f, -2.8f, -1, grounded: true),
+            "a leftward run-up must use signed horizontal velocity and the same near-cap threshold");
+        Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, 3.0f, 1, grounded: true),
+            "a fast player must not launch 8px before the take-off marker");
+        Require(!GenuineClientSteering.IsRunUpReady(4f, 0f, -2.8f, 1, grounded: true),
             "velocity in the opposite direction must not satisfy a run-up");
         Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, 2.6f, 1, grounded: false),
             "an airborne player must not satisfy the grounded launch gate");
@@ -584,7 +586,9 @@ internal static class Program
         Require(!GenuineClientSteering.IsTakeoffReady(20f, 0f, grounded: true),
             "player must approach the takeoff marker before launch");
         Require(!GenuineClientSteering.IsTakeoffReady(0f, 0f, grounded: false),
-            "airborne player cannot consume a takeoff marker");
+            "ordinary airborne player cannot consume a takeoff marker");
+        Require(GenuineClientSteering.IsTakeoffReady(0f, 0f, grounded: false, onRope: true),
+            "a player aligned with a validated rope-exit takeoff marker may proceed while attached to the rope");
         Require(!GenuineClientSteering.IsTakeoffReady(0f, 9f, grounded: true),
             "takeoff marker must match actual support height");
     }

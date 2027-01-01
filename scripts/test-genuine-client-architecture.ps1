@@ -490,7 +490,7 @@ try {
     }
     $manager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
-    if ($steering -notmatch 'RunUpLaunchTolerancePixels = 18f' -or
+    if ($steering -notmatch 'RunUpLaunchTolerancePixels = 6f' -or
         $steering -notmatch 'CalculateRunUpLaunchOffset' -or
         $steering -notmatch 'ticksToLaunchSpeed' -or
         $steering -notmatch 'CalculateRunDistance' -or
@@ -572,7 +572,7 @@ try {
         $manager -notmatch 'interactionTileBoost: toolTileBoost' -or
         $needs -notmatch 'ShouldInterruptWorkOrder' -or
         $needs -notmatch 'activeOrderThreat' -or
-        $steering -notmatch 'MinimumRunUpLaunchSpeed = 2.0f' -or
+        $steering -notmatch 'MinimumRunUpLaunchSpeed = 2.8f' -or
         $steering -notmatch 'MaxRoutePlanFailures = 3' -or
         $steering -notmatch 'MaxStuckRouteReplans = 4' -or
         $steering -notmatch 'horizontalVelocity \* launchDirection >= MinimumRunUpLaunchSpeed' -or

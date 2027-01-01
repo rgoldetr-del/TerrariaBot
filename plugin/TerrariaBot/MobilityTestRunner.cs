@@ -1920,7 +1920,10 @@ internal static class MobilityTestRunner
             }
             else if (waypoint.MoveKind == SurfaceMoveKind.Takeoff)
             {
-                reached = GenuineClientSteering.IsTakeoffReady(dx, dy, grounded);
+                reached = GenuineClientSteering.IsTakeoffReady(
+                    dx, dy, grounded,
+                    onRope: SurfaceNavigator.IsPlayerOnRope(
+                        player, player.position.X, player.position.Y));
             }
 
             if (waypoint.MoveKind is SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough)

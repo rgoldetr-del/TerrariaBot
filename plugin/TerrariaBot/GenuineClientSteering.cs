@@ -82,8 +82,11 @@ internal static class GenuineClientSteering
     internal static AdapterInput ApplyDropThroughPulse(AdapterInput fallInput, bool pressed)
         => fallInput with { Down = pressed, Jump = false };
 
-    internal const float MinimumRunUpLaunchSpeed = 2.0f;
-    internal const float RunUpLaunchTolerancePixels = 18f;
+    // The real engine trace showed that launching 12-15px before the take-off
+    // marker leaves the player short of the far ledge. Require near-marker
+    // alignment and a near-cap speed before committing to the jump.
+    internal const float MinimumRunUpLaunchSpeed = 2.8f;
+    internal const float RunUpLaunchTolerancePixels = 6f;
 
     internal static float CalculateRunDistance(
         float initialSpeed,
@@ -151,8 +154,9 @@ internal static class GenuineClientSteering
         float deltaX,
         float footDelta,
         bool grounded,
-        float horizontalTolerance = 6f)
-        => grounded && float.IsFinite(deltaX) && float.IsFinite(footDelta) &&
+        float horizontalTolerance = 6f,
+        bool onRope = false)
+        => (grounded || onRope) && float.IsFinite(deltaX) && float.IsFinite(footDelta) &&
            float.IsFinite(horizontalTolerance) && horizontalTolerance >= 0f &&
            Math.Abs(deltaX) <= horizontalTolerance && Math.Abs(footDelta) <= 8f;
 
