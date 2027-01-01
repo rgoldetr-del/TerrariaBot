@@ -1791,6 +1791,7 @@ internal static class SurfaceNavigator
             var current = reversed[i];
             bool last = i == reversed.Count - 1;
             bool nextChangesMove = !last && reversed[i + 1].move != current.move;
+            bool nextIsJump = !last && reversed[i + 1].move == SurfaceMoveKind.Jump;
             bool nextChangesDirection = !last &&
                 Math.Sign(reversed[i + 1].node.X - current.node.X) !=
                 Math.Sign(current.node.X - current.source.X);
@@ -1839,7 +1840,11 @@ internal static class SurfaceNavigator
                 result.Add(new SurfaceWaypoint(
                     jumpLanding.X, jumpLanding.FootY, SurfaceMoveKind.Jump));
             }
-            else if (current.move != SurfaceMoveKind.Walk || last || nextChangesMove || nextChangesDirection)
+            // The following Jump waypoint emits its own Takeoff or
+            // RunUpStart/RunUp sequence at this node. Emitting the Walk endpoint
+            // first would walk past the runway start and then force a backtrack.
+            else if (current.move != SurfaceMoveKind.Walk ||
+                     last || (!nextIsJump && (nextChangesMove || nextChangesDirection)))
             {
                 result.Add(new SurfaceWaypoint(current.node.X, current.node.FootY, current.move));
             }
