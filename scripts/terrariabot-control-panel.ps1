@@ -538,6 +538,39 @@ function Update-TaskGridFromResponse {
     $script:TaskStatusLabel.Text = "Обновлено: $(Get-Date -Format 'HH:mm:ss') · задач/ботов: $($script:TaskGrid.Rows.Count)"
 }
 
+function Update-DevelopmentSliderLabel {
+    if (-not $script:DevelopmentTrackBar -or -not $script:DevelopmentValueLabel) { return }
+    $value = [int]$script:DevelopmentTrackBar.Value
+    if ($value -eq 0) {
+        $script:DevelopmentValueLabel.Text = '0% · Пауза'
+    }
+    elseif ($value -eq 100) {
+        $script:DevelopmentValueLabel.Text = '100% · Максимум'
+    }
+    else {
+        $script:DevelopmentValueLabel.Text = "$value% · Активность"
+    }
+}
+
+function Update-DevelopmentSliderFromResponse {
+    param([string]$Text)
+    foreach ($rawLine in ($Text -split '\r?\n')) {
+        $markerIndex = $rawLine.IndexOf('DEVELOPMENT|', [StringComparison]::Ordinal)
+        if ($markerIndex -lt 0) { continue }
+        $valueText = $rawLine.Substring($markerIndex + 'DEVELOPMENT|'.Length).Trim()
+        if ($valueText -match '^(?<value>\d{1,3})') {
+            $value = [Math]::Max(0, [Math]::Min(100, [int]$Matches.value))
+            if ($script:DevelopmentTrackBar) {
+                $script:DevelopmentTrackBar.Value = $value
+                Update-DevelopmentSliderLabel
+            }
+            $script:TaskStatusLabel.Text = "Автономное развитие: $value%"
+            return
+        }
+    }
+    $script:TaskStatusLabel.Text = 'Сервер не вернул значение развития.'
+}
+
 function Update-LogViewer {
     if (-not $script:LogBox -or -not $script:LogSource) { return }
     $selected = [string]$script:LogSource.SelectedItem
@@ -585,6 +618,7 @@ function Complete-PanelHttpRequests {
             else { Append-TShockConsole $responseText }
         }
         elseif ($pending.Purpose -eq 'tasks') { Update-TaskGridFromResponse $responseText }
+        elseif ($pending.Purpose -eq 'development') { Update-DevelopmentSliderFromResponse $responseText }
         Add-PanelLog "TShock принял команду: $($pending.Command)"
     }
 }
@@ -1739,13 +1773,59 @@ $consoleLayout.Controls.Add($consoleHint, 0, 2)
 $tasksLayout = New-Object System.Windows.Forms.TableLayoutPanel
 $tasksLayout.Dock = [System.Windows.Forms.DockStyle]::Fill
 $tasksLayout.ColumnCount = 1
-$tasksLayout.RowCount = 2
+$tasksLayout.RowCount = 3
 $tasksLayout.BackColor = $script:UiBg
 $tasksLayout.Padding = New-Object System.Windows.Forms.Padding(2, 4, 2, 2)
 Add-UiColumn $tasksLayout ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiRow $tasksLayout ([System.Windows.Forms.SizeType]::Absolute) 86
 Add-UiRow $tasksLayout ([System.Windows.Forms.SizeType]::Absolute) 52
 Add-UiRow $tasksLayout ([System.Windows.Forms.SizeType]::Percent) 100
 $tasksPage.Controls.Add($tasksLayout)
+
+$developmentPanel = New-Object System.Windows.Forms.TableLayoutPanel
+$developmentPanel.Dock = [System.Windows.Forms.DockStyle]::Fill
+$developmentPanel.ColumnCount = 4
+$developmentPanel.RowCount = 2
+$developmentPanel.BackColor = $script:UiSurface
+$developmentPanel.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 4)
+$developmentPanel.Padding = New-Object System.Windows.Forms.Padding(10, 2, 10, 2)
+Add-UiColumn $developmentPanel ([System.Windows.Forms.SizeType]::Absolute) 150
+Add-UiColumn $developmentPanel ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiColumn $developmentPanel ([System.Windows.Forms.SizeType]::Absolute) 130
+Add-UiColumn $developmentPanel ([System.Windows.Forms.SizeType]::Absolute) 138
+Add-UiRow $developmentPanel ([System.Windows.Forms.SizeType]::Absolute) 54
+Add-UiRow $developmentPanel ([System.Windows.Forms.SizeType]::Absolute) 24
+$tasksLayout.Controls.Add($developmentPanel, 0, 0)
+
+$developmentTitle = New-UiLabel 'Развитие' $script:FontCardTitle $script:UiText
+$developmentTitle.Dock = [System.Windows.Forms.DockStyle]::Fill
+$developmentPanel.Controls.Add($developmentTitle, 0, 0)
+
+$script:DevelopmentTrackBar = New-Object System.Windows.Forms.TrackBar
+$script:DevelopmentTrackBar.Minimum = 0
+$script:DevelopmentTrackBar.Maximum = 100
+$script:DevelopmentTrackBar.Value = 100
+$script:DevelopmentTrackBar.TickFrequency = 20
+$script:DevelopmentTrackBar.SmallChange = 1
+$script:DevelopmentTrackBar.LargeChange = 10
+$script:DevelopmentTrackBar.TickStyle = [System.Windows.Forms.TickStyle]::BottomRight
+$script:DevelopmentTrackBar.Dock = [System.Windows.Forms.DockStyle]::Fill
+$script:DevelopmentTrackBar.Margin = New-Object System.Windows.Forms.Padding(0, 0, 6, 0)
+$developmentPanel.Controls.Add($script:DevelopmentTrackBar, 1, 0)
+
+$script:DevelopmentValueLabel = New-UiLabel '100% · Максимум' $script:FontBodySemibold $script:UiText ([System.Drawing.ContentAlignment]::MiddleCenter)
+$script:DevelopmentValueLabel.Dock = [System.Windows.Forms.DockStyle]::Fill
+$developmentPanel.Controls.Add($script:DevelopmentValueLabel, 2, 0)
+
+$applyDevelopmentButton = New-UiButton 'Применить' $script:UiAccent ([System.Drawing.Color]::White) $script:UiAccent 126 34 $script:FontBodySemibold
+$applyDevelopmentButton.Dock = [System.Windows.Forms.DockStyle]::Fill
+$applyDevelopmentButton.Margin = New-Object System.Windows.Forms.Padding(0, 8, 0, 8)
+$developmentPanel.Controls.Add($applyDevelopmentButton, 3, 0)
+
+$developmentHint = New-UiLabel '0% — только ручные команды; 1–100% регулируют частоту новых самостоятельных целей.' $script:FontSmall $script:UiMuted
+$developmentHint.Dock = [System.Windows.Forms.DockStyle]::Fill
+$developmentPanel.Controls.Add($developmentHint, 0, 1)
+[System.Windows.Forms.TableLayoutPanel]::SetColumnSpan($developmentHint, 4)
 
 $tasksToolbar = New-Object System.Windows.Forms.TableLayoutPanel
 $tasksToolbar.Dock = [System.Windows.Forms.DockStyle]::Fill
@@ -1757,7 +1837,7 @@ Add-UiColumn $tasksToolbar ([System.Windows.Forms.SizeType]::Percent) 100
 Add-UiColumn $tasksToolbar ([System.Windows.Forms.SizeType]::Absolute) 168
 Add-UiColumn $tasksToolbar ([System.Windows.Forms.SizeType]::Absolute) 192
 Add-UiRow $tasksToolbar ([System.Windows.Forms.SizeType]::Percent) 100
-$tasksLayout.Controls.Add($tasksToolbar, 0, 0)
+$tasksLayout.Controls.Add($tasksToolbar, 0, 1)
 
 $script:TaskStatusLabel = New-UiLabel 'Список задач ещё не загружен.' $script:FontBody $script:UiMuted
 $script:TaskStatusLabel.Dock = [System.Windows.Forms.DockStyle]::Fill
@@ -1780,7 +1860,7 @@ $tasksGridCard.BorderColor = $script:UiBorder
 $tasksGridCard.Radius = 12
 $tasksGridCard.Padding = New-Object System.Windows.Forms.Padding(3, 3, 3, 3)
 $tasksGridCard.Margin = New-Object System.Windows.Forms.Padding(0)
-$tasksLayout.Controls.Add($tasksGridCard, 0, 1)
+$tasksLayout.Controls.Add($tasksGridCard, 0, 2)
 
 $script:TaskGrid = New-Object System.Windows.Forms.DataGridView
 $script:TaskGrid.Dock = [System.Windows.Forms.DockStyle]::Fill
@@ -1975,11 +2055,23 @@ $tabs.Add_SelectedIndexChanged({
     if ($tabs.SelectedTab -eq $consolePage) {
         [void]$script:TShockCommandInput.Focus()
     }
-    elseif ($tabs.SelectedTab -eq $tasksPage) { $script:NextTaskRefreshUtc = [DateTime]::MinValue }
+    elseif ($tabs.SelectedTab -eq $tasksPage) {
+        $script:NextTaskRefreshUtc = [DateTime]::UtcNow.AddSeconds(4)
+        [void](Send-ServerCommand 'bot development' 'development')
+        [void](Send-ServerCommand 'bot development' 'development')
+        [void](Send-ServerCommand 'bot tasks' 'tasks')
+    }
     elseif ($tabs.SelectedTab -eq $logsPage) { $script:LastLogViewerKey = ''; Update-LogViewer }
+})
+$script:DevelopmentTrackBar.Add_ValueChanged({ Update-DevelopmentSliderLabel })
+$applyDevelopmentButton.Add_Click({
+    $percent = [int]$script:DevelopmentTrackBar.Value
+    $script:TaskStatusLabel.Text = "Применяю развитие: $percent%..."
+    [void](Send-ServerCommand ("bot development " + $percent) 'development')
 })
 $refreshTasksButton.Add_Click({
     $script:NextTaskRefreshUtc = [DateTime]::UtcNow.AddSeconds(4)
+    [void](Send-ServerCommand 'bot development' 'development')
     [void](Send-ServerCommand 'bot tasks' 'tasks')
 })
 $stopTaskButton.Add_Click({
