@@ -181,8 +181,8 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 75) {
-        throw "Expected 75 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 + 1 Stage 3 + 1 Stage 4 + 1 Stage 5 + 1 Stage 6 + 3 Stage 7 robustness cases), found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 76) {
+        throw "Expected 76 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 + 1 Stage 3 + 1 Stage 4 + 1 Stage 5 + 1 Stage 6 + 3 Stage 7 robustness cases + 1 short-runway direct-jump regression), found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
         'M005-brake-to-stop',
@@ -245,6 +245,8 @@ try {
         'M075-seeded-mixed-terrain-west-to-east',
         'M076-seeded-mixed-terrain-east-to-west',
         'M077-seeded-world-window-boundaries',
+        'M078-short-runway-direct-jump',
+        'MinimumJumpRisePixels: 60f',
         'BuildSeededMixedTerrain',
         'Seed: 7075',
         'Seed: 7076',
@@ -478,6 +480,12 @@ try {
         $surfaceNavigator -notmatch 'HasStableSupport\(player, map, candidate\)' -or
         $surfaceNavigator -notmatch 'MaximumRunUpDistance = 48f') {
         throw 'Run-up jump planning must account for the launch window and acceleration distance, then validate the complete supported contour to the actual launch point.'
+    }
+    if ($surfaceNavigator -notmatch 'runUpFallback' -or
+        $surfaceNavigator -notmatch 'runUp = 0f;\s*launch = from;' -or
+        $surfaceNavigator -notmatch 'direct jump rejected' -or
+        $steeringTests -notmatch 'shortRunwayDirectReach') {
+        throw 'When a full runway is unavailable, the navigator must retry a collision-checked jump from the real source pose without crediting run-up speed.'
     }
     foreach ($required in @(
         'SurfaceMoveKind\.RunUp',
