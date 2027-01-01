@@ -940,13 +940,28 @@ internal static class GenuineClientSteering
         float deltaX,
         float horizontalVelocity,
         float arrivalTolerance,
-        bool landingPending)
+        float verticalDelta,
+        float verticalVelocity)
     {
-        // Jump ascent does not suspend horizontal braking. The old landingPending
-        // override held a direction until the apex even when the player already
-        // had enough momentum to pass the landing point. Use the same vanilla
-        // coast-distance model throughout ascent and descent; low-speed recovery
-        // still narrows the stop band so the player can walk into final alignment.
+        // During descent, braking is governed by time-to-contact, not the full
+        // horizontal coast distance. The player must still cover the gap before
+        // the feet cross the landing surface; applying v²/(2a) here releases
+        // input dozens of pixels too early on long jumps.
+        if (IsJumpLandingPending(verticalDelta, verticalVelocity))
+        {
+            const float gravity = 0.3f;
+            const float airAcceleration = 0.08f;
+            float drop = Math.Max(0f, verticalDelta);
+            float discriminant = verticalVelocity * verticalVelocity + 2f * gravity * drop;
+            float timeToContact = (-verticalVelocity + (float)Math.Sqrt(discriminant)) / gravity;
+            timeToContact = Math.Clamp(timeToContact, 0f, 30f);
+            float velocityTowardTarget = Math.Max(
+                0f, horizontalVelocity * Math.Sign(deltaX));
+            float distanceBeforeContact = velocityTowardTarget * timeToContact +
+                0.5f * airAcceleration * timeToContact * timeToContact;
+            return Math.Max(baseStopDistance, distanceBeforeContact + arrivalTolerance);
+        }
+
         return GetWaypointBrakingStopDistance(
             baseStopDistance, deltaX, horizontalVelocity, arrivalTolerance);
     }
@@ -954,8 +969,8 @@ internal static class GenuineClientSteering
     internal static bool IsJumpLandingPending(float verticalDelta, float verticalVelocity)
         => float.IsFinite(verticalDelta) &&
            float.IsFinite(verticalVelocity) &&
-           Math.Abs(verticalDelta) > 12f &&
-           verticalVelocity < -0.15f;
+           verticalDelta > 12f &&
+           verticalVelocity > 0.15f;
 
     internal static bool ShouldReplanAfterUnexpectedJumpLanding(
         bool jumpWaypoint,
