@@ -19,11 +19,12 @@ namespace FakePlayer;
 internal static class NeedsDriver
 {
     private const int EvalIntervalTicks = 30;
+    private static readonly ConcurrentDictionary<string, long> NextDevelopmentDecisionTicks = new(StringComparer.OrdinalIgnoreCase);
     private const int StationUseRadius = 5;
     private const int AutoHoldTicks = 300;
     private const int RetreatHoldTicks = 600;
     private const int FailBackoffTicks = 600;
-    private const int NavigationBlockedBackoffTicks = 60 * 60;
+    private const int NavigationBlockedBackoffTicks = 15 * 60;
     private const int MaxCraftDepth = 4;
     private const float LowHpFraction = 0.35f;
     private const float EnemyNearTiles = 20f;
@@ -45,6 +46,88 @@ internal static class NeedsDriver
         foreach (var pair in NavigationBlockedUntilTicks)
             if (pair.Value <= now)
                 NavigationBlockedUntilTicks.TryRemove(pair.Key, out _);
+    }
+
+    internal static void ClearNavigationBlocked(string name, int tileX, int tileY)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+
+        // A successfully reached target invalidates nearby short-lived failure
+        // memory. This prevents a previous recovery from poisoning a later route
+        // back to a surface the bot has now physically reached.
+        for (int dx = -NavigationBlockRadiusX; dx <= NavigationBlockRadiusX; dx++)
+        {
+            for (int dy = -NavigationBlockRadiusY; dy <= NavigationBlockRadiusY; dy++)
+                NavigationBlockedUntilTicks.TryRemove($"{name}|{tileX + dx}|{tileY + dy}", out _);
+        }
+    }
+
+    internal static bool IsValidCombatNpc(NPC? npc)
+    {
+        return npc != null &&
+               npc.active &&
+               npc.life > 0 &&
+               npc.damage > 0 &&
+               !npc.friendly &&
+               !npc.townNPC &&
+               npc.type != NPCID.TargetDummy &&
+               npc.catchItem <= 0 &&
+               !npc.SpawnedFromStatue &&
+               !(Config.BlockNpc?.Contains(npc.type) ?? false);
+    }
+
+    internal static void ApplyDevelopmentPercent(int percent)
+    {
+        percent = Math.Clamp(percent, 0, 100);
+        NextDevelopmentDecisionTicks.Clear();
+
+        foreach (DummyPlayer? dp in Plugin.Fakes)
+        {
+            if (dp == null || !dp.Active || !dp.IsPlaying || dp.TSPlayer == null)
+                continue;
+
+            string name = dp.TSPlayer.Name;
+            dp.NeedsNextTick = Plugin.Tick;
+            if (percent > 0 || ManualRouteRunner.ControlsBot(name))
+                continue;
+
+            dp.HoldPosition = false;
+            dp.NeedsAutoHold = false;
+            dp.NeedsHoldUntil = 0;
+            BrainHttp.SetOrder(name, "rest", 0, 0, "development-paused", 0);
+        }
+
+        if (percent == 0)
+        {
+            var known = new HashSet<string>(
+                Plugin.Fakes.Where(dp => dp != null && dp.Active && dp.IsPlaying && dp.TSPlayer != null)
+                    .Select(dp => dp!.TSPlayer.Name),
+                StringComparer.OrdinalIgnoreCase);
+            foreach (string name in HybridBodies.Names)
+            {
+                if (!known.Add(name) || ManualRouteRunner.ControlsBot(name))
+                    continue;
+                BrainHttp.SetOrder(name, "rest", 0, 0, "development-paused", 0);
+            }
+        }
+    }
+
+    private static bool IsDevelopmentDecisionDue(string name, int percent)
+    {
+        if (percent >= 100)
+            return true;
+        if (percent <= 0)
+            return false;
+
+        long now = Plugin.Tick;
+        if (NextDevelopmentDecisionTicks.TryGetValue(name, out long next) && now < next)
+            return false;
+
+        long interval = Math.Max(EvalIntervalTicks,
+            (EvalIntervalTicks * 100L + percent - 1) / percent);
+        NextDevelopmentDecisionTicks[name] = now + interval;
+        return true;
     }
 
     private static bool IsNavigationTargetBlocked(string name, int tileX, int tileY)
@@ -139,8 +222,7 @@ internal static class NeedsDriver
         bool byType = int.TryParse(target, out int npcType);
 
         NPC? enemy = Main.npc
-            .Where(n => n != null && n.active && !n.friendly && !n.townNPC && n.life > 0 &&
-                        n.type != NPCID.TargetDummy && n.catchItem <= 0)
+            .Where(IsValidCombatNpc)
             .Where(n => bossOnly ? n.boss :
                         byType ? n.type == npcType :
                         target.Length == 0 || target.Equals("nearest", StringComparison.OrdinalIgnoreCase) ||
@@ -178,6 +260,10 @@ internal static class NeedsDriver
         // do not replace a just-blocked goto with night rest before it is recorded.
         if (ManualRouteRunner.ControlsBot(name)) return;
 
+        // Zero means manual-only mode: the panel applies a persistent rest order
+        // once, while explicit manual commands and Stage 1 routes remain usable.
+        if (Config.DevelopmentPercent <= 0) return;
+
         // Active work orders are stable while safe, but they must not suppress
         // emergency healing or the normal hostile-NPC response.
         var activeOrder = BrainHttp.CurrentOrder(name);
@@ -199,6 +285,10 @@ internal static class NeedsDriver
                 BrainHttp.SetOrder(name, activeOrder.Kind, activeOrder.X, activeOrder.Y, activeOrder.Arg, 900);
             return;
         }
+
+        // A lower development level slows only the selection of new autonomous
+        // goals. Existing orders above are still renewed at the normal server tick.
+        if (!IsDevelopmentDecisionDue(name, Config.DevelopmentPercent)) return;
 
         // Reuse a threat discovered while evaluating an active work order.
         // Night rest also checks continuously for a new hostile near the player.
@@ -514,8 +604,7 @@ internal static class NeedsDriver
         for (int i = 0; i < Main.maxNPCs; i++)
         {
             var npc = Main.npc[i];
-            if (npc == null || !npc.active || npc.friendly || npc.townNPC || npc.life <= 0) continue;
-            if (npc.type == NPCID.TargetDummy || npc.catchItem > 0) continue;
+            if (!IsValidCombatNpc(npc)) continue;
             int npcTileX = (int)(npc.Center.X / 16f);
             int npcTileY = (int)(npc.Center.Y / 16f);
             if (IsExactNavigationTargetBlocked(name, npcTileX, npcTileY))
@@ -872,8 +961,7 @@ internal static class NeedsDriver
         for (int i = 0; i < Main.maxNPCs; i++)
         {
             var n = Main.npc[i];
-            if (n == null || !n.active || n.friendly || n.townNPC || n.life <= 0) continue;
-            if (n.type == NPCID.TargetDummy || n.catchItem > 0) continue;
+            if (!IsValidCombatNpc(n)) continue;
             if (Vector2.Distance(n.Center, plr.Center) <= maxDist) return true;
         }
         return false;
