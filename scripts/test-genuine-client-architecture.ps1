@@ -596,7 +596,7 @@ try {
         $mobilityRunner -notmatch 'tileY <= 13' -or
         $surfaceNavigator -notmatch 'for \(int tileX = map\.MinX; tileX <= map\.MaxX; tileX\+\+\)' -or
         $mobilityRunner -notmatch 'SurfaceMoveKind\.Jump => GenuineClientSteering\.JumpHorizontalStopDistance' -or
-        $manager -notmatch 'targetY - clientCenterY, clientVelocityY' -or
+        $manager -notmatch 'verticalDelta, clientVelocityY' -or
         $steering -notmatch 'verticalVelocity > 0\.15f' -or
         $steering -match 'timeToContact|distanceBeforeContact' -or
         $surfaceNavigator -notmatch 'left \+ 0.5f' -or
