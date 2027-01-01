@@ -943,25 +943,11 @@ internal static class GenuineClientSteering
         float verticalDelta,
         float verticalVelocity)
     {
-        // During descent, braking is governed by time-to-contact, not the full
-        // horizontal coast distance. The player must still cover the gap before
-        // the feet cross the landing surface; applying v²/(2a) here releases
-        // input dozens of pixels too early on long jumps.
-        if (IsJumpLandingPending(verticalDelta, verticalVelocity))
-        {
-            const float gravity = 0.3f;
-            const float airAcceleration = 0.08f;
-            float drop = Math.Max(0f, verticalDelta);
-            float discriminant = verticalVelocity * verticalVelocity + 2f * gravity * drop;
-            float timeToContact = (-verticalVelocity + (float)Math.Sqrt(discriminant)) / gravity;
-            timeToContact = Math.Clamp(timeToContact, 0f, 30f);
-            float velocityTowardTarget = Math.Max(
-                0f, horizontalVelocity * Math.Sign(deltaX));
-            float distanceBeforeContact = velocityTowardTarget * timeToContact +
-                0.5f * airAcceleration * timeToContact * timeToContact;
-            return Math.Max(baseStopDistance, distanceBeforeContact + arrivalTolerance);
-        }
-
+        // A time-to-contact projection is not a braking distance: it grows with
+        // vertical drop and can exceed the measured horizontal coast by dozens of
+        // pixels. That releases Right near the jump apex and leaves the player
+        // short of the landing edge. Use the same measured vanilla drag envelope
+        // for every waypoint; vertical motion must not inflate horizontal braking.
         return GetWaypointBrakingStopDistance(
             baseStopDistance, deltaX, horizontalVelocity, arrivalTolerance);
     }
