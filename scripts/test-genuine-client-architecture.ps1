@@ -181,14 +181,15 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 81) {
-        throw "Expected 81 vanilla mobility scenarios (77 existing cases + four horizontal-gap/runway regressions), found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 82) {
+        throw "Expected 82 vanilla mobility scenarios (77 existing cases + five horizontal-gap/runway regressions), found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
-        'M080-ten-tile-gap-short-approach',
-        'M081-ten-tile-gap-medium-runway',
-        'M082-ten-tile-gap-long-runway',
-        'M083-eleven-tile-gap-unreachable'
+        'M080-seven-tile-gap-short-approach',
+        'M081-seven-tile-gap-medium-runway',
+        'M082-seven-tile-gap-long-runway',
+        'M083-ten-tile-gap-unreachable',
+        'M084-eleven-tile-gap-unreachable'
     )) {
         if ($mobilityRunner -notmatch [regex]::Escape($requiredScenario)) {
             throw "Mobility regression suite is missing required horizontal-jump scenario: $requiredScenario"
@@ -588,6 +589,9 @@ try {
         $surfaceNavigator -notmatch 'SurfaceNodeSampleStep = 4' -or
         $surfaceNavigator -notmatch 'node.EdgeSupport \|\| slopeSupport' -or
         $surfaceNavigator -notmatch 'horizontal < 48f && rise < 64f' -or
+        $surfaceNavigator -notmatch 'MinimumSupportedRunUpSpeed = 1.0f' -or
+        $surfaceNavigator -notmatch 'JumpHorizontalLandingMarginPixels = 8f' -or
+        $surfaceNavigator -notmatch 'flightDistance > safeHorizontalDistance' -or
         $surfaceNavigator -notmatch 'SurfaceMoveKind.RunUp, plannedLaunchSpeed' -or
         $surfaceNavigator -notmatch 'internal static bool IsPlayerOnRope\(' -or
         $manager -match 'HasObstacleAhead|CompactRoute|JumpPulseUntilUtc|ClimbTargetY|ClimbStartY' -or

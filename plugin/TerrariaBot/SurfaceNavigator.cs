@@ -140,6 +140,12 @@ internal static class SurfaceNavigator
     // from 2.5 px/tick toward the 3.0 px/tick run cap.
     private const float RunSpeedEnvelope = 3f;
     private const float MinimumRunUpLaunchSpeed = GenuineClientSteering.MinimumRunUpLaunchSpeed;
+    // A short but genuinely supported runway can still improve a jump even
+    // when it cannot reach the preferred 2px/tick run-up speed gate.
+    private const float MinimumSupportedRunUpSpeed = 1.0f;
+    // The real client can lose a few pixels to take-off/landing collision
+    // timing. Keep a small reserve so A* prefers a later, safer launch stance.
+    private const float JumpHorizontalLandingMarginPixels = 8f;
     private const float MaxFallSpeed = 10f;
     private const float MaxFallFrames = 90f;
     private readonly record struct Node(
@@ -870,10 +876,12 @@ internal static class SurfaceNavigator
             (float)Math.Sqrt(2f * Math.Max(0f, dropAfterApex) / GravityEnvelope);
         float availableHorizontalDistance =
             CalculateBaseJumpHorizontalDistance(launchHorizontalSpeed, landingTime + 1f);
-        if (flightDistance > availableHorizontalDistance + 0.01f)
+        float safeHorizontalDistance = Math.Max(0f,
+            availableHorizontalDistance - JumpHorizontalLandingMarginPixels);
+        if (flightDistance > safeHorizontalDistance + 0.01f)
         {
             rejection = (runUpFallback.Length == 0 ? string.Empty : runUpFallback + "; ") +
-                $"horizontal reach {availableHorizontalDistance:0.0}px < required {flightDistance:0.0}px (launch={launch.X:0.0}, target={to.X:0.0}, runUp={runUp:0.0}, speed={launchHorizontalSpeed:0.00})";
+                $"horizontal reach {safeHorizontalDistance:0.0}px (raw={availableHorizontalDistance:0.0}, margin={JumpHorizontalLandingMarginPixels:0.0}) < required {flightDistance:0.0}px (launch={launch.X:0.0}, target={to.X:0.0}, runUp={runUp:0.0}, speed={launchHorizontalSpeed:0.00})";
             return false;
         }
 
@@ -1629,7 +1637,7 @@ internal static class SurfaceNavigator
         {
             float reachedSpeed = GenuineClientSteering.CalculateRunSpeedAfterDistance(
                 initialHorizontalSpeed, BaseRunAcceleration, RunSpeedEnvelope, distance);
-            if (reachedSpeed + 0.001f < GenuineClientSteering.MinimumRunUpLaunchSpeed)
+            if (reachedSpeed + 0.001f < MinimumSupportedRunUpSpeed)
                 continue;
 
             if (!TryBuildSupportedRunUpPose(

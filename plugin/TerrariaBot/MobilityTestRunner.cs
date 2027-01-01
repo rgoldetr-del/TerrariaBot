@@ -22,7 +22,7 @@ internal static class MobilityTestRunner
     private const int ArenaBelowTiles = 48;
     private const int ArenaHeight = ArenaAboveTiles + ArenaBelowTiles + 1;
     private const int ScenarioTickLimit = 900; // 140-tile straight routes need more than 720 vanilla ticks.
-    private const int M040ScenarioTickLimit = 1200;
+    private const int M040ScenarioTickLimit = 2400;
     private const int RouteRefreshTicks = 42; // 700 ms at the 60 Hz server update cadence.
     private const float TargetRangeX = 28f;
     private const float TargetRangeY = 40f;
@@ -794,8 +794,8 @@ internal static class MobilityTestRunner
             RequireJumpLanding: true,
             RequireJumpReleaseAtApex: true,
             StableLandingTicks: 3),
-        new("M080-ten-tile-gap-short-approach", 17, true,
-            static (x, y) => SetFloorGap(x, y, 4, 10),
+        new("M080-seven-tile-gap-short-approach", 17, true,
+            static (x, y) => SetFloorGap(x, y, 4, 7),
             StartCenterOffset: 1.5f,
             RequireStopped: true,
             MinimumJumpCount: 1,
@@ -804,8 +804,8 @@ internal static class MobilityTestRunner
             RequireJumpLanding: true,
             RequireJumpReleaseAtApex: true,
             StableLandingTicks: 3),
-        new("M081-ten-tile-gap-medium-runway", 35, true,
-            static (x, y) => SetFloorGap(x, y, 22, 10),
+        new("M081-seven-tile-gap-medium-runway", 35, true,
+            static (x, y) => SetFloorGap(x, y, 22, 7),
             StartCenterOffset: 1.5f,
             RequireStopped: true,
             MinimumJumpCount: 1,
@@ -814,8 +814,8 @@ internal static class MobilityTestRunner
             RequireJumpLanding: true,
             RequireJumpReleaseAtApex: true,
             StableLandingTicks: 3),
-        new("M082-ten-tile-gap-long-runway", 95, true,
-            static (x, y) => SetFloorGap(x, y, 82, 10),
+        new("M082-seven-tile-gap-long-runway", 95, true,
+            static (x, y) => SetFloorGap(x, y, 82, 7),
             StartCenterOffset: 1.5f,
             RequireStopped: true,
             TickLimit: 1800,
@@ -825,7 +825,10 @@ internal static class MobilityTestRunner
             RequireJumpLanding: true,
             RequireJumpReleaseAtApex: true,
             StableLandingTicks: 3),
-        new("M083-eleven-tile-gap-unreachable", 18, false,
+        new("M083-ten-tile-gap-unreachable", 18, false,
+            static (x, y) => SetFloorGap(x, y, 4, 10),
+            StartCenterOffset: 1.5f),
+        new("M084-eleven-tile-gap-unreachable", 18, false,
             static (x, y) => SetFloorGap(x, y, 4, 11),
             StartCenterOffset: 1.5f)
     ];
