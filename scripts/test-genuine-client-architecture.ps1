@@ -579,7 +579,8 @@ try {
         $steering -notmatch 'deltaToLaunch \* launchDirection < -RunUpOvershootTolerance') {
         throw 'Run-up movement must reach the planned take-off marker at launch speed and correct overshoots.'
     }
-    if ($steering -notmatch 'if \(!jumpHeld && !releasedJumpThisTick && \(grounded \|\| jumpEligible\) &&\s*now >= nextJump && jumpRequested\)' -or
+    if ($steering -notmatch 'if \(!jumpHeld && !releasedJumpThisTick && wasJumpArmed &&\s*\(grounded \|\| jumpEligible\) && now >= nextJump && jumpRequested\)' -or
+        $steering -notmatch 'if \(!jumpHeld && !jumpArmed\)\s*jumpArmed = true' -or
         $steering -notmatch 'reachedApex = jumpAirborne && verticalVelocity >= -0.15f' -or
         $manager -notmatch 'moveKind == SurfaceMoveKind\.Jump &&\s*SurfaceNavigator\.IsPlayerOnRope\(player, clientX, clientY\)' -or
         $surfaceNavigator -notmatch 'internal static bool IsPlayerOnRope\(' -or
