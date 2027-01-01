@@ -737,6 +737,22 @@ internal static class Program
         Require(approach.Input.Right,
             "when projected passive coast lands short, the player must keep horizontal input");
 
+        // Regression points from the failed genuine-engine M080 trace. At tick 89
+        // the old controller released Right; at tick 104 it was still short of the
+        // one-pixel edge-overlap landing pose and had almost no horizontal speed.
+        float m080Tick89Stop = GenuineClientSteering.GetWaypointSteeringStopDistance(
+            2f, 42.86f, 2.98f, 14f, 88.34f, 2.59f);
+        GenuineSteeringPlan m080Tick89 = GenuineClientSteering.Compute(
+            0f, 42.86f, 2.59f, m080Tick89Stop, grounded: false,
+            Epoch, EmptyMemory, jumpRequested: false);
+        float m080Tick104Stop = GenuineClientSteering.GetWaypointSteeringStopDistance(
+            2f, 10.16f, 1.48f, 14f, 1.49f, 8.59f);
+        GenuineSteeringPlan m080Tick104 = GenuineClientSteering.Compute(
+            0f, 10.16f, 8.59f, m080Tick104Stop, grounded: false,
+            Epoch, EmptyMemory, jumpRequested: false);
+        Require(m080Tick89.Input.Right && m080Tick104.Input.Right,
+            "the M080 trace must retain horizontal input from early descent through the final landing window");
+
         float ascendingBrake = GenuineClientSteering.GetWaypointBrakingStopDistance(
             GenuineClientSteering.JumpHorizontalStopDistance, 40f, 3f,
             GenuineClientSteering.WaypointHorizontalArrivalTolerance);
