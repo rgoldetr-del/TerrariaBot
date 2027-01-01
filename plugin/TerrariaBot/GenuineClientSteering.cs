@@ -197,6 +197,20 @@ internal static class GenuineClientSteering
     // waypoint. Keep the base braking band tight; velocity-aware coast distance
     // still provides the required momentum braking before touchdown.
     internal const float JumpHorizontalStopDistance = 2f;
+    internal const float StepUpHorizontalStopDistance = 2f;
+
+    internal static float GetWalkWaypointStopDistance(
+        float defaultStopDistance,
+        bool grounded,
+        float targetFootDelta)
+    {
+        if (!float.IsFinite(defaultStopDistance) || !float.IsFinite(targetFootDelta))
+            return 0f;
+
+        return grounded && targetFootDelta < -2f
+            ? StepUpHorizontalStopDistance
+            : Math.Clamp(defaultStopDistance, 10f, 18f);
+    }
     internal const float ClimbExitVerticalClearancePixels = 4f;
     internal const float ResourceInteractionRangePixels = 80f;
     private const float MinimumTowardSpeedForBraking = 0.65f;
