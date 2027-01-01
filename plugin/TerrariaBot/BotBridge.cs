@@ -1037,13 +1037,19 @@ internal static class BotBridge
         text = SanitizeChat(text);
         if (text.Length == 0) return "empty-after-sanitize";
 
+        var name = GetBotName(dummy);
+        if (!BotSpeechGuard.TryAccept(name, text))
+        {
+            Plugin.Log($"[chat] suppressed repeated outbound message bot='{name}'");
+            return "duplicate-suppressed";
+        }
+
         bool isQuestion = text.EndsWith("?") || text.EndsWith("？");
         if (Plugin.Config.HybridMode)
-            BrainHttp.Say(GetBotName(dummy), text);
+            BrainHttp.Say(name, text);
         else
             dummy.ChatText(text);
 
-        var name = GetBotName(dummy);
         if (isQuestion) BotMemory.MarkAsked(name, text, Plugin.Tick, state.CurrentGoal);
         BotMemory.AddDiary(name, isQuestion ? "asked" : "said", text);
         BotMemory.Save(name);
@@ -1355,6 +1361,12 @@ internal static class BotBridge
     internal static void Reply(DummyPlayer dummy, string text)
     {
         if (!Config.BridgeReplies) return;
+        string name = GetBotName(dummy);
+        if (!BotSpeechGuard.TryAccept(name, text))
+        {
+            Plugin.Log($"[chat] suppressed repeated outbound reply bot='{name}'");
+            return;
+        }
         dummy.ChatText(text);
     }
 
