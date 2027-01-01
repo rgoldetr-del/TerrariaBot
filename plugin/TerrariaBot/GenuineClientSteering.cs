@@ -217,9 +217,9 @@ internal static class GenuineClientSteering
     // Telemetry from Terraria 1.4.6.2 shows about 0.1 px/tick of horizontal drag with no direction held.
     private const float HorizontalNoInputDeceleration = 0.1f;
     private const float MaximumBrakingMarginPixels = 48f;
-    // Conservative vanilla gravity estimate used only to predict when a genuine airborne
-    // player will intersect the planned landing height; it never changes Player.Update.
-    private const float EstimatedVerticalGravityPerTick = 0.3f;
+    // The naked-client telemetry rises by about 0.4 vertical-velocity px/tick per frame.
+    // This estimate predicts landing contact only; it never changes Player.Update.
+    private const float EstimatedVerticalGravityPerTick = 0.4f;
     private const float JumpLandingOvershootAllowancePixels = 8f;
     internal const int MaxRoutePlanFailures = 3;
     internal const int MaxStuckRouteReplans = 4;
