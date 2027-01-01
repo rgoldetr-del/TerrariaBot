@@ -249,6 +249,19 @@ internal static class GenuineClientSteering
         return !float.IsFinite(distanceSquared) || distanceSquared > maximumExpected * maximumExpected;
     }
 
+    internal static int GetDevelopmentDecisionIntervalTicks(int percent, int baseIntervalTicks)
+    {
+        int baseTicks = Math.Max(1, baseIntervalTicks);
+        int normalized = Math.Clamp(percent, 0, 100);
+        if (normalized <= 0)
+            return int.MaxValue;
+        if (normalized >= 100)
+            return baseTicks;
+
+        long scaled = ((long)baseTicks * 100L + normalized - 1) / normalized;
+        return (int)Math.Clamp(scaled, baseTicks, int.MaxValue);
+    }
+
     internal const float ServerPoseDesyncPauseDistancePixels = 128f;
     internal const float ServerPoseDesyncResumeDistancePixels = 48f;
 
