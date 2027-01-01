@@ -51,6 +51,7 @@ internal static class MobilityTestRunner
         bool RequireStopped = false,
         int Seed = 0,
         Action<int, int, int>? BeforeTick = null,
+        bool RequireRunUp = false,
         bool RequireClimb = false,
         bool RequireRopeExitJump = false,
         int TickLimit = ScenarioTickLimit,
@@ -772,6 +773,20 @@ internal static class MobilityTestRunner
             MaximumJumpRisePixels: 110f,
             RequireJumpLanding: true,
             RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3),
+        new("M079-short-supported-run-up", 8, true,
+            static (x, y) => SetFloorGap(x, y, 4, 4),
+            // Starting earlier on the same three-tile runway leaves enough
+            // distance for a 2.0px/tick take-off, but not for the old 2.5px/tick
+            // threshold. The route must retain the explicit RunUp waypoint.
+            StartCenterOffset: 1.5f,
+            RequireRunUp: true,
+            RequireStopped: true,
+            MinimumJumpCount: 1,
+            MinimumJumpRisePixels: 60f,
+            MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true,
+            RequireJumpReleaseAtApex: true,
             StableLandingTicks: 3)
     ];
 
@@ -1462,6 +1477,14 @@ internal static class MobilityTestRunner
         if (route == null)
         {
             CompleteScenario(session, false, $"planner returned no route: {diagnostic}");
+            return;
+        }
+
+        if (scenario.RequireRunUp &&
+            !session.Waypoints.Any(waypoint => waypoint.MoveKind == SurfaceMoveKind.RunUp))
+        {
+            CompleteScenario(session, false,
+                "planner reached the goal without preserving a supported partial run-up waypoint");
             return;
         }
 
