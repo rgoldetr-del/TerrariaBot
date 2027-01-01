@@ -1912,7 +1912,10 @@ internal static class MobilityTestRunner
                     ? Math.Sign(session.Waypoints[session.WaypointIndex + 1].CenterX - waypoint.CenterX)
                     : Math.Sign(dx);
                 reached = GenuineClientSteering.IsRunUpReady(
-                    dx, dy, player.velocity.X, launchDirection, grounded);
+                    dx, dy, player.velocity.X, launchDirection, grounded,
+                    waypoint.MinimumLaunchSpeed > 0f
+                        ? waypoint.MinimumLaunchSpeed
+                        : GenuineClientSteering.MinimumRunUpLaunchSpeed);
             }
             else if (waypoint.MoveKind == SurfaceMoveKind.RunUpStart)
             {

@@ -581,8 +581,14 @@ try {
     }
     if ($steering -notmatch 'if \(!jumpHeld && !releasedJumpThisTick && wasJumpArmed &&\s*\(grounded \|\| jumpEligible\) && now >= nextJump && jumpRequested\)' -or
         $steering -notmatch 'if \(!jumpHeld && !jumpArmed\)\s*jumpArmed = true' -or
+        $steering -notmatch 'RunUpOvershootTolerance = 18f' -or
+        $steering -notmatch 'MinimumRunUpLaunchSpeed = 2.0f' -or
         $steering -notmatch 'reachedApex = jumpAirborne && verticalVelocity >= -0.15f' -or
         $manager -notmatch 'moveKind == SurfaceMoveKind\.Jump &&\s*SurfaceNavigator\.IsPlayerOnRope\(player, clientX, clientY\)' -or
+        $surfaceNavigator -notmatch 'SurfaceNodeSampleStep = 4' -or
+        $surfaceNavigator -notmatch 'node.EdgeSupport \|\| slopeSupport' -or
+        $surfaceNavigator -notmatch 'horizontal < 48f && rise < 64f' -or
+        $surfaceNavigator -notmatch 'SurfaceMoveKind.RunUp, plannedLaunchSpeed' -or
         $surfaceNavigator -notmatch 'internal static bool IsPlayerOnRope\(' -or
         $manager -match 'HasObstacleAhead|CompactRoute|JumpPulseUntilUtc|ClimbTargetY|ClimbStartY' -or
         $steering -match 'CompactRoute|obstacleAhead|ShortJumpPulse|reachedTargetHeight') {

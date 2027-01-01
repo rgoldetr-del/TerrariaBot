@@ -1235,7 +1235,10 @@ internal static class GenuineClientManager
                     ? Math.Sign(entry.Route[entry.RouteIndex + 1].CenterX - waypoint.CenterX)
                     : Math.Sign(dx);
                 reached = GenuineClientSteering.IsRunUpReady(
-                    dx, dy, clientVelocityX, launchDirection, groundedAtWaypoint);
+                    dx, dy, clientVelocityX, launchDirection, groundedAtWaypoint,
+                    waypoint.MinimumLaunchSpeed > 0f
+                        ? waypoint.MinimumLaunchSpeed
+                        : GenuineClientSteering.MinimumRunUpLaunchSpeed);
             }
             else if (waypoint.MoveKind == SurfaceMoveKind.RunUpStart)
             {

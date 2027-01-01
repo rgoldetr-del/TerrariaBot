@@ -21,7 +21,8 @@ internal enum SurfaceMoveKind : byte
 internal readonly record struct SurfaceWaypoint(
     float CenterX,
     float FootY,
-    SurfaceMoveKind MoveKind);
+    SurfaceMoveKind MoveKind,
+    float MinimumLaunchSpeed = 0f);
 
 internal readonly record struct SurfaceRouteEdge(
     float FromCenterX,
@@ -80,6 +81,7 @@ internal sealed class SurfaceRouteResult
 internal static class SurfaceNavigator
 {
     private const int HorizontalCellStep = 8;
+    private const int SurfaceNodeSampleStep = 4;
     private const int MaxExpandedNodes = 25000;
     private const int MaxSurfaceNodes = 18000;
     private const float MaxSegmentSpanPixels = 96f * 16f;
@@ -147,7 +149,8 @@ internal static class SurfaceNavigator
         int SupportY,
         bool Platform,
         bool Rope,
-        bool Slope);
+        bool Slope,
+        bool EdgeSupport = false);
 
     internal static SurfaceRouteResult? FindRoute(
         Player player,
@@ -547,10 +550,12 @@ internal static class SurfaceNavigator
         Dictionary<int, List<int>> columns,
         HashSet<long> unique)
     {
-        float startX = map.MinX * 16f + 4f;
-        float endX = (map.MaxX + 1) * 16f - 4f;
+        // Four-pixel samples include edge stances with a small, real hitbox overlap.
+        // The graph still buckets nodes into 8px columns for bounded neighbor lookup.
+        float startX = map.MinX * 16f + 2f;
+        float endX = (map.MaxX + 1) * 16f - 2f;
 
-        for (float centerX = startX; centerX <= endX; centerX += HorizontalCellStep)
+        for (float centerX = startX; centerX <= endX; centerX += SurfaceNodeSampleStep)
         {
             float left = centerX - player.width * 0.5f;
             float right = centerX + player.width * 0.5f;
@@ -579,7 +584,14 @@ internal static class SurfaceNavigator
                         map, centerX, player.width, footY);
                     var candidate = new Node(centerX, footY, supportX, supportY, platform, false, slope);
                     if (!HasStableSupport(player, map, candidate))
-                        continue;
+                    {
+                        // A player can stand on a narrow ledge while only one of
+                        // the three foot probes overlaps it. Keep this as an explicit
+                        // edge stance; movement edges still revalidate continuous support.
+                        candidate = candidate with { EdgeSupport = true };
+                        if (!HasStableSupport(player, map, candidate))
+                            continue;
+                    }
                     if (!PoseClear(player, map, candidate.X, candidate.FootY,
                         candidate.SupportX, candidate.SupportY))
                         continue;
@@ -629,19 +641,19 @@ internal static class SurfaceNavigator
         Node node,
         bool force)
     {
-        // Surface centers are sampled every 8px from a 4px offset.
-        // Rounding X/8 aliases adjacent samples (e.g. 268px and 276px),
-        // silently deleting every other stance exactly where run-up edges need it.
-        int xKey = (int)Math.Floor(node.X / HorizontalCellStep);
+        // Keep 4px edge stances distinct while grouping them into 8px search columns.
+        int columnKey = (int)Math.Floor(node.X / HorizontalCellStep);
+        int uniqueXKey = (int)Math.Floor(node.X / SurfaceNodeSampleStep);
         int yKey = (int)Math.Round(node.FootY / 4f);
         long surfaceFlags =
             (node.Platform ? 1L : 0L) |
             (node.Rope ? 2L : 0L) |
-            (node.Slope ? 4L : 0L);
+            (node.Slope ? 4L : 0L) |
+            (node.EdgeSupport ? 8L : 0L);
         // Two geometrically coincident stances may have different transition
         // semantics (e.g. a slope next to a rope, or a platform over a block).
         // Keep those nodes distinct instead of silently losing a drop/climb edge.
-        long key = ((long)xKey << 40) | ((long)yKey << 8) | surfaceFlags;
+        long key = ((long)uniqueXKey << 40) | ((long)yKey << 8) | surfaceFlags;
         if (!force && !unique.Add(key))
             return;
         if (force)
@@ -649,10 +661,10 @@ internal static class SurfaceNavigator
 
         int index = nodes.Count;
         nodes.Add(node);
-        if (!columns.TryGetValue(xKey, out List<int>? bucket))
+        if (!columns.TryGetValue(columnKey, out List<int>? bucket))
         {
             bucket = new List<int>();
-            columns.Add(xKey, bucket);
+            columns.Add(columnKey, bucket);
         }
         bucket.Add(index);
     }
@@ -1439,7 +1451,7 @@ internal static class SurfaceNavigator
             }
         }
 
-        return supported >= 2 || (slopeSupport && supported >= 1);
+        return supported >= 2 || ((node.EdgeSupport || slopeSupport) && supported >= 1);
     }
 
     private static void FindSupportTile(
@@ -1588,12 +1600,14 @@ internal static class SurfaceNavigator
 
         float horizontal = Math.Abs(to.X - from.X);
         float rise = Math.Max(0f, from.FootY - to.FootY);
-        if (horizontal < 72f && rise < 64f)
+        // Short gaps can still benefit from a real supported run-up. The exact
+        // available speed is simulated and the vanilla jump arc must still pass.
+        if (horizontal < 48f && rise < 64f)
             return 0f;
 
         // Slope support is a valid runway when its contour remains clear and
         // supported for the complete acceleration segment.
-        return horizontal >= 72f ? MaximumRunUpDistance : 0f;
+        return horizontal >= 48f ? MaximumRunUpDistance : 0f;
     }
 
     private static bool TryFindSupportedRunUpStart(
@@ -1615,7 +1629,7 @@ internal static class SurfaceNavigator
         {
             float reachedSpeed = GenuineClientSteering.CalculateRunSpeedAfterDistance(
                 initialHorizontalSpeed, BaseRunAcceleration, RunSpeedEnvelope, distance);
-            if (reachedSpeed + 0.001f < MinimumRunUpLaunchSpeed)
+            if (reachedSpeed + 0.001f < GenuineClientSteering.MinimumRunUpLaunchSpeed)
                 continue;
 
             if (!TryBuildSupportedRunUpPose(
@@ -1670,10 +1684,15 @@ internal static class SurfaceNavigator
                 out bool platform, out bool slope);
             var candidate = new Node(
                 x, footY, supportX, supportY, platform, false, slope);
+            if (!HasStableSupport(player, map, candidate))
+                candidate = candidate with { EdgeSupport = true };
             if (!PoseClear(
                     player, map, candidate.X, candidate.FootY,
                     candidate.SupportX, candidate.SupportY) ||
-                !HasStableSupport(player, map, candidate))
+                !HasStableSupport(player, map, candidate) ||
+                !map.HasSupportBelow(
+                    new Vector2(candidate.X - player.width * 0.5f, candidate.FootY - 1f),
+                    player.width, 4))
             {
                 rejection = $"no stable support at x={x:0.0} foot={footY:0.0}";
                 return false;
@@ -1736,8 +1755,11 @@ internal static class SurfaceNavigator
                     {
                         result.Add(new SurfaceWaypoint(
                             runUpStart.X, runUpStart.FootY, SurfaceMoveKind.RunUpStart));
+                        float plannedLaunchSpeed = GenuineClientSteering.CalculateRunSpeedAfterDistance(
+                            sourceSpeed, BaseRunAcceleration, RunSpeedEnvelope, supportedDistance);
                         result.Add(new SurfaceWaypoint(
-                            current.source.X, current.source.FootY, SurfaceMoveKind.RunUp));
+                            current.source.X, current.source.FootY,
+                            SurfaceMoveKind.RunUp, plannedLaunchSpeed));
                         hasRunUpWaypoint = supportedDistance > 0f;
                     }
                 }

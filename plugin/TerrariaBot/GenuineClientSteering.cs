@@ -84,9 +84,9 @@ internal static class GenuineClientSteering
         => fallInput with { Down = pressed, Jump = false };
 
     // The real engine trace showed that launching 12-15px before the take-off
-    // marker leaves the player short of the far ledge. Require near-marker
-    // alignment and a near-cap speed before committing to the jump.
-    internal const float MinimumRunUpLaunchSpeed = 2.8f;
+    // marker leaves the player short of the far ledge. Keep the lead window tight,
+    // but allow a bounded overshoot so the controller does not reverse and lose speed.
+    internal const float MinimumRunUpLaunchSpeed = 2.0f;
     internal const float RunUpLaunchTolerancePixels = 6f;
 
     internal static float CalculateRunDistance(
@@ -187,7 +187,7 @@ internal static class GenuineClientSteering
         float windowEntryDistance = Math.Max(0f, runUpDistance - Math.Max(0f, launchTolerance));
         return Math.Max(windowEntryDistance, accelerationDistance);
     }
-    private const float RunUpOvershootTolerance = 6f;
+    private const float RunUpOvershootTolerance = 18f;
     internal const float WaypointHorizontalArrivalTolerance = 14f;
     // Rope nodes require actual player-hitbox overlap; the generic 14px
     // waypoint tolerance can stop just outside the rope tile.
@@ -395,7 +395,8 @@ internal static class GenuineClientSteering
         float footDelta,
         float horizontalVelocity,
         int launchDirection,
-        bool grounded)
+        bool grounded,
+        float minimumLaunchSpeed = MinimumRunUpLaunchSpeed)
     {
         if (!grounded || launchDirection == 0 ||
             !float.IsFinite(deltaToLaunch) ||
@@ -403,10 +404,11 @@ internal static class GenuineClientSteering
             !float.IsFinite(horizontalVelocity))
             return false;
 
-        return Math.Abs(deltaToLaunch) <= RunUpLaunchTolerancePixels &&
-               deltaToLaunch * launchDirection >= -RunUpOvershootTolerance &&
+        float signedDelta = deltaToLaunch * launchDirection;
+        return signedDelta <= RunUpLaunchTolerancePixels &&
+               signedDelta >= -RunUpOvershootTolerance &&
                Math.Abs(footDelta) <= 8f &&
-               horizontalVelocity * launchDirection >= MinimumRunUpLaunchSpeed;
+               horizontalVelocity * launchDirection >= minimumLaunchSpeed;
     }
 
     internal static AdapterInput SteerForRunUp(

@@ -524,10 +524,16 @@ internal static class Program
 
     private static void TestRunUpLaunchWindow()
     {
-        Require(!GenuineClientSteering.IsRunUpReady(4f, 0f, 2.79f, 1, grounded: true),
-            "a run-up below the 2.8 px/tick near-cap launch threshold must not launch");
-        Require(GenuineClientSteering.IsRunUpReady(4f, 0f, 2.8f, 1, grounded: true),
-            "a supported run-up may launch once it reaches near-cap speed inside the tight take-off window");
+        Require(!GenuineClientSteering.IsRunUpReady(4f, 0f, 1.99f, 1, grounded: true),
+            "a supported run-up below the planned 2.0 px/tick minimum must not launch");
+        Require(GenuineClientSteering.IsRunUpReady(4f, 0f, 2.0f, 1, grounded: true),
+            "a supported short run-up may launch once it reaches the planner-validated minimum speed");
+        Require(GenuineClientSteering.IsRunUpReady(4f, 0f, 1.6f, 1, grounded: true, minimumLaunchSpeed: 1.5f),
+            "a route with a shorter supported runway may use its explicitly planned launch speed");
+        Require(GenuineClientSteering.IsRunUpReady(-12f, 0f, 2.0f, 1, grounded: true),
+            "a small overshoot after the take-off marker is safe once planned speed is reached");
+        Require(!GenuineClientSteering.IsRunUpReady(-20f, 0f, 2.0f, 1, grounded: true),
+            "a run-up must not launch after exceeding the bounded overshoot window");
         Require(GenuineClientSteering.IsRunUpReady(4f, 0f, 3.0f, 1, grounded: true),
             "a full-speed rightward run-up may launch at the marker");
         Require(GenuineClientSteering.IsRunUpReady(-4f, 0f, -2.8f, -1, grounded: true),
@@ -611,8 +617,10 @@ internal static class Program
             "rightward run-up must accelerate toward its launch marker");
         Require(GenuineClientSteering.SteerForRunUp(-20f, -1, grounded: true).Left,
             "leftward run-up must accelerate toward its launch marker");
-        Require(GenuineClientSteering.SteerForRunUp(-12f, 1, grounded: true).Left,
-            "a missed launch marker must steer back toward the marker");
+        Require(GenuineClientSteering.SteerForRunUp(-12f, 1, grounded: true).Right,
+            "a small take-off overshoot must keep forward acceleration instead of reversing");
+        Require(GenuineClientSteering.SteerForRunUp(-20f, 1, grounded: true).Left,
+            "a large take-off overshoot must reverse toward the supported launch window");
         Require(!GenuineClientSteering.SteerForRunUp(20f, 1, grounded: false).Right,
             "run-up steering must wait for a grounded player");
     }
