@@ -89,6 +89,7 @@ try {
     }
 
     $panel = Get-Content 'scripts/terrariabot-control-panel.ps1' -Raw
+    $updaterScript = Get-Content 'scripts/update-build-deploy.ps1' -Raw
     if ($panel -match 'BotClientDll|BotClient process started|BotClient according') {
         throw 'Control panel still depends on the removed BotClient runtime.'
     }
@@ -101,6 +102,12 @@ try {
     if ($panel -notmatch 'System\.Windows\.Forms\.TabControl' -or
         $panel -notmatch 'Консоль TShock' -or
         $panel -notmatch 'Задачи бота' -or
+        $panel -notmatch '\$script:DevelopmentTrackBar' -or
+        $panel -notmatch 'bot development' -or
+        $panel -notmatch 'Применить' -or
+        $updaterScript -notmatch 'function Close-ControlPanelForUpdate' -or
+        $updaterScript -notmatch '\.CloseMainWindow\(\)' -or
+        $updaterScript -notmatch 'Start-ControlPanelAfterUpdate' -or
         $panel -notmatch 'Логи' -or
         $panel -notmatch 'function Flush-PanelLogQueue' -or
         $panel -notmatch 'function Complete-PanelHttpRequests' -or
@@ -420,6 +427,12 @@ try {
 
     $needs = Get-Content 'plugin/TerrariaBot/NeedsDriver.cs' -Raw
     $manualRoute = Get-Content 'plugin/TerrariaBot/ManualRouteRunner.cs' -Raw
+    if ($manualRoute -notmatch 'ReleaseBlockedMovementOrder\(bot, challenge, "finish"\)' -or
+        $manualRoute -notmatch 'ReleaseBlockedMovementOrder\(bot, challenge, "start"\)' -or
+        $manualRoute -notmatch 'BrainHttp\.SetOrder\(bot\.Name, "rest", 0, 0, "manual-stage1-blocked", 0\)') {
+        throw 'A blocked Stage 1 route must save its failure and replace the stale goto order with rest so recovery cannot continue moving the bot.'
+    }
+
     if ($needs -notmatch 'FindSurfaceRouteToTile' -or
         $needs -notmatch 'NavigationBlockedUntilTicks' -or
         $needs -notmatch 'NavigationBlockedBackoffTicks = 15 \* 60' -or
