@@ -1997,12 +1997,21 @@ internal static class GenuineClientManager
                 grounded, clientCenterY, targetY, dx);
         bool walkingDownStep = GenuineClientSteering.ShouldWalkOffSupportForLowerWalkWaypoint(
             moveKind == SurfaceMoveKind.Walk, grounded, clientCenterY, targetY, dx);
+        float verticalDelta = targetY - clientCenterY;
+        bool jumpWaypoint = moveKind == SurfaceMoveKind.Jump;
         float effectiveStopDistance = moveKind == SurfaceMoveKind.RunUp ||
             walkingOffEdge || walkingDownStep
             ? 0f
-            : GenuineClientSteering.GetWaypointSteeringStopDistance(
-                horizontalStopDistance, dx, clientVelocityX,
-                arrivalTolerance, targetY - clientCenterY, clientVelocityY);
+            : jumpWaypoint
+                ? GenuineClientSteering.GetWaypointSteeringStopDistance(
+                    horizontalStopDistance, dx, clientVelocityX,
+                    arrivalTolerance, verticalDelta, clientVelocityY)
+                : GenuineClientSteering.GetWaypointBrakingStopDistance(
+                    horizontalStopDistance, dx, clientVelocityX, arrivalTolerance);
+        int horizontalDirectionOverride = jumpWaypoint
+            ? GenuineClientSteering.GetJumpLandingCounterSteerDirection(
+                dx, clientVelocityX, verticalDelta, clientVelocityY)
+            : 0;
         // The surface graph has already classified this transition. A walk
         // edge may be a vanilla StepUp/slope contour, so do not inject a second,
         // reactive jump that would fight Terraria's own collision response.
@@ -2017,7 +2026,8 @@ internal static class GenuineClientManager
                 entry.NextJumpUtc,
                 entry.JumpHeld, entry.JumpAirborne, entry.JumpStartedUtc, entry.JumpArmed),
             jumpRequested,
-            jumpEligible);
+            jumpEligible,
+            horizontalDirectionOverride);
         entry.NextJumpUtc = plan.Memory.NextJumpUtc;
         entry.JumpHeld = plan.Memory.JumpHeld;
         entry.JumpAirborne = plan.Memory.JumpAirborne;
