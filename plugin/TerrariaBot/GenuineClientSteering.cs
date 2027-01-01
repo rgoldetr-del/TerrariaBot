@@ -82,7 +82,7 @@ internal static class GenuineClientSteering
     internal static AdapterInput ApplyDropThroughPulse(AdapterInput fallInput, bool pressed)
         => fallInput with { Down = pressed, Jump = false };
 
-    internal const float MinimumRunUpLaunchSpeed = 2.5f;
+    internal const float MinimumRunUpLaunchSpeed = 2.0f;
     internal const float RunUpLaunchTolerancePixels = 18f;
 
     internal static float CalculateRunDistance(
