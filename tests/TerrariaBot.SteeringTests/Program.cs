@@ -32,6 +32,7 @@ internal static class Program
             ("run-up overshoot correction", TestRunUpOvershootCorrection),
             ("velocity-aware braking", TestVelocityAwareBraking),
             ("stalled waypoint recovery", TestStalledWaypointRecovery),
+            ("jump landing braking is bounded by measured horizontal coast", TestJumpLandingBraking),
             ("jump landing preserves horizontal approach", TestJumpLandingApproach),
             ("unexpected higher landing triggers route replan", TestUnexpectedJumpLandingReplan),
             ("jump landing transitions to horizontal walk-in", TestJumpWaypointWalkIn),
@@ -667,6 +668,39 @@ internal static class Program
         Require(moving == GenuineClientSteering.GetBrakingStopDistance(18f, 30f, 4f) &&
                 moving > 30f,
             "momentum-based braking must remain active while moving toward the waypoint");
+    }
+
+    private static void TestJumpLandingBraking()
+    {
+        float descending = GenuineClientSteering.GetWaypointSteeringStopDistance(
+            baseStopDistance: 2f,
+            deltaX: 70f,
+            horizontalVelocity: 3f,
+            arrivalTolerance: 14f,
+            verticalDelta: 100f,
+            verticalVelocity: 2f);
+        Require(descending <= 45.1f,
+            $"a deep landing must not turn time-to-contact into an oversized braking radius: {descending:0.0}px");
+
+        float shallow = GenuineClientSteering.GetWaypointSteeringStopDistance(
+            baseStopDistance: 2f,
+            deltaX: 70f,
+            horizontalVelocity: 3f,
+            arrivalTolerance: 14f,
+            verticalDelta: 16f,
+            verticalVelocity: 2f);
+        Require(Math.Abs(descending - shallow) < 0.01f,
+            "vertical drop must not change horizontal braking when horizontal speed is identical");
+
+        float oppositeVelocity = GenuineClientSteering.GetWaypointSteeringStopDistance(
+            baseStopDistance: 2f,
+            deltaX: 70f,
+            horizontalVelocity: -3f,
+            arrivalTolerance: 14f,
+            verticalDelta: 100f,
+            verticalVelocity: 2f);
+        Require(Math.Abs(oppositeVelocity - 2f) < 0.01f,
+            "motion away from the landing target must not create a forward braking radius");
     }
 
     private static void TestJumpLandingApproach()
