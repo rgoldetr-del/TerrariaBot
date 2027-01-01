@@ -713,13 +713,13 @@ internal static class Program
         float contactApproach = GenuineClientSteering.GetWaypointSteeringStopDistance(
             GenuineClientSteering.JumpHorizontalStopDistance, 20f, 3f,
             GenuineClientSteering.WaypointHorizontalArrivalTolerance, 20f, 4f);
-        Require(contactApproach > 15f && contactApproach < 30f,
-            "descent braking must account for the short remaining time before platform contact");
+        Require(contactApproach == 45f,
+            "descent braking must use the measured vanilla horizontal coast distance");
         float distantApproach = GenuineClientSteering.GetWaypointSteeringStopDistance(
             GenuineClientSteering.JumpHorizontalStopDistance, 60f, 3f,
             GenuineClientSteering.WaypointHorizontalArrivalTolerance, 20f, 4f);
         Require(distantApproach == contactApproach,
-            "time-to-contact, not the total horizontal gap, must define the descent braking band");
+            "the descent braking radius must not inflate with vertical time-to-contact");
 
         float stopDistance = GenuineClientSteering.JumpHorizontalStopDistance;
         GenuineSteeringPlan approachArm = GenuineClientSteering.Compute(
