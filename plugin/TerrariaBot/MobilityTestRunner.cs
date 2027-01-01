@@ -1636,16 +1636,21 @@ internal static class MobilityTestRunner
                     currentCenterY: footYBeforeUpdate - player.height * 0.5f,
                     targetCenterY: waypointCenterY,
                     horizontalDelta: activeWaypoint.CenterX - centerXBeforeUpdate);
-            bool expectedSupportLoss = activeWaypoint.MoveKind is
-                SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or
-                SurfaceMoveKind.DropThrough or SurfaceMoveKind.Climb ||
-                lowerWalkDeparture;
-
+            // Treat support loss as a planned jump only after the original
+            // Player.Update reports actual upward take-off. A held Jump key
+            // while walking off an edge is not a successful jump.
             if (activeWaypoint.MoveKind == SurfaceMoveKind.Jump &&
                 !groundedAfterUpdate &&
+                player.velocity.Y < -0.15f &&
                 (input.Jump || session.SteeringMemory.JumpHeld ||
                  session.SteeringMemory.JumpAirborne))
                 session.JumpFlightObserved = true;
+
+            bool expectedSupportLoss =
+                (activeWaypoint.MoveKind == SurfaceMoveKind.Jump && session.JumpFlightObserved) ||
+                activeWaypoint.MoveKind is SurfaceMoveKind.Fall or
+                    SurfaceMoveKind.DropThrough or SurfaceMoveKind.Climb ||
+                lowerWalkDeparture;
 
             bool unexpectedJumpLanding = GenuineClientSteering.IsUnexpectedJumpLanding(
                 jumpWaypoint: activeWaypoint.MoveKind == SurfaceMoveKind.Jump,

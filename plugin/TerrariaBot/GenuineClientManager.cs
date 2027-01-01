@@ -1130,15 +1130,20 @@ internal static class GenuineClientManager
                     currentCenterY: clientCenterY,
                     targetCenterY: waypointCenterY,
                     horizontalDelta: waypointDx);
-            bool expectedSupportLoss = activeWaypoint.MoveKind is
-                SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or
-                SurfaceMoveKind.DropThrough or SurfaceMoveKind.Climb ||
-                lowerWalkDeparture;
-
+            // A Jump waypoint does not make every support loss expected. Only
+            // an observed upward take-off confirms that the planned jump began;
+            // walking off the edge while Jump is merely requested is a failure.
             if (activeWaypoint.MoveKind == SurfaceMoveKind.Jump &&
                 !groundedNow &&
+                clientVelocityY < -0.15f &&
                 (entry.JumpHeld || entry.JumpAirborne))
                 entry.JumpFlightObserved = true;
+
+            bool expectedSupportLoss =
+                (activeWaypoint.MoveKind == SurfaceMoveKind.Jump && entry.JumpFlightObserved) ||
+                activeWaypoint.MoveKind is SurfaceMoveKind.Fall or
+                    SurfaceMoveKind.DropThrough or SurfaceMoveKind.Climb ||
+                lowerWalkDeparture;
 
             bool unexpectedJumpLanding = GenuineClientSteering.IsUnexpectedJumpLanding(
                 jumpWaypoint: activeWaypoint.MoveKind == SurfaceMoveKind.Jump,

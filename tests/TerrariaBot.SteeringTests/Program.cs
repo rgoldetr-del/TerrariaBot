@@ -931,7 +931,21 @@ internal static class Program
 
         Require(GenuineClientSteering.DetectRecoveryCause(baseline with
             { ExpectedSupportLoss = true }) == GenuineRecoveryCause.None,
-            "planned jump, fall, drop-through or lower-step support loss must not trigger emergency recovery");
+            "planned jump after actual take-off, fall, drop-through or lower-step support loss must not trigger emergency recovery");
+
+        GenuineRecoveryObservation missedJumpTakeoff = baseline with
+        {
+            JumpWaypoint = true,
+            JumpHeld = true,
+            JumpStartedUtc = Epoch,
+            Now = Epoch.AddMilliseconds(100)
+        };
+        Require(GenuineClientSteering.DetectRecoveryCause(missedJumpTakeoff) ==
+                GenuineRecoveryCause.UnexpectedSupportLoss,
+            "a Jump waypoint that walks off support without upward take-off must recover as unexpected support loss, not a completed jump");
+        Require(GenuineClientSteering.DetectRecoveryCause(missedJumpTakeoff with
+            { ExpectedSupportLoss = true, JumpAirborne = true }) == GenuineRecoveryCause.None,
+            "support loss after confirmed upward jump take-off is expected");
 
         Require(GenuineClientSteering.DetectRecoveryCause(baseline with
             { PreviouslyGrounded = false }) == GenuineRecoveryCause.None,

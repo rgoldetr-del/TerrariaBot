@@ -762,6 +762,12 @@ try {
         throw 'Jump planning must credit only acceleration measured over a supported runway and must reach an explicit grounded takeoff waypoint before requesting Jump.'
     }
 
+    if ($manager -notmatch 'clientVelocityY < -0\.15f' -or
+        $mobilityRunner -notmatch 'player\.velocity\.Y < -0\.15f' -or
+        $steeringTests -notmatch 'missedJumpTakeoff') {
+        throw 'A Jump waypoint may classify support loss as expected only after real upward take-off is observed.'
+    }
+
     if ($surfaceNavigator -notmatch 'CalculateBaseJumpHorizontalDistance\(launchHorizontalSpeed, time\)' -or
         $surfaceNavigator -notmatch 'TryFindSupportedRunUpStart' -or
         $surfaceNavigator -notmatch 'SurfaceMoveKind\.RunUpStart' -or
