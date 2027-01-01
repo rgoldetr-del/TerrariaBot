@@ -512,8 +512,15 @@ try {
         throw 'Genuine client movement must execute surface waypoints using live telemetry, speed-gated run-ups, and real directional/jump/drop inputs.'
     }
     if ($steering -notmatch 'ResourceInteractionRangePixels = 80f' -or
-        $needs -notmatch 'GenuineClientSteering\.ResourceInteractionRangePixels' -or
-        $manager -notmatch 'GenuineClientSteering\.ResourceInteractionRangePixels' -or
+        $needs -notmatch 'TileReachMath\.IsInTileInteractionRange' -or
+        $needs -notmatch 'TileReachMath\.GetCenterRangePixels' -or
+        $needs -notmatch 'Player\.tileRangeX' -or
+        $needs -notmatch 'Player\.tileRangeY' -or
+        $manager -notmatch 'TileReachMath\.IsInTileInteractionRange' -or
+        $manager -notmatch 'TileReachMath\.GetCenterRangePixels' -or
+        $manager -notmatch 'Player\.tileRangeX' -or
+        $manager -notmatch 'Player\.tileRangeY' -or
+        $manager -notmatch 'interactionTileBoost: toolTileBoost' -or
         $needs -notmatch 'ShouldInterruptWorkOrder' -or
         $needs -notmatch 'activeOrderThreat' -or
         $steering -notmatch 'MinimumRunUpLaunchSpeed = 2.5f' -or
