@@ -89,6 +89,38 @@ internal static class GenuineClientSteering
     internal const float MinimumRunUpLaunchSpeed = 2.0f;
     internal const float RunUpLaunchTolerancePixels = 6f;
 
+    // A descending player can be caught by a solid tile's corner during
+    // Terraria's combined horizontal/vertical collision resolution. Bound the
+    // extra contact window to four frames of the actual horizontal speed cap;
+    // never apply it to one-way platforms or non-solid landing surfaces.
+    internal static float GetSolidEdgeLandingSweepAllowance(
+        float maximumHorizontalSpeed,
+        bool solidSupport)
+    {
+        if (!solidSupport || !float.IsFinite(maximumHorizontalSpeed) ||
+            maximumHorizontalSpeed <= 0f)
+            return 0f;
+
+        return Math.Min(12f, maximumHorizontalSpeed * 4f);
+    }
+
+    internal static bool CanReachJumpLanding(
+        float availableHorizontalDistance,
+        float requiredHorizontalDistance,
+        float diagonalLandingAllowance)
+    {
+        if (!float.IsFinite(availableHorizontalDistance) ||
+            !float.IsFinite(requiredHorizontalDistance) ||
+            !float.IsFinite(diagonalLandingAllowance) ||
+            availableHorizontalDistance < 0f ||
+            requiredHorizontalDistance < 0f ||
+            diagonalLandingAllowance < 0f)
+            return false;
+
+        return requiredHorizontalDistance <=
+            availableHorizontalDistance + diagonalLandingAllowance + 0.01f;
+    }
+
     internal static float CalculateRunDistance(
         float initialSpeed,
         float frames,
