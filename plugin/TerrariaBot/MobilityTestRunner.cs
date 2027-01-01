@@ -2147,11 +2147,20 @@ internal static class MobilityTestRunner
                 grounded, centerY, targetCenterY, dx);
         bool walkingDownStep = GenuineClientSteering.ShouldWalkOffSupportForLowerWalkWaypoint(
             waypoint.MoveKind == SurfaceMoveKind.Walk, grounded, centerY, targetCenterY, dx);
+        float verticalDelta = targetCenterY - centerY;
+        bool jumpWaypoint = waypoint.MoveKind == SurfaceMoveKind.Jump;
         float stopDistance = walkingOffEdge || walkingDownStep
             ? 0f
-            : GenuineClientSteering.GetWaypointSteeringStopDistance(
-                baseStopDistance, dx, player.velocity.X, arrivalTolerance,
-                targetCenterY - centerY, player.velocity.Y);
+            : jumpWaypoint
+                ? GenuineClientSteering.GetWaypointSteeringStopDistance(
+                    baseStopDistance, dx, player.velocity.X, arrivalTolerance,
+                    verticalDelta, player.velocity.Y)
+                : GenuineClientSteering.GetWaypointBrakingStopDistance(
+                    baseStopDistance, dx, player.velocity.X, arrivalTolerance);
+        int horizontalDirectionOverride = jumpWaypoint
+            ? GenuineClientSteering.GetJumpLandingCounterSteerDirection(
+                dx, player.velocity.X, verticalDelta, player.velocity.Y)
+            : 0;
 
         bool jumpEligible = grounded ||
             (waypoint.MoveKind == SurfaceMoveKind.Jump &&
@@ -2165,7 +2174,8 @@ internal static class MobilityTestRunner
             ScenarioTime(session),
             session.SteeringMemory,
             jumpRequested,
-            jumpEligible);
+            jumpEligible,
+            horizontalDirectionOverride);
 
         session.SteeringMemory = plan.Memory;
         return plan.Input;
