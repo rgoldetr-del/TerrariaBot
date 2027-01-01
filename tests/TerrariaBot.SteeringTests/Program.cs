@@ -26,6 +26,7 @@ internal static class Program
             ("jump safety timeout", TestJumpSafetyTimeout),
             ("run-up launch window", TestRunUpLaunchWindow),
             ("supported run-up speed and cap", TestRunUpSpeedSaturation),
+            ("run-up start waits for grounded supported stance", TestRunUpStartWaypoint),
             ("takeoff waypoint waits for grounded stance", TestTakeoffWaypoint),
             ("jump reach includes acceleration after run-up", TestJumpReachEnvelope),
             ("run-up overshoot correction", TestRunUpOvershootCorrection),
@@ -562,6 +563,18 @@ internal static class Program
         Require(oneTile < 2f, "one tile cannot be credited with the 2px/tick launch threshold");
         Require(twoTiles >= 2f && twoTiles < 3f, "two tiles must credit only the speed actually reached");
         Require(longRun == 3f && longerRun == 3f, "additional runway after the vanilla cap must not add speed");
+    }
+
+    private static void TestRunUpStartWaypoint()
+    {
+        Require(GenuineClientSteering.IsRunUpStartReady(4f, 0f, grounded: true),
+            "a grounded player may begin the run-up inside the start marker");
+        Require(!GenuineClientSteering.IsRunUpStartReady(12f, 0f, grounded: true),
+            "the run-up must begin at its supported start marker");
+        Require(!GenuineClientSteering.IsRunUpStartReady(0f, 0f, grounded: false),
+            "the run-up cannot begin while airborne");
+        Require(!GenuineClientSteering.IsRunUpStartReady(0f, 9f, grounded: true),
+            "the run-up start marker must match the support height");
     }
 
     private static void TestTakeoffWaypoint()

@@ -9,6 +9,7 @@ namespace FakePlayer;
 internal enum SurfaceMoveKind : byte
 {
     Walk,
+    RunUpStart,
     RunUp,
     Takeoff,
     Jump,
@@ -805,41 +806,33 @@ internal static class SurfaceNavigator
 
         float totalDx = to.X - from.X;
         int runUpDirection = Math.Sign(totalDx);
-        float runUp = from.Rope ? 0f : CalculateRunUpDistance(from, to);
+        float requestedRunUp = from.Rope ? 0f : CalculateRunUpDistance(from, to);
         Node launch = from;
+        Node runUpStart = from;
+        float runUp = 0f;
         float initialHorizontalSpeed = Math.Clamp(
             Math.Max(0f, liveVelocityX * runUpDirection),
             0f, RunSpeedEnvelope);
         float launchHorizontalSpeed = initialHorizontalSpeed;
 
         string runUpFallback = string.Empty;
-        if (runUp > 0f)
+        if (requestedRunUp > 0f)
         {
-            // Sloped surfaces are valid run-up corridors. Follow their actual
-            // support contour instead of pretending the launch stays at the
-            // source foot height; the old flat CanWalk probe rejected these.
-            float launchOffset = CalculateEarliestRunUpLaunchOffset(
-                runUp, initialHorizontalSpeed);
-            if (!TryBuildSupportedRunUpPose(
-                player, map, from, runUpDirection, launchOffset,
-                out launch, out string runUpRejection))
+            // Run-up happens on the safe surface BEHIND the take-off node.
+            // Never move the launch pose forward into the gap to manufacture
+            // distance. Search shorter supported corridors when the full
+            // preferred runway does not fit the actual terrain.
+            if (TryFindSupportedRunUpStart(
+                player, map, from, runUpDirection, requestedRunUp,
+                out runUpStart, out runUp))
             {
-                // Credit no speed if any part of the acceleration corridor is
-                // unsupported or obstructed; retry from the actual source pose.
-                float markerX = from.X + runUpDirection * runUp;
-                runUpFallback =
-                    $"run-up unavailable at marker x={markerX:0.0} ({runUpRejection})";
-                runUp = 0f;
-                launch = from;
+                launchHorizontalSpeed = GenuineClientSteering.CalculateRunSpeedAfterDistance(
+                    initialHorizontalSpeed, BaseRunAcceleration,
+                    RunSpeedEnvelope, runUp);
             }
             else
             {
-                // Only discrete vanilla acceleration over the validated
-                // runway contributes launch speed; the speed cap prevents
-                // excess runway from increasing the jump envelope.
-                launchHorizontalSpeed = GenuineClientSteering.CalculateRunSpeedAfterDistance(
-                    initialHorizontalSpeed, BaseRunAcceleration,
-                    RunSpeedEnvelope, launchOffset);
+                runUpFallback = "run-up unavailable behind take-off stance";
             }
         }
 
@@ -900,7 +893,7 @@ internal static class SurfaceNavigator
 
             float horizontalProgress = Math.Min(
                 flightDistance,
-                CalculateBaseJumpHorizontalDistance(initialHorizontalSpeed, time));
+                CalculateBaseJumpHorizontalDistance(launchHorizontalSpeed, time));
             float x = launch.X + direction * horizontalProgress;
             float footY = launch.FootY - upwardDisplacement;
 
@@ -1603,6 +1596,35 @@ internal static class SurfaceNavigator
         return horizontal >= 72f ? MaximumRunUpDistance : 0f;
     }
 
+    private static bool TryFindSupportedRunUpStart(
+        Player player,
+        NavigationMap map,
+        Node takeoff,
+        int launchDirection,
+        float maximumDistance,
+        out Node runUpStart,
+        out float supportedDistance)
+    {
+        runUpStart = takeoff;
+        supportedDistance = 0f;
+        if (launchDirection == 0 || maximumDistance < 4f)
+            return false;
+
+        for (float distance = maximumDistance; distance >= 4f; distance -= 4f)
+        {
+            if (!TryBuildSupportedRunUpPose(
+                player, map, takeoff, -launchDirection, distance,
+                out Node candidate, out _))
+                continue;
+
+            runUpStart = candidate;
+            supportedDistance = distance;
+            return true;
+        }
+
+        return false;
+    }
+
     private static bool TryBuildSupportedRunUpPose(
         Player player,
         NavigationMap map,
@@ -1699,17 +1721,15 @@ internal static class SurfaceNavigator
                 if (runUp > 0f)
                 {
                     int direction = Math.Sign(current.node.X - current.source.X);
-                    float liveSpeed = current.sourceIndex == 0
-                        ? Math.Clamp(Math.Max(0f, initialVelocityX * direction), 0f, RunSpeedEnvelope)
-                        : 0f;
-                    float launchOffset = CalculateEarliestRunUpLaunchOffset(runUp, liveSpeed);
-                    if (TryBuildSupportedRunUpPose(
-                        player, map, current.source, direction, launchOffset,
-                        out Node launch, out _))
+                    if (TryFindSupportedRunUpStart(
+                        player, map, current.source, direction, runUp,
+                        out Node runUpStart, out float supportedDistance))
                     {
                         result.Add(new SurfaceWaypoint(
-                            launch.X, launch.FootY, SurfaceMoveKind.RunUp));
-                        hasRunUpWaypoint = true;
+                            runUpStart.X, runUpStart.FootY, SurfaceMoveKind.RunUpStart));
+                        result.Add(new SurfaceWaypoint(
+                            current.source.X, current.source.FootY, SurfaceMoveKind.RunUp));
+                        hasRunUpWaypoint = supportedDistance > 0f;
                     }
                 }
 

@@ -1207,6 +1207,7 @@ internal static class GenuineClientManager
             float dy = waypoint.FootY - clientFeetY;
             float horizontalTolerance = waypoint.MoveKind switch
             {
+                SurfaceMoveKind.RunUpStart => 6f,
                 SurfaceMoveKind.RunUp => 10f,
                 SurfaceMoveKind.Takeoff => 6f,
                 SurfaceMoveKind.Climb => GenuineClientSteering.ClimbHorizontalArrivalTolerance,
@@ -1228,6 +1229,11 @@ internal static class GenuineClientManager
                 reached = GenuineClientSteering.IsRunUpReady(
                     dx, dy, clientVelocityX, launchDirection, groundedAtWaypoint);
             }
+            else if (waypoint.MoveKind == SurfaceMoveKind.RunUpStart)
+            {
+                reached = GenuineClientSteering.IsRunUpStartReady(
+                    dx, dy, groundedAtWaypoint);
+            }
             else if (waypoint.MoveKind == SurfaceMoveKind.Takeoff)
             {
                 reached = GenuineClientSteering.IsTakeoffReady(
@@ -1240,7 +1246,7 @@ internal static class GenuineClientManager
             if (!reached)
                 break;
 
-            if (waypoint.MoveKind is not (SurfaceMoveKind.RunUp or SurfaceMoveKind.Takeoff))
+            if (waypoint.MoveKind is not (SurfaceMoveKind.RunUpStart or SurfaceMoveKind.RunUp or SurfaceMoveKind.Takeoff))
             {
                 string worldKey = NavigationLearning.WorldKey(
                     Main.worldName, Main.maxTilesX, Main.maxTilesY);
@@ -1775,6 +1781,7 @@ internal static class GenuineClientManager
 
         float stopDistance = waypoint.MoveKind switch
         {
+            SurfaceMoveKind.RunUpStart => 2f,
             SurfaceMoveKind.Takeoff => 2f,
             SurfaceMoveKind.Climb => GenuineClientSteering.ClimbHorizontalStopDistance,
             _ => Math.Clamp(horizontalStopDistance, 10f, 18f)
@@ -1945,6 +1952,7 @@ internal static class GenuineClientManager
         float dx = targetX - clientCenterX;
         float arrivalTolerance = moveKind switch
         {
+            SurfaceMoveKind.RunUpStart => 6f,
             SurfaceMoveKind.Takeoff => 6f,
             SurfaceMoveKind.Climb => GenuineClientSteering.ClimbHorizontalArrivalTolerance,
             _ => GenuineClientSteering.WaypointHorizontalArrivalTolerance

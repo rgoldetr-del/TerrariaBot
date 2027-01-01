@@ -760,6 +760,14 @@ try {
         throw 'Jump planning must credit only acceleration measured over a supported runway and must reach an explicit grounded takeoff waypoint before requesting Jump.'
     }
 
+    if ($surfaceNavigator -notmatch 'CalculateBaseJumpHorizontalDistance\(launchHorizontalSpeed, time\)' -or
+        $surfaceNavigator -notmatch 'TryFindSupportedRunUpStart' -or
+        $surfaceNavigator -notmatch 'SurfaceMoveKind\.RunUpStart' -or
+        $manager -notmatch 'GenuineClientSteering\.IsRunUpStartReady' -or
+        $steeringTests -notmatch 'TestRunUpStartWaypoint') {
+        throw 'Jump arc collision sampling must use the same predicted launch speed as the reach envelope, and run-up must be staged on supported ground behind take-off.'
+    }
+
     Write-Host 'Genuine-client architecture check passed: genuine-client movement uses a collision-checked surface graph with walk, run-up, jump, fall, platform drop-through and rope primitives.'
 }
 finally {

@@ -138,6 +138,15 @@ internal static class GenuineClientSteering
         return speed;
     }
 
+    internal static bool IsRunUpStartReady(
+        float deltaX,
+        float footDelta,
+        bool grounded,
+        float horizontalTolerance = 6f)
+        => grounded && float.IsFinite(deltaX) && float.IsFinite(footDelta) &&
+           float.IsFinite(horizontalTolerance) && horizontalTolerance >= 0f &&
+           Math.Abs(deltaX) <= horizontalTolerance && Math.Abs(footDelta) <= 8f;
+
     internal static bool IsTakeoffReady(
         float deltaX,
         float footDelta,
