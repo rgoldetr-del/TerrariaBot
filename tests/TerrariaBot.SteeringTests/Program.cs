@@ -672,25 +672,22 @@ internal static class Program
 
     private static void TestJumpLandingBraking()
     {
-        float descending = GenuineClientSteering.GetWaypointSteeringStopDistance(
+        float deepLanding = GenuineClientSteering.GetWaypointSteeringStopDistance(
             baseStopDistance: 2f,
             deltaX: 70f,
             horizontalVelocity: 3f,
             arrivalTolerance: 14f,
             verticalDelta: 100f,
             verticalVelocity: 2f);
-        Require(descending <= 45.1f,
-            $"a deep landing must not turn time-to-contact into an oversized braking radius: {descending:0.0}px");
-
-        float shallow = GenuineClientSteering.GetWaypointSteeringStopDistance(
+        float shallowLanding = GenuineClientSteering.GetWaypointSteeringStopDistance(
             baseStopDistance: 2f,
             deltaX: 70f,
             horizontalVelocity: 3f,
             arrivalTolerance: 14f,
             verticalDelta: 16f,
             verticalVelocity: 2f);
-        Require(Math.Abs(descending - shallow) < 0.01f,
-            "vertical drop must not change horizontal braking when horizontal speed is identical");
+        Require(deepLanding < 45f && shallowLanding < deepLanding,
+            $"descending jump braking must use the remaining landing window, not a fixed full coast radius: deep={deepLanding:0.0}px shallow={shallowLanding:0.0}px");
 
         float oppositeVelocity = GenuineClientSteering.GetWaypointSteeringStopDistance(
             baseStopDistance: 2f,
@@ -701,35 +698,44 @@ internal static class Program
             verticalVelocity: 2f);
         Require(Math.Abs(oppositeVelocity - 2f) < 0.01f,
             "motion away from the landing target must not create a forward braking radius");
+
+        float ascending = GenuineClientSteering.GetWaypointSteeringStopDistance(
+            baseStopDistance: 2f,
+            deltaX: 40f,
+            horizontalVelocity: 3f,
+            arrivalTolerance: 14f,
+            verticalDelta: 100f,
+            verticalVelocity: -2f);
+        Require(ascending == 45f,
+            "ascending movement must retain the measured full coast envelope until descent begins");
     }
 
     private static void TestJumpLandingApproach()
     {
         Require(GenuineClientSteering.IsJumpLandingPending(64f, 0.2f) &&
                 !GenuineClientSteering.IsJumpLandingPending(64f, -0.2f) &&
-                !GenuineClientSteering.IsJumpLandingPending(8f, 4f),
-            "landing contact is pending only while descending toward a lower platform");
+                GenuineClientSteering.IsJumpLandingPending(8f, 4f) &&
+                !GenuineClientSteering.IsJumpLandingPending(0f, 4f),
+            "landing contact is pending only while descending above the target surface");
 
         float contactApproach = GenuineClientSteering.GetWaypointSteeringStopDistance(
             GenuineClientSteering.JumpHorizontalStopDistance, 20f, 3f,
             GenuineClientSteering.WaypointHorizontalArrivalTolerance, 20f, 4f);
-        Require(contactApproach == 45f,
-            "descent braking must use the measured vanilla horizontal coast distance");
         float distantApproach = GenuineClientSteering.GetWaypointSteeringStopDistance(
             GenuineClientSteering.JumpHorizontalStopDistance, 60f, 3f,
             GenuineClientSteering.WaypointHorizontalArrivalTolerance, 20f, 4f);
-        Require(distantApproach == contactApproach,
-            "the descent braking radius must not inflate with vertical time-to-contact");
+        Require(contactApproach > 0f && contactApproach < 20f &&
+                Math.Abs(distantApproach - contactApproach) < 0.01f,
+            "the controller must predict horizontal coast only until the actual landing-height crossing");
 
-        float stopDistance = GenuineClientSteering.JumpHorizontalStopDistance;
         GenuineSteeringPlan approachArm = GenuineClientSteering.Compute(
-            100f, 114.5f, 0f, stopDistance, grounded: true,
+            100f, 120f, 0f, contactApproach, grounded: false,
             Epoch, EmptyMemory, jumpRequested: false);
         GenuineSteeringPlan approach = GenuineClientSteering.Compute(
-            100f, 114.5f, 0f, stopDistance, grounded: true,
-            Epoch.AddMilliseconds(16), approachArm.Memory, jumpRequested: true);
-        Require(approach.Input.Right && approach.Input.Jump,
-            "a planned jump must keep moving toward a nearby landing point instead of pogoing in place");
+            100f, 120f, 0f, contactApproach, grounded: false,
+            Epoch.AddMilliseconds(16), approachArm.Memory, jumpRequested: false);
+        Require(approach.Input.Right,
+            "when projected passive coast lands short, the player must keep horizontal input");
 
         float ascendingBrake = GenuineClientSteering.GetWaypointBrakingStopDistance(
             GenuineClientSteering.JumpHorizontalStopDistance, 40f, 3f,
@@ -738,7 +744,7 @@ internal static class Program
             100f, 140f, -2f, ascendingBrake, grounded: false,
             Epoch, EmptyMemory, jumpRequested: false);
         Require(ascendingBrake == 45f && !brakeBeforeApex.Input.Right,
-            "horizontal braking must begin during ascent when vanilla coast distance reaches the landing point");
+            "horizontal braking must still begin during ascent when passive coast already reaches the landing point");
 
         float notYetBraking = GenuineClientSteering.GetWaypointBrakingStopDistance(
             GenuineClientSteering.JumpHorizontalStopDistance, 60f, 3f,
@@ -749,14 +755,22 @@ internal static class Program
         Require(notYetBraking == 45f && keepApproaching.Input.Right,
             "the player must keep horizontal input while farther away than the actual coast distance");
 
-        float landedStopDistance = GenuineClientSteering.GetWaypointSteeringStopDistance(
+        int counterSteer = GenuineClientSteering.GetJumpLandingCounterSteerDirection(
+            deltaX: 20f, horizontalVelocity: 3f,
+            verticalDelta: 100f, verticalVelocity: 0.2f);
+        GenuineSteeringPlan overshootBrake = GenuineClientSteering.Compute(
+            100f, 120f, 0.2f, 2f, grounded: false,
+            Epoch, EmptyMemory, jumpRequested: false,
+            horizontalDirectionOverride: counterSteer);
+        Require(counterSteer == -1 && overshootBrake.Input.Left && !overshootBrake.Input.Right,
+            "when passive coast would overshoot the landing edge, the controller must counter-steer");
+
+        float nearContactStop = GenuineClientSteering.GetWaypointSteeringStopDistance(
             GenuineClientSteering.JumpHorizontalStopDistance, 14f, 0f,
             GenuineClientSteering.WaypointHorizontalArrivalTolerance,
             verticalDelta: 8f, verticalVelocity: 4f);
-        Require(landedStopDistance == GenuineClientSteering.GetWaypointBrakingStopDistance(
-                GenuineClientSteering.JumpHorizontalStopDistance, 14f, 0f,
-                GenuineClientSteering.WaypointHorizontalArrivalTolerance),
-            "normal momentum-aware braking must resume inside the landing-height envelope");
+        Require(nearContactStop == GenuineClientSteering.JumpHorizontalStopDistance,
+            "inside the final landing window, the controller must not restore the broad walk-in braking radius");
     }
 
     private static void TestJumpWaypointWalkIn()
