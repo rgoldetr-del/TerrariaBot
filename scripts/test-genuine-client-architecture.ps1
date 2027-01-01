@@ -145,12 +145,12 @@ try {
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
     $clientManager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
     $steeringTests = Get-Content 'tests/TerrariaBot.SteeringTests/Program.cs' -Raw
-    $deployScript = Get-Content 'scripts/update-build-deploy.ps1' -Raw
+    $mobilityTestScript = Get-Content 'scripts/run-bot-mobility-tests.ps1' -Raw
     if ($mobilityRunner -notmatch 'string Status,' -or
         $mobilityRunner -notmatch 'string\? TerminationReason,' -or
         $mobilityRunner -notmatch 'session\.TerminationReason = reason;' -or
-        $deployScript -notmatch '\$null -eq \$abortedReport') {
-        throw 'Mobility terminal reports must preserve the abort reason, and the deploy script must not send a redundant stop after an aborted report.'
+        $mobilityTestScript -notmatch '\$null -eq \$abortedReport') {
+        throw 'Mobility terminal reports must preserve the abort reason, and the separate mobility test runner must not send a redundant stop after an aborted report.'
     }
     if ($mobilityRunner -notmatch 'GenuineClientSteering\.DropThroughPulseDurationTicks' -or
         $mobilityRunner -notmatch 'GenuineClientSteering\.DropThroughCooldownTicks' -or
