@@ -102,7 +102,7 @@ jobs:
             'scripts\build-plugin.ps1',
             'client\ClientAdapter\ClientAdapter.csproj',
             'local\deploy-backups',
-            'git pull',
+            'Invoke-GitChecked -Arguments @("pull"',
             'Copy-Item -LiteralPath $pluginOutput',
             'Copy-Item -LiteralPath $adapterOutput'
           )) {
