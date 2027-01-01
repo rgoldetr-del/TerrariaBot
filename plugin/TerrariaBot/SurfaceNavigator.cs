@@ -143,9 +143,10 @@ internal static class SurfaceNavigator
     // A short but genuinely supported runway can still improve a jump even
     // when it cannot reach the preferred 2px/tick run-up speed gate.
     private const float MinimumSupportedRunUpSpeed = 1.0f;
-    // The real client can lose a few pixels to take-off/landing collision
-    // timing. Keep a small reserve so A* prefers a later, safer launch stance.
-    private const float JumpHorizontalLandingMarginPixels = 8f;
+    // Terraria's player hitbox can land with a one-pixel overlap onto the
+    // destination tile. Model that edge contact instead of requiring the
+    // player's center to reach the middle of the landing stance.
+    private const float LandingEdgeOverlapPixels = 1f;
     private const float MaxFallSpeed = 10f;
     private const float MaxFallFrames = 90f;
     private readonly record struct Node(
@@ -854,7 +855,10 @@ internal static class SurfaceNavigator
             }
         }
 
-        float flightDx = to.X - launch.X;
+        Node landing = TryBuildEdgeLandingNode(player, map, to, Math.Sign(to.X - launch.X), out Node edgeLanding)
+            ? edgeLanding
+            : to;
+        float flightDx = landing.X - launch.X;
         float flightDistance = Math.Abs(flightDx);
         float direction = Math.Sign(flightDx);
         float up = Math.Max(0f, launch.FootY - to.FootY);
@@ -876,12 +880,10 @@ internal static class SurfaceNavigator
             (float)Math.Sqrt(2f * Math.Max(0f, dropAfterApex) / GravityEnvelope);
         float availableHorizontalDistance =
             CalculateBaseJumpHorizontalDistance(launchHorizontalSpeed, landingTime + 1f);
-        float safeHorizontalDistance = Math.Max(0f,
-            availableHorizontalDistance - JumpHorizontalLandingMarginPixels);
-        if (flightDistance > safeHorizontalDistance + 0.01f)
+        if (flightDistance > availableHorizontalDistance + 0.01f)
         {
             rejection = (runUpFallback.Length == 0 ? string.Empty : runUpFallback + "; ") +
-                $"horizontal reach {safeHorizontalDistance:0.0}px (raw={availableHorizontalDistance:0.0}, margin={JumpHorizontalLandingMarginPixels:0.0}) < required {flightDistance:0.0}px (launch={launch.X:0.0}, target={to.X:0.0}, runUp={runUp:0.0}, speed={launchHorizontalSpeed:0.00})";
+                $"horizontal reach {availableHorizontalDistance:0.0}px < required {flightDistance:0.0}px (edgeLanding={landing.X:0.0}, node={to.X:0.0}, overlap={LandingEdgeOverlapPixels:0.0}px, launch={launch.X:0.0}, runUp={runUp:0.0}, speed={launchHorizontalSpeed:0.00})";
             return false;
         }
 
@@ -938,8 +940,8 @@ internal static class SurfaceNavigator
             }
             else if (i > samples * 0.86f)
             {
-                supportX = to.SupportX;
-                supportY = to.SupportY;
+                supportX = landing.SupportX;
+                supportY = landing.SupportY;
             }
 
             if (!PoseClear(player, map, x, footY, supportX, supportY))
@@ -957,16 +959,16 @@ internal static class SurfaceNavigator
                 rejection = runUpFallback + "; direct jump rejected: " + rejection;
             return false;
         }
-        if (!HasStableSupport(player, map, to))
+        if (!HasStableSupport(player, map, landing))
         {
-            rejection = $"target x={to.X:0.0} foot={to.FootY:0.0} has no stable support";
+            rejection = $"landing x={landing.X:0.0} foot={landing.FootY:0.0} has no stable support";
             if (runUpFallback.Length > 0)
                 rejection = runUpFallback + "; direct jump rejected: " + rejection;
             return false;
         }
-        if (!PoseClear(player, map, to.X, to.FootY, to.SupportX, to.SupportY))
+        if (!PoseClear(player, map, landing.X, landing.FootY, landing.SupportX, landing.SupportY))
         {
-            rejection = $"target x={to.X:0.0} foot={to.FootY:0.0} is not pose-clear";
+            rejection = $"landing x={landing.X:0.0} foot={landing.FootY:0.0} is not pose-clear";
             return false;
         }
 
@@ -978,13 +980,13 @@ internal static class SurfaceNavigator
         // beyond narrow obstacle lips without changing the vanilla jump physics.
         if (Math.Abs(totalDx) > 0.01f)
         {
-            float approachProbeX = to.X -
+            float approachProbeX = landing.X -
                 Math.Sign(totalDx) * JumpLandingBacktrackProbePixels;
             if (!PoseClear(
-                player, map, approachProbeX, to.FootY,
-                to.SupportX, to.SupportY))
+                player, map, approachProbeX, landing.FootY,
+                landing.SupportX, landing.SupportY))
             {
-                rejection = $"landing at x={to.X:0.0} has less than " +
+                rejection = $"landing at x={landing.X:0.0} has less than " +
                     $"{JumpLandingBacktrackProbePixels:0}px approach clearance";
                 return false;
             }
@@ -1425,21 +1427,67 @@ internal static class SurfaceNavigator
         return float.IsFinite(highest) ? highest : candidateFootY;
     }
 
+    private static bool TryBuildEdgeLandingNode(
+        Player player,
+        NavigationMap map,
+        Node target,
+        float direction,
+        out Node landing)
+    {
+        landing = target;
+        if (direction == 0f || target.Rope || target.Slope ||
+            target.SupportX < 0 || target.SupportY < 0)
+            return false;
+
+        NavigationTile support = map.Get(target.SupportX, target.SupportY);
+        float localContactX = direction > 0f ? 0.5f : 15.5f;
+        if (!TryGetSurfaceOffset(support, localContactX,
+            out float surfaceOffset, out _, out bool slope) || slope)
+            return false;
+
+        float supportTop = target.SupportY * 16f + surfaceOffset;
+        if (Math.Abs(supportTop - target.FootY) > 2f)
+            return false;
+
+        float supportEdgeX = direction > 0f
+            ? target.SupportX * 16f
+            : (target.SupportX + 1) * 16f;
+        float centerX = direction > 0f
+            ? supportEdgeX - player.width * 0.5f + LandingEdgeOverlapPixels
+            : supportEdgeX + player.width * 0.5f - LandingEdgeOverlapPixels;
+        var candidate = new Node(centerX, target.FootY,
+            target.SupportX, target.SupportY, target.Platform,
+            false, false, EdgeSupport: true);
+        if (!HasStableSupport(player, map, candidate) ||
+            !PoseClear(player, map, candidate.X, candidate.FootY,
+                candidate.SupportX, candidate.SupportY))
+            return false;
+
+        landing = candidate;
+        return true;
+    }
+
     private static bool HasStableSupport(Player player, NavigationMap map, Node node)
     {
         if (node.Rope)
             return true;
 
-        float left = node.X - player.width * 0.5f + 3f;
-        float center = node.X;
-        float right = node.X + player.width * 0.5f - 3f;
+        float left = node.X - player.width * 0.5f;
+        float right = node.X + player.width * 0.5f;
+        Span<float> samples = stackalloc float[5]
+        {
+            left + 0.5f,
+            left + 3f,
+            node.X,
+            right - 3f,
+            right - 0.5f
+        };
         int supported = 0;
         bool slopeSupport = false;
 
-        for (int sampleIndex = 0; sampleIndex < 3; sampleIndex++)
+        for (int sampleIndex = 0; sampleIndex < samples.Length; sampleIndex++)
         {
-            float sampleX = sampleIndex == 0 ? left :
-                sampleIndex == 1 ? center : right;
+            float sampleX = samples[sampleIndex];
             int minTileX = (int)Math.Floor(sampleX / 16f);
             int minTileY = (int)Math.Floor((node.FootY - 18f) / 16f);
             int maxTileY = (int)Math.Floor((node.FootY + 4f) / 16f);

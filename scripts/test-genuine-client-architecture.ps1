@@ -185,10 +185,10 @@ try {
         throw "Expected 82 vanilla mobility scenarios (77 existing cases + five horizontal-gap/runway regressions), found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
-        'M080-seven-tile-gap-short-approach',
-        'M081-seven-tile-gap-medium-runway',
-        'M082-seven-tile-gap-long-runway',
-        'M083-ten-tile-gap-unreachable',
+        'M080-ten-tile-gap-short-approach',
+        'M081-ten-tile-gap-medium-runway',
+        'M082-ten-tile-gap-long-runway',
+        'M083-ten-tile-gap-with-forward-momentum',
         'M084-eleven-tile-gap-unreachable'
     )) {
         if ($mobilityRunner -notmatch [regex]::Escape($requiredScenario)) {
@@ -590,8 +590,11 @@ try {
         $surfaceNavigator -notmatch 'node.EdgeSupport \|\| slopeSupport' -or
         $surfaceNavigator -notmatch 'horizontal < 48f && rise < 64f' -or
         $surfaceNavigator -notmatch 'MinimumSupportedRunUpSpeed = 1.0f' -or
-        $surfaceNavigator -notmatch 'JumpHorizontalLandingMarginPixels = 8f' -or
-        $surfaceNavigator -notmatch 'flightDistance > safeHorizontalDistance' -or
+        $surfaceNavigator -notmatch 'LandingEdgeOverlapPixels = 1f' -or
+        $surfaceNavigator -notmatch 'TryBuildEdgeLandingNode' -or
+        $surfaceNavigator -notmatch 'left \+ 0.5f' -or
+        $surfaceNavigator -notmatch 'right - 0.5f' -or
+        $surfaceNavigator -notmatch 'flightDistance > availableHorizontalDistance' -or
         $surfaceNavigator -notmatch 'SurfaceMoveKind.RunUp, plannedLaunchSpeed' -or
         $surfaceNavigator -notmatch 'internal static bool IsPlayerOnRope\(' -or
         $manager -match 'HasObstacleAhead|CompactRoute|JumpPulseUntilUtc|ClimbTargetY|ClimbStartY' -or
