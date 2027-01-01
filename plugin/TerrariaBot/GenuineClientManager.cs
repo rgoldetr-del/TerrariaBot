@@ -809,11 +809,19 @@ internal static class GenuineClientManager
                 }
                 else
                 {
-                    float dx = order.X * 16f + 8f - clientCenterX;
-                    float dy = order.Y * 16f + 8f - clientCenterY;
-                    bool inReach =
-                        Math.Abs(dx) <= GenuineClientSteering.ResourceInteractionRangePixels &&
-                        Math.Abs(dy) <= GenuineClientSteering.ResourceInteractionRangePixels;
+                    int toolTileBoost = 0;
+                    if (body.inventory != null && toolSlot < body.inventory.Length)
+                    {
+                        Item? gatherTool = body.inventory[toolSlot];
+                        if (gatherTool != null && !gatherTool.IsAir)
+                            toolTileBoost = gatherTool.tileBoost;
+                    }
+
+                    bool inReach = TileReachMath.IsInTileInteractionRange(
+                        clientX, clientY, body.width, body.height,
+                        order.X, order.Y,
+                        Player.tileRangeX, Player.tileRangeY,
+                        toolTileBoost);
                     if (inReach)
                     {
                         entry.HasGroundedSample = false;
@@ -824,7 +832,8 @@ internal static class GenuineClientManager
                         entry, body, clientX, clientY, clientVelocityX, clientVelocityY,
                         "gather", new Microsoft.Xna.Framework.Point(order.X, order.Y),
                         approach: true, horizontalStopDistance: 88f,
-                        now, out routeInput, out _);
+                        now, out routeInput, out _,
+                        interactionTileBoost: toolTileBoost);
                     bool terminalBlock = !inReach && entry.RouteTerminalFailure;
                     done = terminalBlock;
                     input = inReach || terminalBlock ? default : routeOk ? routeInput : default;
@@ -900,7 +909,8 @@ internal static class GenuineClientManager
         float horizontalStopDistance,
         DateTime now,
         out AdapterInput input,
-        out bool arrived)
+        out bool arrived,
+        int interactionTileBoost = 0)
     {
         input = default;
         arrived = false;
@@ -909,6 +919,7 @@ internal static class GenuineClientManager
             kind = "recovery";
             target = entry.RecoveryGoal;
             approach = false;
+            interactionTileBoost = 0;
             horizontalStopDistance = 20f;
         }
 
@@ -932,14 +943,16 @@ internal static class GenuineClientManager
             entry.LastRecoveryCause = GenuineRecoveryCause.None;
             entry.RouteTerminalFailure = false;
             PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
-                kind, target, approach, now);
+                kind, target, approach, now,
+                    interactionTileBoost: interactionTileBoost);
         }
         else if (!entry.RouteTerminalFailure &&
                  entry.Route == null &&
                  now.Ticks - entry.RouteLastPlanUtcTicks > TimeSpan.FromSeconds(2).Ticks)
         {
             PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
-                kind, target, approach, now);
+                kind, target, approach, now,
+                    interactionTileBoost: interactionTileBoost);
         }
 
         if (entry.RouteTerminalFailure || entry.Route == null)
@@ -965,7 +978,8 @@ internal static class GenuineClientManager
             {
                 Plugin.Log($"[genuine-client] navigation terrain changed; replanning name='{entry.Name}' kind='{kind}' target=({target.X},{target.Y})");
                 PlanRoute(entry, player, clientX, clientY,
-                    clientVelocityX, clientVelocityY, kind, target, approach, now);
+                    clientVelocityX, clientVelocityY, kind, target, approach, now,
+                    interactionTileBoost: interactionTileBoost);
                 if (entry.RouteTerminalFailure || entry.Route == null)
                 {
                     if (!entry.RecoveryGoalActive &&
@@ -1177,12 +1191,21 @@ internal static class GenuineClientManager
 
             float targetX = target.X * 16f + 8f;
             float targetY = target.Y * 16f + 8f;
-            float rangeX = approach
-                ? GenuineClientSteering.ResourceInteractionRangePixels
-                : kind == "fight" ? 420f : 28f;
-            float rangeY = approach
-                ? GenuineClientSteering.ResourceInteractionRangePixels
-                : kind == "fight" ? 280f : 40f;
+            float rangeX;
+            float rangeY;
+            if (approach)
+            {
+                TileReachMath.GetCenterRangePixels(
+                    player.width, player.height,
+                    Player.tileRangeX, Player.tileRangeY,
+                    interactionTileBoost,
+                    out rangeX, out rangeY);
+            }
+            else
+            {
+                rangeX = kind == "fight" ? 420f : 28f;
+                rangeY = kind == "fight" ? 280f : 40f;
+            }
             arrived = Math.Abs(targetX - clientCenterX) <= rangeX &&
                       Math.Abs(targetY - clientCenterY) <= rangeY;
 
@@ -1207,7 +1230,8 @@ internal static class GenuineClientManager
                 // A segmented long-distance route is replanned immediately from
                 // the newly observed client pose; do not pause at every segment end.
                 PlanRoute(entry, player, clientX, clientY, clientVelocityX, clientVelocityY,
-                    kind, target, approach, now);
+                    kind, target, approach, now,
+                    interactionTileBoost: interactionTileBoost);
             }
 
             if (entry.Route != null && entry.RouteIndex < entry.Route.Count)
@@ -1667,18 +1691,28 @@ internal static class GenuineClientManager
         Microsoft.Xna.Framework.Point target,
         bool approach,
         DateTime now,
-        SurfaceRouteResult? precomputedResult = null)
+        SurfaceRouteResult? precomputedResult = null,
+        int interactionTileBoost = 0)
     {
         float clientCenterX = clientX + player.width * 0.5f;
         float clientCenterY = clientY + player.height * 0.5f;
         int startX = (int)Math.Floor(clientCenterX / 16f);
         int startY = (int)Math.Floor(clientCenterY / 16f);
-        float rangeX = approach
-            ? GenuineClientSteering.ResourceInteractionRangePixels
-            : kind == "fight" ? 420f : 28f;
-        float rangeY = approach
-            ? GenuineClientSteering.ResourceInteractionRangePixels
-            : kind == "fight" ? 280f : 40f;
+        float rangeX;
+        float rangeY;
+        if (approach)
+        {
+            TileReachMath.GetCenterRangePixels(
+                player.width, player.height,
+                Player.tileRangeX, Player.tileRangeY,
+                interactionTileBoost,
+                out rangeX, out rangeY);
+        }
+        else
+        {
+            rangeX = kind == "fight" ? 420f : 28f;
+            rangeY = kind == "fight" ? 280f : 40f;
+        }
 
         SurfaceRouteResult? result;
         string routeDiagnostic;
