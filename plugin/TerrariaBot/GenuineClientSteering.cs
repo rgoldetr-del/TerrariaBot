@@ -221,7 +221,6 @@ internal static class GenuineClientSteering
     // player will intersect the planned landing height; it never changes Player.Update.
     private const float EstimatedVerticalGravityPerTick = 0.3f;
     private const float JumpLandingOvershootAllowancePixels = 8f;
-    private const float JumpLandingPredictionSafetyPixels = 1f;
     internal const int MaxRoutePlanFailures = 3;
     internal const int MaxStuckRouteReplans = 4;
     internal static readonly TimeSpan FailedJumpTakeoffTimeout = TimeSpan.FromMilliseconds(450);
@@ -968,8 +967,8 @@ internal static class GenuineClientSteering
             return brakingDistance;
 
         float gap = Math.Abs(deltaX);
-        if (coastToLanding < gap - JumpLandingPredictionSafetyPixels)
-            return Math.Max(baseStopDistance, coastToLanding - JumpLandingPredictionSafetyPixels);
+        if (coastToLanding < gap)
+            return Math.Max(baseStopDistance, coastToLanding);
 
         // Within the collision-safe landing envelope, release directional input.
         // A small overshoot is intentionally allowed: the graph target already
