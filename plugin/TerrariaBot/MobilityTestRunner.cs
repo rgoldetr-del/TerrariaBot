@@ -2115,6 +2115,7 @@ internal static class MobilityTestRunner
         {
             SurfaceMoveKind.RunUpStart or SurfaceMoveKind.Takeoff => 2f,
             SurfaceMoveKind.Climb => GenuineClientSteering.ClimbHorizontalStopDistance,
+            SurfaceMoveKind.Jump => GenuineClientSteering.JumpHorizontalStopDistance,
             _ => 16f
         };
         float arrivalTolerance = waypoint.MoveKind switch
@@ -2139,7 +2140,7 @@ internal static class MobilityTestRunner
             ? 0f
             : GenuineClientSteering.GetWaypointSteeringStopDistance(
                 baseStopDistance, dx, player.velocity.X, arrivalTolerance,
-                landingPending);
+                targetCenterY - centerY, player.velocity.Y);
 
         bool jumpEligible = grounded ||
             (waypoint.MoveKind == SurfaceMoveKind.Jump &&
