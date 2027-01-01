@@ -80,6 +80,8 @@ $script:LlmHealthReady = $false
 $script:NextLlmHealthCheckUtc = [DateTime]::MinValue
 $script:NextTaskRefreshUtc = [DateTime]::MinValue
 $script:LastLogViewerKey = ''
+$script:DevelopmentSliderDirty = $false
+$script:ApplyingDevelopmentSliderResponse = $false
 
 function Write-PanelDiagnostic {
     param([string]$Message)
@@ -560,17 +562,25 @@ function Update-DevelopmentSliderFromResponse {
         $valueText = $rawLine.Substring($markerIndex + 'DEVELOPMENT|'.Length).Trim()
         if ($valueText -match '^(?<value>\d{1,3})') {
             $value = [Math]::Max(0, [Math]::Min(100, [int]$Matches.value))
-            if ($script:DevelopmentTrackBar) {
-                $script:DevelopmentTrackBar.Value = $value
+            if ($script:DevelopmentTrackBar -and
+                (-not $script:DevelopmentSliderDirty -or $script:DevelopmentTrackBar.Value -eq $value)) {
+                $script:DevelopmentSliderDirty = $false
+                $script:ApplyingDevelopmentSliderResponse = $true
+                try { $script:DevelopmentTrackBar.Value = $value }
+                finally { $script:ApplyingDevelopmentSliderResponse = $false }
                 Update-DevelopmentSliderLabel
+                $script:TaskStatusLabel.Text = "Автономное развитие: $value%"
             }
-            $script:TaskStatusLabel.Text = "Автономное развитие: $value%"
+            elseif ($script:DevelopmentSliderDirty) {
+                $script:TaskStatusLabel.Text = "Не применено: $($script:DevelopmentTrackBar.Value)% · нажми «Применить»."
+            }
             return
         }
     }
-    $script:TaskStatusLabel.Text = 'Сервер не вернул значение развития.'
+    if (-not $script:DevelopmentSliderDirty) {
+        $script:TaskStatusLabel.Text = 'Сервер не вернул значение развития.'
+    }
 }
-
 function Update-LogViewer {
     if (-not $script:LogBox -or -not $script:LogSource) { return }
     $selected = [string]$script:LogSource.SelectedItem
@@ -2063,9 +2073,16 @@ $tabs.Add_SelectedIndexChanged({
     }
     elseif ($tabs.SelectedTab -eq $logsPage) { $script:LastLogViewerKey = ''; Update-LogViewer }
 })
-$script:DevelopmentTrackBar.Add_ValueChanged({ Update-DevelopmentSliderLabel })
+$script:DevelopmentTrackBar.Add_ValueChanged({
+    Update-DevelopmentSliderLabel
+    if (-not $script:ApplyingDevelopmentSliderResponse) {
+        $script:DevelopmentSliderDirty = $true
+        $script:TaskStatusLabel.Text = "Не применено: $($script:DevelopmentTrackBar.Value)% · нажми «Применить»."
+    }
+})
 $applyDevelopmentButton.Add_Click({
     $percent = [int]$script:DevelopmentTrackBar.Value
+    $script:DevelopmentSliderDirty = $true
     $script:TaskStatusLabel.Text = "Применяю развитие: $percent%..."
     [void](Send-ServerCommand ("bot development " + $percent) 'development')
 })
