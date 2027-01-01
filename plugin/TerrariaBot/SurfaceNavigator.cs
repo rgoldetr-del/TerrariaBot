@@ -143,10 +143,11 @@ internal static class SurfaceNavigator
     // A short but genuinely supported runway can still improve a jump even
     // when it cannot reach the preferred 2px/tick run-up speed gate.
     private const float MinimumSupportedRunUpSpeed = 1.0f;
-    // Terraria's player hitbox can land with a one-pixel overlap onto the
-    // destination tile. Model that edge contact instead of requiring the
-    // player's center to reach the middle of the landing stance.
-    private const float LandingEdgeOverlapPixels = 6f;
+    // Terraria collision accepts a genuine one-pixel AABB overlap at the
+    // landing edge. Requiring a wider overlap shortens the validated jump range
+    // and incorrectly rejects the vanilla ten-tile gap. EdgeSupport still
+    // requires an actual support sample and PoseClear still rejects body contact.
+    private const float LandingEdgeOverlapPixels = 1f;
     private const float MaxFallSpeed = 10f;
     private const float MaxFallFrames = 90f;
     private readonly record struct Node(
