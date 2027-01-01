@@ -35,6 +35,7 @@ internal static class Program
             ("jump landing preserves horizontal approach", TestJumpLandingApproach),
             ("unexpected higher landing triggers route replan", TestUnexpectedJumpLandingReplan),
             ("jump landing transitions to horizontal walk-in", TestJumpWaypointWalkIn),
+            ("grounded upward Walk waypoints approach the step", TestWalkStepUpApproach),
             ("rope exit clears the platform lip", TestClimbExitClearance),
             ("rope contact approach envelope", TestRopeContactApproach),
             ("route terminal waypoint arrival envelope", TestRouteTerminalRange),
@@ -739,6 +740,21 @@ internal static class Program
         Require(!GenuineClientSteering.ShouldRequestWaypointJump(
                 jumpWaypoint: false, grounded: true, deltaX: 48f, deltaY: 0f),
             "non-jump waypoints must never request Jump");
+    }
+
+    private static void TestWalkStepUpApproach()
+    {
+        float upward = GenuineClientSteering.GetWalkWaypointStopDistance(
+            defaultStopDistance: 16f, grounded: true, targetFootDelta: -16f);
+        float level = GenuineClientSteering.GetWalkWaypointStopDistance(
+            defaultStopDistance: 16f, grounded: true, targetFootDelta: 0f);
+        float airborne = GenuineClientSteering.GetWalkWaypointStopDistance(
+            defaultStopDistance: 16f, grounded: false, targetFootDelta: -16f);
+
+        Require(upward == GenuineClientSteering.StepUpHorizontalStopDistance,
+            "a grounded player must keep approaching an upward Walk waypoint until Terraria can step onto it");
+        Require(level == 16f && airborne == 16f,
+            "ordinary level walking and airborne movement must retain the normal stop band");
     }
 
     private static void TestClimbExitClearance()
