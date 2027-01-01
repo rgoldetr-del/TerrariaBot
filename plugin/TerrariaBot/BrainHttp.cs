@@ -82,8 +82,7 @@ internal static class BrainHttp
         for (int i = 0; i < source.Length; i++)
         {
             var npc = source[i];
-            if (npc == null || !npc.active || npc.life <= 0 || npc.damage <= 0 ||
-                npc.friendly || npc.townNPC || npc.catchItem > 0)
+            if (!NeedsDriver.IsValidCombatNpc(npc))
                 continue;
 
             float x = npc.position.X;
