@@ -422,8 +422,11 @@ try {
     $manualRoute = Get-Content 'plugin/TerrariaBot/ManualRouteRunner.cs' -Raw
     if ($needs -notmatch 'FindSurfaceRouteToTile' -or
         $needs -notmatch 'NavigationBlockedUntilTicks' -or
-        $needs -notmatch 'NavigationBlockedBackoffTicks = 60 \* 60' -or
+        $needs -notmatch 'NavigationBlockedBackoffTicks = 15 \* 60' -or
         $needs -notmatch 'MarkNavigationBlocked' -or
+        $needs -notmatch 'ClearNavigationBlocked' -or
+        $needs -notmatch 'IsValidCombatNpc\(NPC\? npc\)' -or
+        $needs -notmatch '!npc\.SpawnedFromStatue' -or
         $needs -notmatch 'IsNavigationTargetBlocked' -or
         $needs -notmatch 'Where\(c => !IsNavigationTargetBlocked\(name, c\.X, c\.Y\)\)' -or
         $needs -notmatch 'SurfaceNavigator\.FindRoute' -or
