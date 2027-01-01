@@ -509,10 +509,12 @@ internal static class Program
 
     private static void TestRunUpLaunchWindow()
     {
-        Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, 2.0f, 1, grounded: true),
-            "a run-up below the launch-speed threshold must not launch");
+        Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, 1.9f, 1, grounded: true),
+            "a run-up below the 2.0 px/tick launch-speed threshold must not launch");
+        Require(GenuineClientSteering.IsRunUpReady(8f, 0f, 2.0f, 1, grounded: true),
+            "a short supported run-up may launch at the validated 2.0 px/tick threshold");
         Require(GenuineClientSteering.IsRunUpReady(8f, 0f, 2.6f, 1, grounded: true),
-            "a rightward run-up may launch inside the take-off window at sufficient speed");
+            "a faster rightward run-up may launch inside the take-off window");
         Require(GenuineClientSteering.IsRunUpReady(-4f, 0f, -2.6f, -1, grounded: true),
             "a leftward run-up must use signed horizontal velocity");
         Require(!GenuineClientSteering.IsRunUpReady(8f, 0f, -2.6f, 1, grounded: true),
@@ -539,9 +541,14 @@ internal static class Program
             "when the run-up corridor is unavailable, a direct jump must receive only its from-rest air-control reach");
 
         float launchOffset = GenuineClientSteering.CalculateRunUpLaunchOffset(
+            48f, 0f, 0.08f, 3f, 2.0f, 18f);
+        Require(launchOffset >= 29f && launchOffset <= 31f,
+            "a 48px preferred runway may use a shorter launch offset when 2.0 px/tick is physically reached");
+
+        float fullSpeedLaunchOffset = GenuineClientSteering.CalculateRunUpLaunchOffset(
             48f, 0f, 0.08f, 3f, 2.5f, 18f);
-        Require(launchOffset >= 42f && launchOffset <= 43f,
-            "a 48px runway must place the launch waypoint where vanilla acceleration reaches the 2.5 px/tick gate");
+        Require(fullSpeedLaunchOffset >= 42f && fullSpeedLaunchOffset <= 43f,
+            "a 2.5 px/tick launch still requires the full acceleration distance");
     }
 
     private static void TestRunUpOvershootCorrection()
