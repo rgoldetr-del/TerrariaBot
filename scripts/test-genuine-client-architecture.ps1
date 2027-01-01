@@ -181,8 +181,8 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 76) {
-        throw "Expected 76 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 + 1 Stage 3 + 1 Stage 4 + 1 Stage 5 + 1 Stage 6 + 3 Stage 7 robustness cases + 1 short-runway direct-jump regression), found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 77) {
+        throw "Expected 77 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 + 1 Stage 3 + 1 Stage 4 + 1 Stage 5 + 1 Stage 6 + 3 Stage 7 robustness cases + short-runway direct and partial run-up regressions), found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
         'M005-brake-to-stop',
@@ -246,6 +246,8 @@ try {
         'M076-seeded-mixed-terrain-east-to-west',
         'M077-seeded-world-window-boundaries',
         'M078-short-runway-direct-jump',
+        'M079-short-supported-run-up',
+        'RequireRunUp: true',
         'MinimumJumpRisePixels: 60f',
         'BuildSeededMixedTerrain',
         'Seed: 7075',
@@ -325,6 +327,8 @@ try {
         $mobilityRunner -notmatch 'Action<int, int, int>\? BeforeTick' -or
         $mobilityRunner -notmatch 'scenario\.BeforeTick\?\.Invoke' -or
         $mobilityRunner -notmatch 'scenario\.RequireStopped' -or
+        $mobilityRunner -notmatch 'scenario\.RequireRunUp' -or
+        $mobilityRunner -notmatch 'SurfaceMoveKind\.RunUp' -or
         $mobilityRunner -notmatch 'scenario\.RequireRopeExitJump' -or
         $mobilityRunner -notmatch 'scenario\.MinimumFallCount' -or
         $mobilityRunner -notmatch 'scenario\.MinimumDropThroughCount' -or
@@ -549,7 +553,7 @@ try {
         $manager -notmatch 'interactionTileBoost: toolTileBoost' -or
         $needs -notmatch 'ShouldInterruptWorkOrder' -or
         $needs -notmatch 'activeOrderThreat' -or
-        $steering -notmatch 'MinimumRunUpLaunchSpeed = 2.5f' -or
+        $steering -notmatch 'MinimumRunUpLaunchSpeed = 2.0f' -or
         $steering -notmatch 'MaxRoutePlanFailures = 3' -or
         $steering -notmatch 'MaxStuckRouteReplans = 4' -or
         $steering -notmatch 'horizontalVelocity \* launchDirection >= MinimumRunUpLaunchSpeed' -or
