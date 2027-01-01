@@ -594,6 +594,11 @@ try {
         $surfaceNavigator -notmatch 'TryBuildEdgeLandingNode' -or
         $surfaceNavigator -notmatch 'Node jumpLanding = TryBuildEdgeLandingNode' -or
         $mobilityRunner -notmatch 'tileY <= 13' -or
+        $surfaceNavigator -notmatch 'for \(int tileX = map\.MinX; tileX <= map\.MaxX; tileX\+\+\)' -or
+        $mobilityRunner -notmatch 'SurfaceMoveKind\.Jump => GenuineClientSteering\.JumpHorizontalStopDistance' -or
+        $manager -notmatch 'targetY - clientCenterY, clientVelocityY' -or
+        $steering -notmatch 'verticalVelocity > 0\.15f' -or
+        $steering -notmatch 'timeToContact' -or
         $surfaceNavigator -notmatch 'left \+ 0.5f' -or
         $surfaceNavigator -notmatch 'right - 0.5f' -or
         $surfaceNavigator -notmatch 'flightDistance > availableHorizontalDistance' -or
