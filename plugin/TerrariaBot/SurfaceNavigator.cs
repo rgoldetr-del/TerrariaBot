@@ -120,9 +120,9 @@ internal static class SurfaceNavigator
         if (!float.IsFinite(initialSpeed) || !float.IsFinite(frames) || frames <= 0f)
             return 0f;
 
-        // The client reaches its bare-character run cap after a real run-up.
-        // The minimum launch speed is a gate, not the horizontal speed cap
-        // during the jump: Terraria continues accelerating in the air.
+        // Model horizontal movement from the speed actually observed at takeoff.
+        // A RunUp waypoint may move the takeoff pose closer to the edge, but
+        // it never adds hypothetical launch speed or increases jump range.
         return GenuineClientSteering.CalculateRunDistance(
             initialSpeed, frames, BaseRunAcceleration, RunSpeedEnvelope);
     }
@@ -835,13 +835,9 @@ internal static class SurfaceNavigator
                 runUp = 0f;
                 launch = from;
             }
-            else
-            {
-                // The steering layer launches at >=2.0 px/tick. Model the same
-                // launch speed, then allow vanilla air-control acceleration to 3.
-                initialHorizontalSpeed = Math.Max(
-                    MinimumRunUpLaunchSpeed, initialHorizontalSpeed);
-            }
+            // A supported forward takeoff pose is useful for positioning near
+            // the edge, but it does not grant a synthetic launch-speed bonus.
+            // Only speed observed in the live player velocity is credited.
         }
 
         float flightDx = to.X - launch.X;
@@ -1681,8 +1677,8 @@ internal static class SurfaceNavigator
         reversed.Reverse();
 
         // Collapse straight walking runs but preserve every physically distinct
-        // transition. Each jump keeps the exact supported launch pose validated
-        // by the graph, including the actual foot contour on a slope.
+        // transition. A RunUp waypoint is only a supported forward takeoff
+        // position; it must not be interpreted as extra jump range or speed.
         var result = new List<SurfaceWaypoint>();
         for (int i = 0; i < reversed.Count; i++)
         {

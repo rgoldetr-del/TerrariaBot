@@ -778,9 +778,8 @@ internal static class MobilityTestRunner
             StableLandingTicks: 3),
         new("M079-short-supported-run-up", 8, true,
             static (x, y) => SetFloorGap(x, y, 4, 4),
-            // Starting earlier on the same three-tile runway leaves enough
-            // distance for a 2.0px/tick take-off, but not for the old 2.5px/tick
-            // threshold. The route must retain the explicit RunUp waypoint.
+            // The route may use a supported forward takeoff position. The
+            // planner must not credit an invented launch-speed bonus for it.
             StartCenterOffset: 1.5f,
             RequireRunUp: true,
             RequireStopped: true,
@@ -789,7 +788,41 @@ internal static class MobilityTestRunner
             MaximumJumpRisePixels: 110f,
             RequireJumpLanding: true,
             RequireJumpReleaseAtApex: true,
-            StableLandingTicks: 3)
+            StableLandingTicks: 3),
+        new("M080-ten-tile-gap-short-approach", 17, true,
+            static (x, y) => SetFloorGap(x, y, 4, 10),
+            StartCenterOffset: 1.5f,
+            RequireStopped: true,
+            MinimumJumpCount: 1,
+            MinimumJumpRisePixels: 60f,
+            MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true,
+            RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3),
+        new("M081-ten-tile-gap-medium-runway", 35, true,
+            static (x, y) => SetFloorGap(x, y, 22, 10),
+            StartCenterOffset: 1.5f,
+            RequireStopped: true,
+            MinimumJumpCount: 1,
+            MinimumJumpRisePixels: 60f,
+            MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true,
+            RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3),
+        new("M082-ten-tile-gap-long-runway", 95, true,
+            static (x, y) => SetFloorGap(x, y, 82, 10),
+            StartCenterOffset: 1.5f,
+            RequireStopped: true,
+            TickLimit: 1800,
+            MinimumJumpCount: 1,
+            MinimumJumpRisePixels: 60f,
+            MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true,
+            RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3),
+        new("M083-eleven-tile-gap-unreachable", 18, false,
+            static (x, y) => SetFloorGap(x, y, 4, 11),
+            StartCenterOffset: 1.5f)
     ];
 
     internal static string Start()
