@@ -373,7 +373,10 @@ internal static class MobilityTestRunner
             SetMazeGate(x + 18, y, highOpening: true);
             SetMazeGate(x + 26, y, highOpening: false);
             SetMazeGate(x + 34, y, highOpening: true);
-            for (int tileY = 1; tileY <= 8; tileY++)
+            // The dead-end wall must exceed the highest reachable surface
+            // in the preceding zigzag; an eight-tile wall was climbable from
+            // the elevated final gate and therefore was not a true dead end.
+            for (int tileY = 1; tileY <= 13; tileY++)
                 SetSolid(x + 42, y - tileY);
         }),
         new("M011-low-ceiling-over-gap", 30, true, static (x, y) =>
