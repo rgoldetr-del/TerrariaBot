@@ -760,8 +760,8 @@ internal static class MobilityTestRunner
             MaximumJumpRisePixels: 110f,
             RequireJumpLanding: true,
             RequireJumpReleaseAtApex: true,
-            StableLandingTicks: 3)
-,        new("M078-short-runway-direct-jump", 8, true,
+            StableLandingTicks: 3),
+        new("M078-short-runway-direct-jump", 8, true,
             static (x, y) => SetFloorGap(x, y, 4, 4),
             // Only three tiles of launch surface remain. The preferred 48px
             // run-up cannot fit, but a direct vanilla jump from the edge can
