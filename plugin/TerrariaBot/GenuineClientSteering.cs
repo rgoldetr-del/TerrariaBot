@@ -6,7 +6,8 @@ internal readonly record struct GenuineSteeringMemory(
     DateTime NextJumpUtc,
     bool JumpHeld,
     bool JumpAirborne,
-    DateTime JumpStartedUtc);
+    DateTime JumpStartedUtc,
+    bool JumpArmed = false);
 
 internal readonly record struct GenuineSteeringPlan(
     AdapterInput Input,
@@ -444,6 +445,8 @@ internal static class GenuineClientSteering
         bool jumpHeld = memory.JumpHeld;
         bool jumpAirborne = memory.JumpAirborne;
         DateTime jumpStarted = memory.JumpStartedUtc;
+        bool jumpArmed = memory.JumpArmed;
+        bool wasJumpArmed = jumpArmed;
         bool releasedJumpThisTick = false;
 
         if (jumpHeld)
@@ -463,19 +466,33 @@ internal static class GenuineClientSteering
                 jumpHeld = false;
                 jumpAirborne = false;
                 jumpStarted = DateTime.MinValue;
+                jumpArmed = true;
                 releasedJumpThisTick = true;
             }
         }
 
         // A new jump is permitted only by an explicit graph edge and a real
         // grounded observation. There is no reactive obstacle-jump fallback.
-        if (!jumpHeld && !releasedJumpThisTick && (grounded || jumpEligible) &&
-            now >= nextJump && jumpRequested)
+        // Terraria's vanilla jump latch must observe at least one released input
+        // update before a fresh press. This matters when a route starts directly
+        // on a Jump waypoint: pressing Jump on the very first client frame can be
+        // ignored by Player.Update while the bot walks off its launch support.
+        // The first unarmed frame therefore emits Jump=false and arms the edge.
+        if (!jumpHeld && !jumpArmed)
+            jumpArmed = true;
+
+        if (!jumpHeld && !releasedJumpThisTick && wasJumpArmed &&
+            (grounded || jumpEligible) && now >= nextJump && jumpRequested)
         {
             jumpHeld = true;
             jumpAirborne = false;
             jumpStarted = now;
+            jumpArmed = false;
             nextJump = now + JumpRetryDelay;
+        }
+        else if (!jumpHeld && !jumpRequested)
+        {
+            jumpArmed = true;
         }
 
         var input = new AdapterInput(
@@ -483,7 +500,7 @@ internal static class GenuineClientSteering
             Right: direction > 0,
             Jump: jumpHeld);
         var nextMemory = new GenuineSteeringMemory(
-            nextJump, jumpHeld, jumpAirborne, jumpStarted);
+            nextJump, jumpHeld, jumpAirborne, jumpStarted, jumpArmed);
         return new GenuineSteeringPlan(input, nextMemory);
     }
 

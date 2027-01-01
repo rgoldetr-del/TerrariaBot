@@ -57,6 +57,7 @@ internal static class GenuineClientManager
         internal bool JumpHeld;
         internal bool JumpAirborne;
         internal DateTime JumpStartedUtc;
+        internal bool JumpArmed;
         internal List<SurfaceWaypoint>? Route;
         internal int RouteIndex;
         internal bool RoutePlanned;
@@ -615,6 +616,7 @@ internal static class GenuineClientManager
             entry.JumpHeld = false;
             entry.JumpAirborne = false;
             entry.JumpStartedUtc = DateTime.MinValue;
+            entry.JumpArmed = false;
             entry.NextJumpUtc = now;
             entry.DropPulseUntilUtc = DateTime.MinValue;
             entry.NextDropUtc = DateTime.MinValue;
@@ -993,6 +995,7 @@ internal static class GenuineClientManager
         entry.JumpHeld = false;
         entry.JumpAirborne = false;
         entry.JumpStartedUtc = DateTime.MinValue;
+        entry.JumpArmed = false;
         entry.NextJumpUtc = DateTime.UtcNow;
         entry.DropPulseUntilUtc = DateTime.MinValue;
         entry.NextDropUtc = DateTime.MinValue;
@@ -1610,6 +1613,7 @@ internal static class GenuineClientManager
             entry.JumpHeld = false;
             entry.JumpAirborne = false;
             entry.JumpStartedUtc = DateTime.MinValue;
+            entry.JumpArmed = false;
             entry.JumpFlightObserved = false;
             entry.NextJumpUtc = now + GenuineClientSteering.FailedJumpTakeoffTimeout;
         }
@@ -1989,13 +1993,14 @@ internal static class GenuineClientManager
             effectiveStopDistance, grounded, now,
             new GenuineSteeringMemory(
                 entry.NextJumpUtc,
-                entry.JumpHeld, entry.JumpAirborne, entry.JumpStartedUtc),
+                entry.JumpHeld, entry.JumpAirborne, entry.JumpStartedUtc, entry.JumpArmed),
             jumpRequested,
             jumpEligible);
         entry.NextJumpUtc = plan.Memory.NextJumpUtc;
         entry.JumpHeld = plan.Memory.JumpHeld;
         entry.JumpAirborne = plan.Memory.JumpAirborne;
         entry.JumpStartedUtc = plan.Memory.JumpStartedUtc;
+        entry.JumpArmed = plan.Memory.JumpArmed;
 
         AdapterInput input = plan.Input;
         if (moveKind == SurfaceMoveKind.Climb)

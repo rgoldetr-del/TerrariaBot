@@ -253,10 +253,16 @@ internal static class Program
 
     private static void TestJumpLifecycle()
     {
-        GenuineSteeringPlan start = GenuineClientSteering.Compute(
+        GenuineSteeringPlan arm = GenuineClientSteering.Compute(
             100, 150, 0f, 0f, grounded: true, Epoch, EmptyMemory, jumpRequested: true);
-        Require(start.Input.Jump && start.Memory.JumpHeld,
-            "an explicitly planned jump must press and retain Jump at takeoff");
+        Require(!arm.Input.Jump && !arm.Memory.JumpHeld && arm.Memory.JumpArmed,
+            "a fresh Jump waypoint must emit one released input update to arm Terraria's vanilla jump latch");
+
+        GenuineSteeringPlan start = GenuineClientSteering.Compute(
+            100, 150, 0f, 0f, grounded: true,
+            Epoch.AddMilliseconds(16), arm.Memory, jumpRequested: true);
+        Require(start.Input.Jump && start.Memory.JumpHeld && !start.Memory.JumpArmed,
+            "an explicitly planned jump must press Jump on the frame after the release edge");
 
         GenuineSteeringPlan ascent = GenuineClientSteering.Compute(
             120, 240, -4f, 0f, grounded: false,
