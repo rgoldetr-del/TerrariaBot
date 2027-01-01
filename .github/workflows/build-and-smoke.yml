@@ -60,6 +60,21 @@ jobs:
               throw "Windows PowerShell 5.1 could not parse $path"
             }
           }
+
+          # Exercise the exact WinForms API used by the Tasks page. SetColumnSpan
+          # is an instance method, not a static method on the TableLayoutPanel type.
+          Add-Type -AssemblyName System.Windows.Forms
+          $layoutProbe = New-Object System.Windows.Forms.TableLayoutPanel
+          $layoutProbe.ColumnCount = 4
+          $layoutProbe.RowCount = 2
+          $hintProbe = New-Object System.Windows.Forms.Label
+          $layoutProbe.Controls.Add($hintProbe, 0, 1)
+          $layoutProbe.SetColumnSpan($hintProbe, 4)
+          if ($layoutProbe.GetColumnSpan($hintProbe) -ne 4) {
+            throw 'TableLayoutPanel failed to apply the Tasks page development hint column span.'
+          }
+          $layoutProbe.Dispose()
+
           Add-Type -Path scripts/TerrariaBotProcessLogSink.cs -ErrorAction Stop
           Add-Type -Path scripts/TerrariaBotPanelAsyncHttp.cs -ErrorAction Stop
           if (-not ('TerrariaBotProcessLogSink' -as [type]) -or -not ('TerrariaBotPanelAsyncHttp' -as [type])) {
