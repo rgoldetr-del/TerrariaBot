@@ -14,7 +14,7 @@ internal static class BotSpeechGuard
 {
     internal const long DuplicateSuppressionMilliseconds = 15 * 60 * 1000;
     internal const long MinimumMessageIntervalMilliseconds = 2500;
-    private const int MaxRememberedMessagesPerBot = 64;
+    private const int MaxRememberedMessagesPerBot = 512;
 
     private sealed class BotSpeechState
     {
