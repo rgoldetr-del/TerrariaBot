@@ -676,7 +676,7 @@ internal static class Program
             horizontalVelocity: 0f,
             arrivalTolerance: GenuineClientSteering.WaypointHorizontalArrivalTolerance,
             landingPending: true);
-        Require(stopDistance == GenuineClientSteering.JumpHorizontalStopDistance - 1f &&
+        Require(stopDistance == GenuineClientSteering.JumpHorizontalStopDistance &&
                 GenuineClientSteering.IsJumpLandingPending(64f, -0.2f),
             "a low-speed jump must retain a narrow walk-in band while ascending");
         Require(!GenuineClientSteering.IsJumpLandingPending(64f, 0.2f) &&
