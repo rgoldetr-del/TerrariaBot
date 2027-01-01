@@ -1063,7 +1063,12 @@ internal static class GenuineClientManager
         {
             entry.HasGroundedSample = false;
             entry.JumpFlightObserved = false;
-            if (!entry.RecoveryGoalActive &&
+            // Once a recovery has physically reached its safe surface, the
+            // original route is terminally blocked. Do not start another safe-
+            // surface recovery on every subsequent tick; that creates an endless
+            // walk between remembered nearby surfaces.
+            if (!entry.RouteTerminalFailure &&
+                !entry.RecoveryGoalActive &&
                 TryStartSafeRecovery(entry, player, clientX, clientY,
                     clientVelocityX, clientVelocityY, target, now))
                 return false;
