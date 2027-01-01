@@ -1836,7 +1836,7 @@ $developmentPanel.Controls.Add($applyDevelopmentButton, 3, 0)
 $developmentHint = New-UiLabel '0% — только ручные команды; 1–100% регулируют частоту новых самостоятельных целей.' $script:FontSmall $script:UiMuted
 $developmentHint.Dock = [System.Windows.Forms.DockStyle]::Fill
 $developmentPanel.Controls.Add($developmentHint, 0, 1)
-[System.Windows.Forms.TableLayoutPanel]::SetColumnSpan($developmentHint, 4)
+$developmentPanel.SetColumnSpan($developmentHint, 4)
 
 $tasksToolbar = New-Object System.Windows.Forms.TableLayoutPanel
 $tasksToolbar.Dock = [System.Windows.Forms.DockStyle]::Fill
