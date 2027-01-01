@@ -300,6 +300,9 @@ jobs:
         with:
           dotnet-version: 9.0.x
 
+      - name: Run bot chat and tile-reach regression tests
+        run: dotnet run --project tests/BotRuntimeGuardHarness/BotRuntimeGuardHarness.csproj --configuration Release
+
       - name: Build ClientAdapter (.NET Framework 4.8, x86)
         run: dotnet build client/ClientAdapter/ClientAdapter.csproj --configuration Release
 
