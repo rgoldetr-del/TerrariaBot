@@ -111,6 +111,17 @@ catch {
     Write-PanelDiagnostic ("PROCESS LOG SINK COMPILE ERROR: " + $_.Exception.ToString())
 }
 
+$uiHelperPath = Join-Path $PSScriptRoot 'TerrariaBotPanelUi.cs'
+try {
+    if (-not ('TerrariaBotPanelUi.CardToggle' -as [type])) {
+        Add-Type -Path $uiHelperPath -ReferencedAssemblies 'System.Windows.Forms', 'System.Drawing' -ErrorAction Stop
+    }
+}
+catch {
+    Write-PanelDiagnostic ("UI HELPER COMPILE ERROR: " + $_.Exception.ToString())
+    throw
+}
+
 function Invoke-PanelSafely {
     param([string]$Operation, [scriptblock]$Action)
     try { & $Action }
@@ -162,28 +173,44 @@ function Set-CheckState {
 }
 
 function Set-ToggleVisual {
-    param($Control, [string]$Caption, [ValidateSet('Off', 'Starting', 'On')][string]$State)
+    param(
+        $Control,
+        [string]$Caption,
+        [ValidateSet('Off', 'Starting', 'On')][string]$State,
+        [string]$StatusText = '',
+        [string]$SubtitleText = ''
+    )
     switch ($State) {
         'On' {
             Set-CheckState $Control $true
-            $Control.Text = "$Caption`r`nЗАПУЩЕНО"
-            $Control.BackColor = [System.Drawing.Color]::PaleGreen
-            $Control.ForeColor = [System.Drawing.Color]::DarkGreen
+            $numericState = 2
+            if ([string]::IsNullOrWhiteSpace($StatusText)) { $StatusText = 'Работает' }
         }
         'Starting' {
             Set-CheckState $Control $true
-            $Control.Text = "$Caption`r`nЗАПУСК..."
-            $Control.BackColor = [System.Drawing.Color]::LightGoldenrodYellow
-            $Control.ForeColor = [System.Drawing.Color]::DarkGoldenrod
+            $numericState = 1
+            if ([string]::IsNullOrWhiteSpace($StatusText)) { $StatusText = 'Запускается…' }
         }
         default {
             Set-CheckState $Control $false
-            $Control.Text = "$Caption`r`nОСТАНОВЛЕНО"
-            $Control.BackColor = [System.Drawing.Color]::Gainsboro
-            $Control.ForeColor = [System.Drawing.Color]::DimGray
+            $numericState = 0
+            if ([string]::IsNullOrWhiteSpace($StatusText)) { $StatusText = 'Выключено' }
         }
     }
-    $Control.FlatAppearance.BorderColor = [System.Drawing.Color]::Gray
+    if ($Control -is [TerrariaBotPanelUi.CardToggle]) {
+        if (-not [string]::IsNullOrEmpty($Caption)) { $Control.Title = $Caption }
+        if (-not [string]::IsNullOrEmpty($SubtitleText)) { $Control.Subtitle = $SubtitleText }
+        $Control.StatusState = $numericState
+        $Control.StatusText = $StatusText
+        $Control.Invalidate()
+        return
+    }
+    $Control.Text = "$Caption`r`n$($StatusText.ToUpperInvariant())"
+    switch ($State) {
+        'On' { $Control.BackColor = [System.Drawing.Color]::PaleGreen; $Control.ForeColor = [System.Drawing.Color]::DarkGreen }
+        'Starting' { $Control.BackColor = [System.Drawing.Color]::LightGoldenrodYellow; $Control.ForeColor = [System.Drawing.Color]::DarkGoldenrod }
+        default { $Control.BackColor = [System.Drawing.Color]::Gainsboro; $Control.ForeColor = [System.Drawing.Color]::DimGray }
+    }
 }
 
 function Test-ProcessRunning {
@@ -742,13 +769,12 @@ function Start-TShock {
     $external = Get-ExternalTShockProcess
     if ($external) {
         if (-not $script:ExternalServerVerified) {
-            $caption = 'TShock · НЕ ПРОВЕРЕН'
+            Set-ToggleVisual $script:TShockCheck 'TShock' 'On' 'Не проверен' 'Процесс не подтверждён'
         } elseif ($script:ExternalServerRestToken) {
-            $caption = 'TShock · ПОДХВАЧЕН'
+            Set-ToggleVisual $script:TShockCheck 'TShock' 'On' 'Подхвачен' 'REST-управление восстановлено'
         } else {
-            $caption = 'TShock · СТАРЫЙ ЗАПУСК'
+            Set-ToggleVisual $script:TShockCheck 'TShock' 'On' 'Старый запуск' 'Запущен без REST-токена'
         }
-        Set-ToggleVisual $script:TShockCheck $caption 'On'
         return
     }
     $missing = @()
@@ -1093,199 +1119,692 @@ function Stop-AllComponents {
     return $true
 }
 
+# ===================== UI =====================
+$script:UiBg = [System.Drawing.Color]::FromArgb(241, 245, 249)
+$script:UiSurface = [System.Drawing.Color]::White
+$script:UiBorder = [System.Drawing.Color]::FromArgb(226, 232, 240)
+$script:UiText = [System.Drawing.Color]::FromArgb(15, 23, 42)
+$script:UiMuted = [System.Drawing.Color]::FromArgb(100, 116, 139)
+$script:UiAccent = [System.Drawing.Color]::FromArgb(37, 99, 235)
+$script:UiDanger = [System.Drawing.Color]::FromArgb(220, 38, 38)
+$script:UiConsoleBg = [System.Drawing.Color]::FromArgb(15, 23, 42)
+$script:UiConsoleFg = [System.Drawing.Color]::FromArgb(226, 232, 240)
+
+$script:FontTitle = New-Object System.Drawing.Font('Segoe UI Semibold', 18)
+$script:FontSubtitle = New-Object System.Drawing.Font('Segoe UI', 9.5)
+$script:FontSection = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
+$script:FontCardTitle = New-Object System.Drawing.Font('Segoe UI Semibold', 11)
+$script:FontBody = New-Object System.Drawing.Font('Segoe UI', 9.5)
+$script:FontBodySemibold = New-Object System.Drawing.Font('Segoe UI Semibold', 9.5)
+$script:FontSmall = New-Object System.Drawing.Font('Segoe UI', 8.5)
+$script:FontInput = New-Object System.Drawing.Font('Segoe UI', 10.5)
+$script:FontMono = New-Object System.Drawing.Font('Consolas', 9.5)
+
+function New-UiLabel {
+    param(
+        [string]$Text,
+        [System.Drawing.Font]$Font,
+        [System.Drawing.Color]$Color,
+        [System.Drawing.ContentAlignment]$Align = [System.Drawing.ContentAlignment]::MiddleLeft
+    )
+    $label = New-Object System.Windows.Forms.Label
+    $label.Text = $Text
+    $label.Font = $Font
+    $label.ForeColor = $Color
+    $label.BackColor = [System.Drawing.Color]::Transparent
+    $label.TextAlign = $Align
+    $label.AutoEllipsis = $true
+    $label.Margin = New-Object System.Windows.Forms.Padding(0)
+    return $label
+}
+
+function New-UiButton {
+    param(
+        [string]$Text,
+        [System.Drawing.Color]$Back,
+        [System.Drawing.Color]$Fore,
+        [System.Drawing.Color]$Border = [System.Drawing.Color]::Empty,
+        [int]$Width = 160,
+        [int]$Height = 36,
+        [System.Drawing.Font]$Font = $null
+    )
+    $button = New-Object TerrariaBotPanelUi.RoundedButton
+    $button.Text = $Text
+    $button.Size = New-Object System.Drawing.Size($Width, $Height)
+    $button.BackColor = $Back
+    $button.ForeColor = $Fore
+    $button.BorderColor = $Border
+    $button.Margin = New-Object System.Windows.Forms.Padding(0)
+    if ($null -ne $Font) { $button.Font = $Font }
+    return $button
+}
+
+function New-UiCard {
+    param([string]$Title, [string]$Subtitle, [System.Drawing.Color]$Accent)
+    $card = New-Object TerrariaBotPanelUi.CardToggle
+    $card.Title = $Title
+    $card.Subtitle = $Subtitle
+    $card.AccentColor = $Accent
+    $card.Dock = [System.Windows.Forms.DockStyle]::Fill
+    $card.Margin = New-Object System.Windows.Forms.Padding(0, 0, 10, 10)
+    return $card
+}
+
+function Add-UiColumn {
+    param($Layout, [System.Windows.Forms.SizeType]$Type, [single]$Value)
+    [void]$Layout.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle($Type, $Value)))
+}
+
+function Add-UiRow {
+    param($Layout, [System.Windows.Forms.SizeType]$Type, [single]$Value)
+    [void]$Layout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle($Type, $Value)))
+}
+
+function Update-NavSelection {
+    if (-not $script:NavButtons -or -not $script:Tabs) { return }
+    $selected = $script:Tabs.SelectedIndex
+    foreach ($navButton in $script:NavButtons) {
+        if ([int]$navButton.Tag -eq $selected) {
+            $navButton.BackColor = $script:UiAccent
+            $navButton.ForeColor = [System.Drawing.Color]::White
+            $navButton.BorderColor = $script:UiAccent
+        }
+        else {
+            $navButton.BackColor = $script:UiSurface
+            $navButton.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
+            $navButton.BorderColor = $script:UiBorder
+        }
+        $navButton.Invalidate()
+    }
+}
+
+function Update-StatusChip {
+    param($Chip, [string]$Name, [string]$Value, [ValidateSet('Off', 'Starting', 'On')][string]$State)
+    if (-not $Chip) { return }
+    $dotColor = [System.Drawing.Color]::FromArgb(148, 163, 184)
+    if ($State -eq 'On') { $dotColor = [System.Drawing.Color]::FromArgb(74, 222, 128) }
+    elseif ($State -eq 'Starting') { $dotColor = [System.Drawing.Color]::FromArgb(251, 191, 36) }
+    $newText = "$Name`: $Value"
+    if ($Chip.Text -ne $newText) { $Chip.Text = $newText }
+    $Chip.DotColor = $dotColor
+    $Chip.Invalidate()
+}
+
 $script:Form = New-Object System.Windows.Forms.Form
-$script:Form.Text = 'TerrariaBot - панель управления'
+$script:Form.Text = 'TerrariaBot — панель управления'
 $script:Form.StartPosition = 'CenterScreen'
-$script:Form.Size = New-Object System.Drawing.Size(1120, 850)
-$script:Form.MinimumSize = New-Object System.Drawing.Size(1000, 760)
-$script:Form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+$script:Form.Size = New-Object System.Drawing.Size(1200, 860)
+$script:Form.MinimumSize = New-Object System.Drawing.Size(940, 640)
+$script:Form.BackColor = $script:UiBg
+$script:Form.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
 $script:Form.MaximizeBox = $true
 
-$title = New-Object System.Windows.Forms.Label
-$title.Text = 'TerrariaBot'
-$title.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 18)
-$title.Location = New-Object System.Drawing.Point(24, 16)
-$title.Size = New-Object System.Drawing.Size(260, 34)
-$script:Form.Controls.Add($title)
+# ---------- Header ----------
+$header = New-Object System.Windows.Forms.Panel
+$header.Dock = [System.Windows.Forms.DockStyle]::Top
+$header.Height = 78
+$header.BackColor = [System.Drawing.Color]::FromArgb(15, 23, 42)
+$script:Form.Controls.Add($header)
 
-$subtitle = New-Object System.Windows.Forms.Label
-$subtitle.Text = 'Управление сервером, игровым ботом и локальной LLM'
-$subtitle.Location = New-Object System.Drawing.Point(26, 52)
-$subtitle.Size = New-Object System.Drawing.Size(820, 22)
-$script:Form.Controls.Add($subtitle)
+$headerLayout = New-Object System.Windows.Forms.TableLayoutPanel
+$headerLayout.Dock = [System.Windows.Forms.DockStyle]::Fill
+$headerLayout.ColumnCount = 2
+$headerLayout.RowCount = 1
+$headerLayout.BackColor = $header.BackColor
+$headerLayout.Padding = New-Object System.Windows.Forms.Padding(24, 12, 20, 12)
+Add-UiColumn $headerLayout ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiColumn $headerLayout ([System.Windows.Forms.SizeType]::AutoSize) 0
+Add-UiRow $headerLayout ([System.Windows.Forms.SizeType]::Percent) 100
+$header.Controls.Add($headerLayout)
+
+$headerTextPanel = New-Object System.Windows.Forms.Panel
+$headerTextPanel.Dock = [System.Windows.Forms.DockStyle]::Fill
+$headerTextPanel.BackColor = [System.Drawing.Color]::Transparent
+$headerLayout.Controls.Add($headerTextPanel, 0, 0)
+
+$title = New-UiLabel 'TerrariaBot' $script:FontTitle ([System.Drawing.Color]::White)
+$title.AutoSize = $false
+$title.AutoEllipsis = $false
+$title.Location = New-Object System.Drawing.Point(0, 0)
+$title.Size = New-Object System.Drawing.Size(560, 32)
+$headerTextPanel.Controls.Add($title)
+
+$subtitle = New-UiLabel 'Управление TShock, игровым ботом и локальной LLM' $script:FontSubtitle ([System.Drawing.Color]::FromArgb(148, 163, 184))
+$subtitle.AutoSize = $false
+$subtitle.Location = New-Object System.Drawing.Point(2, 34)
+$subtitle.Size = New-Object System.Drawing.Size(560, 20)
+$headerTextPanel.Controls.Add($subtitle)
+
+$chipPanel = New-Object System.Windows.Forms.FlowLayoutPanel
+$chipPanel.Dock = [System.Windows.Forms.DockStyle]::Fill
+$chipPanel.AutoSize = $true
+$chipPanel.AutoSizeMode = [System.Windows.Forms.AutoSizeMode]::GrowAndShrink
+$chipPanel.WrapContents = $false
+$chipPanel.FlowDirection = [System.Windows.Forms.FlowDirection]::LeftToRight
+$chipPanel.BackColor = [System.Drawing.Color]::Transparent
+$chipPanel.Margin = New-Object System.Windows.Forms.Padding(0)
+$headerLayout.Controls.Add($chipPanel, 1, 0)
+
+$script:HeaderTShockChip = New-Object TerrariaBotPanelUi.StatusChip
+$script:HeaderTShockChip.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
+$script:HeaderTShockChip.Text = 'TShock: выключен'
+$script:HeaderTShockChip.Margin = New-Object System.Windows.Forms.Padding(8, 12, 0, 0)
+$chipPanel.Controls.Add($script:HeaderTShockChip)
+
+$script:HeaderBotChip = New-Object TerrariaBotPanelUi.StatusChip
+$script:HeaderBotChip.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
+$script:HeaderBotChip.Text = 'Бот: выключен'
+$script:HeaderBotChip.Margin = New-Object System.Windows.Forms.Padding(8, 12, 0, 0)
+$chipPanel.Controls.Add($script:HeaderBotChip)
+
+$script:HeaderLlmChip = New-Object TerrariaBotPanelUi.StatusChip
+$script:HeaderLlmChip.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
+$script:HeaderLlmChip.Text = 'LLM: выключена'
+$script:HeaderLlmChip.Margin = New-Object System.Windows.Forms.Padding(8, 12, 0, 0)
+$chipPanel.Controls.Add($script:HeaderLlmChip)
+
+# ---------- Navigation bar ----------
+$navBar = New-Object System.Windows.Forms.Panel
+$navBar.Dock = [System.Windows.Forms.DockStyle]::Top
+$navBar.Height = 56
+$navBar.BackColor = $script:UiSurface
+$script:Form.Controls.Add($navBar)
+
+$navFlow = New-Object System.Windows.Forms.FlowLayoutPanel
+$navFlow.Dock = [System.Windows.Forms.DockStyle]::Fill
+$navFlow.FlowDirection = [System.Windows.Forms.FlowDirection]::LeftToRight
+$navFlow.WrapContents = $false
+$navFlow.Padding = New-Object System.Windows.Forms.Padding(16, 10, 16, 8)
+$navFlow.BackColor = $script:UiSurface
+$navBar.Controls.Add($navFlow)
+
+$script:NavButtons = New-Object System.Collections.ArrayList
+$navSpecs = @(
+    @{ Text = 'Обзор'; Page = 0 },
+    @{ Text = 'Консоль TShock'; Page = 1 },
+    @{ Text = 'Задачи бота'; Page = 2 },
+    @{ Text = 'Логи'; Page = 3 }
+)
+foreach ($navSpec in $navSpecs) {
+    $navButton = New-UiButton $navSpec.Text $script:UiSurface ([System.Drawing.Color]::FromArgb(71, 85, 105)) $script:UiBorder 158 36 $script:FontBodySemibold
+    $navButton.Margin = New-Object System.Windows.Forms.Padding(0, 0, 8, 0)
+    $navButton.Tag = [int]$navSpec.Page
+    $navButton.Add_Click({
+        param($sender, $eventArgs)
+        if ($script:Tabs -and [int]$sender.Tag -lt $script:Tabs.TabCount) {
+            $script:Tabs.SelectedIndex = [int]$sender.Tag
+        }
+        Update-NavSelection
+    })
+    [void]$script:NavButtons.Add($navButton)
+    $navFlow.Controls.Add($navButton)
+}
+
+# ---------- Content / tabs ----------
+$contentPanel = New-Object System.Windows.Forms.Panel
+$contentPanel.Dock = [System.Windows.Forms.DockStyle]::Fill
+$contentPanel.Padding = New-Object System.Windows.Forms.Padding(14, 10, 14, 14)
+$contentPanel.BackColor = $script:UiBg
+$script:Form.Controls.Add($contentPanel)
 
 $tabs = New-Object System.Windows.Forms.TabControl
-$tabs.Location = New-Object System.Drawing.Point(12, 82)
-$tabs.Size = New-Object System.Drawing.Size(1080, 735)
-$tabs.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$script:Tabs = $tabs
+$tabs.BackColor = $script:UiBg
+$tabs.SizeMode = [System.Windows.Forms.TabSizeMode]::Fixed
+$tabs.ItemSize = New-Object System.Drawing.Size(1, 1)
+$tabs.Padding = New-Object System.Drawing.Point(0, 0)
+$tabs.Appearance = [System.Windows.Forms.TabAppearance]::FlatButtons
+$tabs.DrawMode = [System.Windows.Forms.TabDrawMode]::OwnerDrawFixed
+$tabs.Add_DrawItem({
+    param($sender, $eventArgs)
+    $brush = New-Object System.Drawing.SolidBrush($script:UiBg)
+    try { $eventArgs.Graphics.FillRectangle($brush, $eventArgs.Bounds) } finally { $brush.Dispose() }
+})
 $overviewPage = New-Object System.Windows.Forms.TabPage
 $overviewPage.Text = 'Обзор'
+$overviewPage.BackColor = $script:UiBg
 $consolePage = New-Object System.Windows.Forms.TabPage
 $consolePage.Text = 'Консоль TShock'
+$consolePage.BackColor = $script:UiBg
 $tasksPage = New-Object System.Windows.Forms.TabPage
 $tasksPage.Text = 'Задачи бота'
+$tasksPage.BackColor = $script:UiBg
 $logsPage = New-Object System.Windows.Forms.TabPage
 $logsPage.Text = 'Логи'
+$logsPage.BackColor = $script:UiBg
 [void]$tabs.TabPages.Add($overviewPage)
 [void]$tabs.TabPages.Add($consolePage)
 [void]$tabs.TabPages.Add($tasksPage)
 [void]$tabs.TabPages.Add($logsPage)
-$script:Form.Controls.Add($tabs)
+$contentPanel.Controls.Add($tabs)
+$script:Form.Controls.SetChildIndex($contentPanel, 0)
+$script:Form.Controls.SetChildIndex($navBar, 1)
+$script:Form.Controls.SetChildIndex($header, 2)
 
-$group = New-Object System.Windows.Forms.GroupBox
-$group.Text = 'Компоненты - переключатели запуска / остановки'
-$group.Location = New-Object System.Drawing.Point(20, 20)
-$group.Size = New-Object System.Drawing.Size(1020, 126)
-$overviewPage.Controls.Add($group)
+$script:LayoutTabs = {
+    # The native tab strip is 4px left / 5px top around the page area; hide it by
+    # shifting the whole TabControl so the page fills the content panel.
+    $innerWidth = $contentPanel.ClientSize.Width - $contentPanel.Padding.Horizontal
+    $innerHeight = $contentPanel.ClientSize.Height - $contentPanel.Padding.Vertical
+    if ($innerWidth -lt 100) { $innerWidth = 100 }
+    if ($innerHeight -lt 100) { $innerHeight = 100 }
+    $tabs.Location = New-Object System.Drawing.Point(($contentPanel.Padding.Left - 4), ($contentPanel.Padding.Top - 5))
+    $tabs.Size = New-Object System.Drawing.Size(($innerWidth + 8), ($innerHeight + 9))
+}
+$contentPanel.Add_Resize({ & $script:LayoutTabs })
+& $script:LayoutTabs
 
-$script:TShockCheck = New-Object System.Windows.Forms.CheckBox
-$script:TShockCheck.Text = 'TShock сервер'
-$script:TShockCheck.Appearance = [System.Windows.Forms.Appearance]::Button
-$script:TShockCheck.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
-$script:TShockCheck.UseVisualStyleBackColor = $false
-$script:TShockCheck.AutoSize = $false
-$script:TShockCheck.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-$script:TShockCheck.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
-$script:TShockCheck.Size = New-Object System.Drawing.Size(470, 38)
-$script:TShockCheck.Location = New-Object System.Drawing.Point(18, 26)
-Set-ToggleVisual $script:TShockCheck 'TShock · 127.0.0.1:7777' 'Off'
-$group.Controls.Add($script:TShockCheck)
+$tabHeaderCover = New-Object System.Windows.Forms.Panel
+$tabHeaderCover.BackColor = $script:UiBg
+$tabHeaderCover.Location = New-Object System.Drawing.Point(0, 0)
+$tabHeaderCover.Size = New-Object System.Drawing.Size($contentPanel.ClientSize.Width, 10)
+$tabHeaderCover.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$contentPanel.Controls.Add($tabHeaderCover)
+$tabHeaderCover.BringToFront()
 
-$script:BotCheck = New-Object System.Windows.Forms.CheckBox
-$script:BotCheck.Text = 'Игровой бот'
-$script:BotCheck.Appearance = [System.Windows.Forms.Appearance]::Button
-$script:BotCheck.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
-$script:BotCheck.UseVisualStyleBackColor = $false
-$script:BotCheck.AutoSize = $false
-$script:BotCheck.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-$script:BotCheck.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
-$script:BotCheck.Size = New-Object System.Drawing.Size(470, 38)
+# ==================== OVERVIEW PAGE ====================
+$overviewScroll = New-Object System.Windows.Forms.Panel
+$overviewScroll.Dock = [System.Windows.Forms.DockStyle]::Fill
+$overviewScroll.AutoScroll = $true
+$overviewScroll.BackColor = $script:UiBg
+$overviewPage.Controls.Add($overviewScroll)
+
+$ovRoot = New-Object System.Windows.Forms.TableLayoutPanel
+$ovRoot.ColumnCount = 1
+$ovRoot.AutoSize = $false
+$ovRoot.Dock = [System.Windows.Forms.DockStyle]::Top
+$ovRoot.Height = 542
+$ovRoot.BackColor = $script:UiBg
+$overviewScroll.Controls.Add($ovRoot)
+$overviewScroll.AutoScrollMinSize = New-Object System.Drawing.Size(0, 542)
+
+$compHeader = New-Object System.Windows.Forms.TableLayoutPanel
+$compHeader.Dock = [System.Windows.Forms.DockStyle]::Fill
+$compHeader.ColumnCount = 2
+$compHeader.RowCount = 1
+$compHeader.BackColor = $script:UiBg
+$compHeader.Margin = New-Object System.Windows.Forms.Padding(0)
+Add-UiColumn $compHeader ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiColumn $compHeader ([System.Windows.Forms.SizeType]::AutoSize) 0
+Add-UiRow $compHeader ([System.Windows.Forms.SizeType]::Percent) 100
+$compHeaderLabel = New-UiLabel 'КОМПОНЕНТЫ' $script:FontSection $script:UiMuted
+$compHeaderLabel.Dock = [System.Windows.Forms.DockStyle]::Fill
+$compHeader.Controls.Add($compHeaderLabel, 0, 0)
+$compHint = New-UiLabel 'Нажмите на карточку, чтобы запустить или остановить' $script:FontSmall $script:UiMuted ([System.Drawing.ContentAlignment]::MiddleRight)
+$compHint.AutoSize = $true
+$compHint.Anchor = [System.Windows.Forms.AnchorStyles]::Right
+$compHeader.Controls.Add($compHint, 1, 0)
+
+$cardsRow = New-Object System.Windows.Forms.TableLayoutPanel
+$cardsRow.Dock = [System.Windows.Forms.DockStyle]::Fill
+$cardsRow.ColumnCount = 3
+$cardsRow.RowCount = 1
+$cardsRow.BackColor = $script:UiBg
+$cardsRow.Margin = New-Object System.Windows.Forms.Padding(0)
+Add-UiColumn $cardsRow ([System.Windows.Forms.SizeType]::Percent) 33.3333
+Add-UiColumn $cardsRow ([System.Windows.Forms.SizeType]::Percent) 33.3333
+Add-UiColumn $cardsRow ([System.Windows.Forms.SizeType]::Percent) 33.3334
+Add-UiRow $cardsRow ([System.Windows.Forms.SizeType]::Percent) 100
+
+$script:TShockCheck = New-UiCard 'TShock' 'Сервер · 127.0.0.1:7777' ([System.Drawing.Color]::FromArgb(37, 99, 235))
+Set-ToggleVisual $script:TShockCheck 'TShock' 'Off' 'Выключен' 'Сервер · 127.0.0.1:7777'
+$cardsRow.Controls.Add($script:TShockCheck, 0, 0)
+
+$script:BotCheck = New-UiCard 'Игровой бот' 'Настоящий клиент Terraria · /bot add' ([System.Drawing.Color]::FromArgb(22, 163, 74))
 $script:BotCheck.Enabled = $false
-$script:BotCheck.Location = New-Object System.Drawing.Point(520, 26)
-Set-ToggleVisual $script:BotCheck 'Игровой бот · /bot add' 'Off'
-$group.Controls.Add($script:BotCheck)
+Set-ToggleVisual $script:BotCheck 'Игровой бот' 'Off' 'Выключен' 'Настоящий клиент Terraria · /bot add'
+$cardsRow.Controls.Add($script:BotCheck, 1, 0)
 
-$script:LlmCheck = New-Object System.Windows.Forms.CheckBox
-$script:LlmCheck.Text = 'Локальная LLM'
-$script:LlmCheck.Appearance = [System.Windows.Forms.Appearance]::Button
-$script:LlmCheck.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
-$script:LlmCheck.UseVisualStyleBackColor = $false
-$script:LlmCheck.AutoSize = $false
-$script:LlmCheck.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-$script:LlmCheck.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
-$script:LlmCheck.Size = New-Object System.Drawing.Size(470, 38)
-$script:LlmCheck.Location = New-Object System.Drawing.Point(275, 70)
-Set-ToggleVisual $script:LlmCheck 'LLM · Qwen 3B · :8080' 'Off'
-$group.Controls.Add($script:LlmCheck)
+$script:LlmCheck = New-UiCard 'Локальная LLM' 'Qwen 2.5 3B · 127.0.0.1:8080' ([System.Drawing.Color]::FromArgb(124, 58, 237))
+Set-ToggleVisual $script:LlmCheck 'Локальная LLM' 'Off' 'Выключена' 'Qwen 2.5 3B · 127.0.0.1:8080'
+$cardsRow.Controls.Add($script:LlmCheck, 2, 0)
+$script:LlmCheck.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 10)
 
-$stopButton = New-Object System.Windows.Forms.Button
-$stopButton.Text = 'Остановить всё'
-$stopButton.Location = New-Object System.Drawing.Point(850, 160)
-$stopButton.Size = New-Object System.Drawing.Size(170, 42)
-$overviewPage.Controls.Add($stopButton)
+$actionsRow = New-Object System.Windows.Forms.TableLayoutPanel
+$actionsRow.Dock = [System.Windows.Forms.DockStyle]::Fill
+$actionsRow.ColumnCount = 4
+$actionsRow.RowCount = 1
+$actionsRow.BackColor = $script:UiBg
+$actionsRow.Margin = New-Object System.Windows.Forms.Padding(0)
+Add-UiColumn $actionsRow ([System.Windows.Forms.SizeType]::Absolute) 176
+Add-UiColumn $actionsRow ([System.Windows.Forms.SizeType]::Absolute) 218
+Add-UiColumn $actionsRow ([System.Windows.Forms.SizeType]::Absolute) 178
+Add-UiColumn $actionsRow ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiRow $actionsRow ([System.Windows.Forms.SizeType]::Percent) 100
 
-$chatGroup = New-Object System.Windows.Forms.GroupBox
-$chatGroup.Text = 'Тестовая команда боту через чат'
-$chatGroup.Location = New-Object System.Drawing.Point(20, 215)
-$chatGroup.Size = New-Object System.Drawing.Size(1020, 84)
-$overviewPage.Controls.Add($chatGroup)
+$stopButton = New-UiButton 'Остановить всё' $script:UiDanger ([System.Drawing.Color]::White) $script:UiDanger 166 38 $script:FontBodySemibold
+$stopButton.Dock = [System.Windows.Forms.DockStyle]::Fill
+$stopButton.Margin = New-Object System.Windows.Forms.Padding(0, 0, 10, 12)
+$actionsRow.Controls.Add($stopButton, 0, 0)
+
+$findServerButton = New-UiButton 'Найти работающий TShock' $script:UiSurface $script:UiText $script:UiBorder 208 38 $script:FontBodySemibold
+$findServerButton.Dock = [System.Windows.Forms.DockStyle]::Fill
+$findServerButton.Margin = New-Object System.Windows.Forms.Padding(0, 0, 10, 12)
+$actionsRow.Controls.Add($findServerButton, 1, 0)
+
+$openLogsButton = New-UiButton 'Открыть логи' $script:UiSurface $script:UiText $script:UiBorder 168 38 $script:FontBodySemibold
+$openLogsButton.Dock = [System.Windows.Forms.DockStyle]::Fill
+$openLogsButton.Margin = New-Object System.Windows.Forms.Padding(0, 0, 10, 12)
+$actionsRow.Controls.Add($openLogsButton, 2, 0)
+
+$logPathLabel = New-UiLabel 'Логи: %LOCALAPPDATA%\TerrariaBot\Logs' $script:FontSmall $script:UiMuted ([System.Drawing.ContentAlignment]::MiddleRight)
+$logPathLabel.Dock = [System.Windows.Forms.DockStyle]::Fill
+$logPathLabel.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 12)
+$actionsRow.Controls.Add($logPathLabel, 3, 0)
+$script:UiToolTip = New-Object System.Windows.Forms.ToolTip
+$script:UiToolTip.SetToolTip($openLogsButton, "Папка логов: $($script:LogDirectory)")
+$script:UiToolTip.SetToolTip($logPathLabel, "Папка логов: $($script:LogDirectory)")
+
+$chatCard = New-Object TerrariaBotPanelUi.RoundedPanel
+$chatCard.Dock = [System.Windows.Forms.DockStyle]::Fill
+$chatCard.BackColor = $script:UiSurface
+$chatCard.BorderColor = $script:UiBorder
+$chatCard.Radius = 14
+$chatCard.Padding = New-Object System.Windows.Forms.Padding(18, 14, 18, 12)
+$chatCard.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 12)
+
+$chatLayout = New-Object System.Windows.Forms.TableLayoutPanel
+$chatLayout.Dock = [System.Windows.Forms.DockStyle]::Fill
+$chatLayout.ColumnCount = 1
+$chatLayout.RowCount = 3
+$chatLayout.BackColor = $script:UiSurface
+$chatLayout.Margin = New-Object System.Windows.Forms.Padding(0)
+Add-UiColumn $chatLayout ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiRow $chatLayout ([System.Windows.Forms.SizeType]::Absolute) 24
+Add-UiRow $chatLayout ([System.Windows.Forms.SizeType]::Absolute) 42
+Add-UiRow $chatLayout ([System.Windows.Forms.SizeType]::Percent) 100
+$chatCard.Controls.Add($chatLayout)
+
+$chatTitle = New-UiLabel 'Тестовая команда боту' $script:FontCardTitle $script:UiText
+$chatTitle.Dock = [System.Windows.Forms.DockStyle]::Fill
+$chatLayout.Controls.Add($chatTitle, 0, 0)
+
+$chatInputRow = New-Object System.Windows.Forms.TableLayoutPanel
+$chatInputRow.Dock = [System.Windows.Forms.DockStyle]::Fill
+$chatInputRow.ColumnCount = 2
+$chatInputRow.RowCount = 1
+$chatInputRow.BackColor = $script:UiSurface
+$chatInputRow.Margin = New-Object System.Windows.Forms.Padding(0)
+Add-UiColumn $chatInputRow ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiColumn $chatInputRow ([System.Windows.Forms.SizeType]::Absolute) 156
+Add-UiRow $chatInputRow ([System.Windows.Forms.SizeType]::Percent) 100
+$chatLayout.Controls.Add($chatInputRow, 0, 1)
 
 $script:ChatInput = New-Object System.Windows.Forms.TextBox
-$script:ChatInput.Location = New-Object System.Drawing.Point(16, 32)
-$script:ChatInput.Size = New-Object System.Drawing.Size(820, 24)
+$script:ChatInput.Font = $script:FontInput
+$script:ChatInput.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
 $script:ChatInput.MaxLength = 180
-$chatGroup.Controls.Add($script:ChatInput)
+$script:ChatInput.Anchor = [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$script:ChatInput.Margin = New-Object System.Windows.Forms.Padding(0, 4, 12, 4)
+$script:ChatInput.Size = New-Object System.Drawing.Size(400, 28)
+$chatInputRow.Controls.Add($script:ChatInput, 0, 0)
 
-$sendButton = New-Object System.Windows.Forms.Button
-$sendButton.Text = 'Передать боту'
-$sendButton.Location = New-Object System.Drawing.Point(855, 28)
-$sendButton.Size = New-Object System.Drawing.Size(132, 30)
-$chatGroup.Controls.Add($sendButton)
+$sendButton = New-UiButton 'Передать боту' $script:UiAccent ([System.Drawing.Color]::White) $script:UiAccent 144 36 $script:FontBodySemibold
+$sendButton.Dock = [System.Windows.Forms.DockStyle]::Fill
+$sendButton.Margin = New-Object System.Windows.Forms.Padding(0, 2, 0, 4)
+$chatInputRow.Controls.Add($sendButton, 1, 0)
 
-$hint = New-Object System.Windows.Forms.Label
-$hint.Text = 'Примеры: бот добудь дерево  |  бот копай вниз  |  бот прыгни'
-$hint.Location = New-Object System.Drawing.Point(20, 315)
-$hint.Size = New-Object System.Drawing.Size(1000, 22)
-$overviewPage.Controls.Add($hint)
+$chatHint = New-UiLabel 'Примеры: «бот добудь дерево»  ·  «бот копай вниз»  ·  «бот прыгни»' $script:FontSmall $script:UiMuted
+$chatHint.Dock = [System.Windows.Forms.DockStyle]::Fill
+$chatLayout.Controls.Add($chatHint, 0, 2)
 
-$script:StatusLabel = New-Object System.Windows.Forms.Label
-$script:StatusLabel.Text = 'Статус: компоненты выключены'
-$script:StatusLabel.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
-$script:StatusLabel.Location = New-Object System.Drawing.Point(20, 345)
-$script:StatusLabel.Size = New-Object System.Drawing.Size(1000, 22)
-$overviewPage.Controls.Add($script:StatusLabel)
+$helpCard = New-Object TerrariaBotPanelUi.RoundedPanel
+$helpCard.Dock = [System.Windows.Forms.DockStyle]::Fill
+$helpCard.BackColor = $script:UiSurface
+$helpCard.BorderColor = $script:UiBorder
+$helpCard.Radius = 14
+$helpCard.Padding = New-Object System.Windows.Forms.Padding(18, 14, 18, 12)
+$helpCard.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 12)
 
-$script:LogBox = New-Object System.Windows.Forms.RichTextBox
-$script:LogBox.Location = New-Object System.Drawing.Point(20, 58)
-$script:LogBox.Size = New-Object System.Drawing.Size(1020, 610)
-$script:LogBox.ReadOnly = $true
-$script:LogBox.DetectUrls = $false
-$script:LogBox.WordWrap = $false
-$script:LogBox.Font = New-Object System.Drawing.Font('Consolas', 8.5)
-$logsPage.Controls.Add($script:LogBox)
+$helpLayout = New-Object System.Windows.Forms.TableLayoutPanel
+$helpLayout.Dock = [System.Windows.Forms.DockStyle]::Fill
+$helpLayout.ColumnCount = 1
+$helpLayout.RowCount = 2
+$helpLayout.BackColor = $script:UiSurface
+$helpLayout.Margin = New-Object System.Windows.Forms.Padding(0)
+Add-UiColumn $helpLayout ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiRow $helpLayout ([System.Windows.Forms.SizeType]::Absolute) 24
+Add-UiRow $helpLayout ([System.Windows.Forms.SizeType]::Percent) 100
+$helpCard.Controls.Add($helpLayout)
 
-$script:LogBox.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
-$script:LogSource = New-Object System.Windows.Forms.ComboBox
-$script:LogSource.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
-[void]$script:LogSource.Items.AddRange(@('Все события', 'Логи бота', 'TShock', 'LLM', 'Панель'))
-$script:LogSource.SelectedIndex = 0
-$script:LogSource.Location = New-Object System.Drawing.Point(20, 18)
-$script:LogSource.Size = New-Object System.Drawing.Size(220, 28)
-$logsPage.Controls.Add($script:LogSource)
-$openLogsButton = New-Object System.Windows.Forms.Button
-$openLogsButton.Text = 'Открыть папку логов'
-$openLogsButton.Location = New-Object System.Drawing.Point(255, 16)
-$openLogsButton.Size = New-Object System.Drawing.Size(170, 30)
-$logsPage.Controls.Add($openLogsButton)
+$helpTitle = New-UiLabel 'Как пользоваться' $script:FontCardTitle $script:UiText
+$helpTitle.Dock = [System.Windows.Forms.DockStyle]::Fill
+$helpLayout.Controls.Add($helpTitle, 0, 0)
 
-$consoleCommandLabel = New-Object System.Windows.Forms.Label
-$consoleCommandLabel.Text = 'КОМАНДА TSHOCK — вводи сюда и нажми Enter'
-$consoleCommandLabel.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
-$consoleCommandLabel.Location = New-Object System.Drawing.Point(20, 14)
-$consoleCommandLabel.Size = New-Object System.Drawing.Size(600, 24)
-$consolePage.Controls.Add($consoleCommandLabel)
+$helpSteps = New-UiLabel ("1.  Включите TShock и дождитесь статуса «Готов».`r`n" +
+    "2.  Включите игрового бота — он подключится к серверу.`r`n" +
+    "3.  Для команд ИИ запустите локальную LLM.`r`n" +
+    "4.  Отправляйте команды боту в поле «Тестовая команда боту».") $script:FontBody ([System.Drawing.Color]::FromArgb(71, 85, 105))
+$helpSteps.Dock = [System.Windows.Forms.DockStyle]::Fill
+$helpSteps.AutoEllipsis = $false
+$helpLayout.Controls.Add($helpSteps, 0, 1)
+
+$script:StatusLabel = New-UiLabel 'Статус: компоненты выключены' $script:FontSection $script:UiMuted
+$script:StatusLabel.AutoSize = $false
+$script:StatusLabel.Height = 22
+$script:StatusLabel.Dock = [System.Windows.Forms.DockStyle]::Fill
+
+$overviewRowSpecs = @(
+    @{ Control = $compHeader; Height = 24 },
+    @{ Control = $cardsRow; Height = 170 },
+    @{ Control = $actionsRow; Height = 50 },
+    @{ Control = $chatCard; Height = 142 },
+    @{ Control = $helpCard; Height = 132 },
+    @{ Control = $script:StatusLabel; Height = 24 }
+)
+$overviewRowIndex = 0
+foreach ($overviewRowSpec in $overviewRowSpecs) {
+    $ovRoot.RowCount = $overviewRowIndex + 1
+    Add-UiRow $ovRoot ([System.Windows.Forms.SizeType]::Absolute) ([single]$overviewRowSpec.Height)
+    $ovRoot.Controls.Add($overviewRowSpec.Control, 0, $overviewRowIndex)
+    $overviewRowIndex++
+}
+
+# ==================== CONSOLE PAGE ====================
+$consoleLayout = New-Object System.Windows.Forms.TableLayoutPanel
+$consoleLayout.Dock = [System.Windows.Forms.DockStyle]::Fill
+$consoleLayout.ColumnCount = 1
+$consoleLayout.RowCount = 3
+$consoleLayout.BackColor = $script:UiBg
+$consoleLayout.Padding = New-Object System.Windows.Forms.Padding(2, 4, 2, 2)
+Add-UiColumn $consoleLayout ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiRow $consoleLayout ([System.Windows.Forms.SizeType]::Absolute) 118
+Add-UiRow $consoleLayout ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiRow $consoleLayout ([System.Windows.Forms.SizeType]::Absolute) 24
+$consolePage.Controls.Add($consoleLayout)
+
+$consoleTop = New-Object System.Windows.Forms.TableLayoutPanel
+$consoleTop.Dock = [System.Windows.Forms.DockStyle]::Fill
+$consoleTop.ColumnCount = 1
+$consoleTop.RowCount = 3
+$consoleTop.BackColor = $script:UiBg
+$consoleTop.Margin = New-Object System.Windows.Forms.Padding(0)
+Add-UiColumn $consoleTop ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiRow $consoleTop ([System.Windows.Forms.SizeType]::Absolute) 26
+Add-UiRow $consoleTop ([System.Windows.Forms.SizeType]::Absolute) 42
+Add-UiRow $consoleTop ([System.Windows.Forms.SizeType]::Absolute) 42
+$consoleLayout.Controls.Add($consoleTop, 0, 0)
+
+$consoleHeader = New-Object System.Windows.Forms.TableLayoutPanel
+$consoleHeader.Dock = [System.Windows.Forms.DockStyle]::Fill
+$consoleHeader.ColumnCount = 2
+$consoleHeader.RowCount = 1
+$consoleHeader.BackColor = $script:UiBg
+$consoleHeader.Margin = New-Object System.Windows.Forms.Padding(0)
+Add-UiColumn $consoleHeader ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiColumn $consoleHeader ([System.Windows.Forms.SizeType]::AutoSize) 0
+Add-UiRow $consoleHeader ([System.Windows.Forms.SizeType]::Percent) 100
+$consoleTop.Controls.Add($consoleHeader, 0, 0)
+
+$consoleCommandLabel = New-UiLabel 'Команда TShock' $script:FontCardTitle $script:UiText
+$consoleCommandLabel.Dock = [System.Windows.Forms.DockStyle]::Fill
+$consoleHeader.Controls.Add($consoleCommandLabel, 0, 0)
+$consoleTopHint = New-UiLabel 'Enter — отправить  ·  ↑/↓ — история команд' $script:FontSmall $script:UiMuted ([System.Drawing.ContentAlignment]::MiddleRight)
+$consoleTopHint.AutoSize = $true
+$consoleTopHint.Anchor = [System.Windows.Forms.AnchorStyles]::Right
+$consoleHeader.Controls.Add($consoleTopHint, 1, 0)
+
+$consoleInputRow = New-Object System.Windows.Forms.TableLayoutPanel
+$consoleInputRow.Dock = [System.Windows.Forms.DockStyle]::Fill
+$consoleInputRow.ColumnCount = 2
+$consoleInputRow.RowCount = 1
+$consoleInputRow.BackColor = $script:UiBg
+$consoleInputRow.Margin = New-Object System.Windows.Forms.Padding(0)
+Add-UiColumn $consoleInputRow ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiColumn $consoleInputRow ([System.Windows.Forms.SizeType]::Absolute) 152
+Add-UiRow $consoleInputRow ([System.Windows.Forms.SizeType]::Percent) 100
+$consoleTop.Controls.Add($consoleInputRow, 0, 1)
+
 $script:TShockCommandInput = New-Object System.Windows.Forms.TextBox
-$script:TShockCommandInput.Location = New-Object System.Drawing.Point(20, 40)
-$script:TShockCommandInput.Size = New-Object System.Drawing.Size(870, 34)
-$script:TShockCommandInput.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
-$script:TShockCommandInput.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+$script:TShockCommandInput.Font = $script:FontInput
 $script:TShockCommandInput.BackColor = [System.Drawing.Color]::White
-$script:TShockCommandInput.ForeColor = [System.Drawing.Color]::Black
+$script:TShockCommandInput.ForeColor = $script:UiText
+$script:TShockCommandInput.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
 $script:TShockCommandInput.MaxLength = 1024
 $script:TShockCommandInput.TabStop = $true
 $script:TShockCommandInput.Enabled = $true
-$consolePage.Controls.Add($script:TShockCommandInput)
-$script:TShockSendButton = New-Object System.Windows.Forms.Button
-$script:TShockSendButton.Text = 'Выполнить'
-$script:TShockSendButton.Location = New-Object System.Drawing.Point(905, 40)
-$script:TShockSendButton.Size = New-Object System.Drawing.Size(135, 34)
-$script:TShockSendButton.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Right
-$consolePage.Controls.Add($script:TShockSendButton)
-$consoleOutputLabel = New-Object System.Windows.Forms.Label
-$consoleOutputLabel.Text = 'ОТВЕТЫ СЕРВЕРА TSHOCK (только чтение)'
-$consoleOutputLabel.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
-$consoleOutputLabel.Location = New-Object System.Drawing.Point(20, 82)
-$consoleOutputLabel.Size = New-Object System.Drawing.Size(600, 22)
-$consolePage.Controls.Add($consoleOutputLabel)
+$script:TShockCommandInput.Anchor = [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$script:TShockCommandInput.Margin = New-Object System.Windows.Forms.Padding(0, 4, 12, 4)
+$script:TShockCommandInput.Size = New-Object System.Drawing.Size(400, 28)
+$consoleInputRow.Controls.Add($script:TShockCommandInput, 0, 0)
+
+$script:TShockSendButton = New-UiButton 'Выполнить' $script:UiAccent ([System.Drawing.Color]::White) $script:UiAccent 140 36 $script:FontBodySemibold
+$script:TShockSendButton.Dock = [System.Windows.Forms.DockStyle]::Fill
+$script:TShockSendButton.Margin = New-Object System.Windows.Forms.Padding(0, 2, 0, 4)
+$consoleInputRow.Controls.Add($script:TShockSendButton, 1, 0)
+
+$quickFlow = New-Object System.Windows.Forms.FlowLayoutPanel
+$quickFlow.Dock = [System.Windows.Forms.DockStyle]::Fill
+$quickFlow.FlowDirection = [System.Windows.Forms.FlowDirection]::LeftToRight
+$quickFlow.WrapContents = $false
+$quickFlow.AutoScroll = $true
+$quickFlow.BackColor = $script:UiBg
+$quickFlow.Margin = New-Object System.Windows.Forms.Padding(0)
+$consoleTop.Controls.Add($quickFlow, 0, 2)
+
+$quickLabel = New-UiLabel 'Быстрые:' $script:FontSmall $script:UiMuted
+$quickLabel.AutoSize = $true
+$quickLabel.Margin = New-Object System.Windows.Forms.Padding(0, 9, 8, 0)
+$quickFlow.Controls.Add($quickLabel)
+
+$quickCommands = @(
+    @{ Text = '/help'; Width = 78 },
+    @{ Text = '/who'; Width = 78 },
+    @{ Text = '/bot list'; Width = 100 },
+    @{ Text = '/bot tasks'; Width = 108 },
+    @{ Text = '/bt status 0'; Width = 122 }
+)
+foreach ($quickSpec in $quickCommands) {
+    $quickButton = New-UiButton $quickSpec.Text $script:UiSurface $script:UiText $script:UiBorder ([int]$quickSpec.Width) 30 (New-Object System.Drawing.Font('Segoe UI Semibold', 9))
+    $quickButton.Tag = $quickSpec.Text
+    $quickButton.Margin = New-Object System.Windows.Forms.Padding(0, 3, 6, 0)
+    $quickButton.Add_Click({
+        param($sender, $eventArgs)
+        Invoke-PanelSafely -Operation 'Quick command' -Action {
+            $quickCommand = [string]$sender.Tag
+            if (-not [string]::IsNullOrWhiteSpace($quickCommand)) {
+                [void](Send-ServerCommand $quickCommand 'console')
+            }
+        }
+    })
+    $quickFlow.Controls.Add($quickButton)
+}
+
+$consoleOutCard = New-Object TerrariaBotPanelUi.RoundedPanel
+$consoleOutCard.Dock = [System.Windows.Forms.DockStyle]::Fill
+$consoleOutCard.BackColor = $script:UiConsoleBg
+$consoleOutCard.BorderColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+$consoleOutCard.Radius = 14
+$consoleOutCard.Padding = New-Object System.Windows.Forms.Padding(12, 10, 8, 10)
+$consoleOutCard.Margin = New-Object System.Windows.Forms.Padding(0, 8, 0, 6)
+$consoleLayout.Controls.Add($consoleOutCard, 0, 1)
+
 $script:TShockConsoleBox = New-Object System.Windows.Forms.RichTextBox
-$script:TShockConsoleBox.Location = New-Object System.Drawing.Point(20, 106)
-$script:TShockConsoleBox.Size = New-Object System.Drawing.Size(1020, 500)
-$script:TShockConsoleBox.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$script:TShockConsoleBox.Dock = [System.Windows.Forms.DockStyle]::Fill
+$script:TShockConsoleBox.BorderStyle = [System.Windows.Forms.BorderStyle]::None
+$script:TShockConsoleBox.BackColor = $script:UiConsoleBg
+$script:TShockConsoleBox.ForeColor = $script:UiConsoleFg
 $script:TShockConsoleBox.ReadOnly = $true
 $script:TShockConsoleBox.DetectUrls = $false
 $script:TShockConsoleBox.WordWrap = $false
-$script:TShockConsoleBox.Font = New-Object System.Drawing.Font('Consolas', 9)
-$consolePage.Controls.Add($script:TShockConsoleBox)
-$consoleHint = New-Object System.Windows.Forms.Label
-$consoleHint.Text = 'Примеры: /help, /who, /bot list, /bot tasks, /bt status 0. Enter — отправить; ↑/↓ — история команд.'
-$consoleHint.Location = New-Object System.Drawing.Point(20, 615)
-$consoleHint.Size = New-Object System.Drawing.Size(1000, 28)
-$consolePage.Controls.Add($consoleHint)
+$script:TShockConsoleBox.ScrollBars = [System.Windows.Forms.RichTextBoxScrollBars]::Both
+$script:TShockConsoleBox.Font = $script:FontMono
+$consoleOutCard.Controls.Add($script:TShockConsoleBox)
+
+$consoleHint = New-UiLabel 'Ответы сервера TShock появляются в консоли выше. Команды доступны, когда TShock запущен и REST-токен активен.' $script:FontSmall $script:UiMuted
+$consoleHint.Dock = [System.Windows.Forms.DockStyle]::Fill
+$consoleLayout.Controls.Add($consoleHint, 0, 2)
+
+# ==================== TASKS PAGE ====================
+$tasksLayout = New-Object System.Windows.Forms.TableLayoutPanel
+$tasksLayout.Dock = [System.Windows.Forms.DockStyle]::Fill
+$tasksLayout.ColumnCount = 1
+$tasksLayout.RowCount = 2
+$tasksLayout.BackColor = $script:UiBg
+$tasksLayout.Padding = New-Object System.Windows.Forms.Padding(2, 4, 2, 2)
+Add-UiColumn $tasksLayout ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiRow $tasksLayout ([System.Windows.Forms.SizeType]::Absolute) 52
+Add-UiRow $tasksLayout ([System.Windows.Forms.SizeType]::Percent) 100
+$tasksPage.Controls.Add($tasksLayout)
+
+$tasksToolbar = New-Object System.Windows.Forms.TableLayoutPanel
+$tasksToolbar.Dock = [System.Windows.Forms.DockStyle]::Fill
+$tasksToolbar.ColumnCount = 3
+$tasksToolbar.RowCount = 1
+$tasksToolbar.BackColor = $script:UiBg
+$tasksToolbar.Margin = New-Object System.Windows.Forms.Padding(0)
+Add-UiColumn $tasksToolbar ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiColumn $tasksToolbar ([System.Windows.Forms.SizeType]::Absolute) 168
+Add-UiColumn $tasksToolbar ([System.Windows.Forms.SizeType]::Absolute) 192
+Add-UiRow $tasksToolbar ([System.Windows.Forms.SizeType]::Percent) 100
+$tasksLayout.Controls.Add($tasksToolbar, 0, 0)
+
+$script:TaskStatusLabel = New-UiLabel 'Список задач ещё не загружен.' $script:FontBody $script:UiMuted
+$script:TaskStatusLabel.Dock = [System.Windows.Forms.DockStyle]::Fill
+$tasksToolbar.Controls.Add($script:TaskStatusLabel, 0, 0)
+
+$refreshTasksButton = New-UiButton 'Обновить задачи' $script:UiSurface $script:UiText $script:UiBorder 154 36 $script:FontBodySemibold
+$refreshTasksButton.Dock = [System.Windows.Forms.DockStyle]::Fill
+$refreshTasksButton.Margin = New-Object System.Windows.Forms.Padding(0, 6, 10, 10)
+$tasksToolbar.Controls.Add($refreshTasksButton, 1, 0)
+
+$stopTaskButton = New-UiButton 'Остановить задачу' $script:UiAccent ([System.Drawing.Color]::White) $script:UiAccent 178 36 $script:FontBodySemibold
+$stopTaskButton.Dock = [System.Windows.Forms.DockStyle]::Fill
+$stopTaskButton.Margin = New-Object System.Windows.Forms.Padding(0, 6, 0, 10)
+$tasksToolbar.Controls.Add($stopTaskButton, 2, 0)
+
+$tasksGridCard = New-Object TerrariaBotPanelUi.RoundedPanel
+$tasksGridCard.Dock = [System.Windows.Forms.DockStyle]::Fill
+$tasksGridCard.BackColor = $script:UiSurface
+$tasksGridCard.BorderColor = $script:UiBorder
+$tasksGridCard.Radius = 12
+$tasksGridCard.Padding = New-Object System.Windows.Forms.Padding(3, 3, 3, 3)
+$tasksGridCard.Margin = New-Object System.Windows.Forms.Padding(0)
+$tasksLayout.Controls.Add($tasksGridCard, 0, 1)
 
 $script:TaskGrid = New-Object System.Windows.Forms.DataGridView
-$script:TaskGrid.Location = New-Object System.Drawing.Point(20, 20)
-$script:TaskGrid.Size = New-Object System.Drawing.Size(1020, 560)
-$script:TaskGrid.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$script:TaskGrid.Dock = [System.Windows.Forms.DockStyle]::Fill
+$script:TaskGrid.BackgroundColor = $script:UiSurface
+$script:TaskGrid.BorderStyle = [System.Windows.Forms.BorderStyle]::None
+$script:TaskGrid.GridColor = $script:UiBorder
+$script:TaskGrid.CellBorderStyle = [System.Windows.Forms.DataGridViewCellBorderStyle]::SingleHorizontal
+$script:TaskGrid.EnableHeadersVisualStyles = $false
+$script:TaskGrid.ColumnHeadersBorderStyle = [System.Windows.Forms.DataGridViewHeaderBorderStyle]::None
+$script:TaskGrid.ColumnHeadersHeight = 40
+$script:TaskGrid.ColumnHeadersHeightSizeMode = [System.Windows.Forms.DataGridViewColumnHeadersHeightSizeMode]::DisableResizing
+$script:TaskGrid.ColumnHeadersDefaultCellStyle.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
+$script:TaskGrid.ColumnHeadersDefaultCellStyle.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
+$script:TaskGrid.ColumnHeadersDefaultCellStyle.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
+$script:TaskGrid.ColumnHeadersDefaultCellStyle.Alignment = [System.Windows.Forms.DataGridViewContentAlignment]::MiddleLeft
+$script:TaskGrid.ColumnHeadersDefaultCellStyle.Padding = New-Object System.Windows.Forms.Padding(6, 0, 6, 0)
+$script:TaskGrid.DefaultCellStyle.BackColor = $script:UiSurface
+$script:TaskGrid.DefaultCellStyle.ForeColor = $script:UiText
+$script:TaskGrid.DefaultCellStyle.SelectionBackColor = [System.Drawing.Color]::FromArgb(219, 234, 254)
+$script:TaskGrid.DefaultCellStyle.SelectionForeColor = $script:UiText
+$script:TaskGrid.DefaultCellStyle.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+$script:TaskGrid.DefaultCellStyle.Padding = New-Object System.Windows.Forms.Padding(6, 0, 6, 0)
+$script:TaskGrid.AlternatingRowsDefaultCellStyle.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
+$script:TaskGrid.RowTemplate.Height = 32
 $script:TaskGrid.ReadOnly = $true
 $script:TaskGrid.AllowUserToAddRows = $false
 $script:TaskGrid.AllowUserToDeleteRows = $false
@@ -1311,37 +1830,83 @@ foreach ($columnSpec in $taskColumnSpecs) {
     $col.FillWeight = [single]$columnSpec.FillWeight
     [void]$script:TaskGrid.Columns.Add($col)
 }
-$tasksPage.Controls.Add($script:TaskGrid)
-$script:TaskStatusLabel = New-Object System.Windows.Forms.Label
-$script:TaskStatusLabel.Text = 'Список задач ещё не загружен.'
-$script:TaskStatusLabel.Location = New-Object System.Drawing.Point(20, 595)
-$script:TaskStatusLabel.Size = New-Object System.Drawing.Size(520, 28)
-$script:TaskStatusLabel.Anchor = [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left
-$tasksPage.Controls.Add($script:TaskStatusLabel)
-$refreshTasksButton = New-Object System.Windows.Forms.Button
-$refreshTasksButton.Text = 'Обновить задачи'
-$refreshTasksButton.Location = New-Object System.Drawing.Point(720, 590)
-$refreshTasksButton.Size = New-Object System.Drawing.Size(145, 34)
-$refreshTasksButton.Anchor = [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Right
-$tasksPage.Controls.Add($refreshTasksButton)
-$stopTaskButton = New-Object System.Windows.Forms.Button
-$stopTaskButton.Text = 'Остановить задачу'
-$stopTaskButton.Location = New-Object System.Drawing.Point(875, 590)
-$stopTaskButton.Size = New-Object System.Drawing.Size(165, 34)
-$stopTaskButton.Anchor = [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Right
-$tasksPage.Controls.Add($stopTaskButton)
+$tasksGridCard.Controls.Add($script:TaskGrid)
 
-$findServerButton = New-Object System.Windows.Forms.Button
-$findServerButton.Text = 'Найти работающий TShock'
-$findServerButton.Location = New-Object System.Drawing.Point(20, 400)
-$findServerButton.Size = New-Object System.Drawing.Size(210, 34)
-$overviewPage.Controls.Add($findServerButton)
-$logPathLabel = New-Object System.Windows.Forms.Label
-$logPathLabel.Text = "Логи: $($script:LogDirectory)"
-$logPathLabel.Location = New-Object System.Drawing.Point(20, 450)
-$logPathLabel.Size = New-Object System.Drawing.Size(1000, 24)
-$overviewPage.Controls.Add($logPathLabel)
+# ==================== LOGS PAGE ====================
+$logsLayout = New-Object System.Windows.Forms.TableLayoutPanel
+$logsLayout.Dock = [System.Windows.Forms.DockStyle]::Fill
+$logsLayout.ColumnCount = 1
+$logsLayout.RowCount = 2
+$logsLayout.BackColor = $script:UiBg
+$logsLayout.Padding = New-Object System.Windows.Forms.Padding(2, 4, 2, 2)
+Add-UiColumn $logsLayout ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiRow $logsLayout ([System.Windows.Forms.SizeType]::Absolute) 52
+Add-UiRow $logsLayout ([System.Windows.Forms.SizeType]::Percent) 100
+$logsPage.Controls.Add($logsLayout)
 
+$logsToolbar = New-Object System.Windows.Forms.TableLayoutPanel
+$logsToolbar.Dock = [System.Windows.Forms.DockStyle]::Fill
+$logsToolbar.ColumnCount = 4
+$logsToolbar.RowCount = 1
+$logsToolbar.BackColor = $script:UiBg
+$logsToolbar.Margin = New-Object System.Windows.Forms.Padding(0)
+Add-UiColumn $logsToolbar ([System.Windows.Forms.SizeType]::AutoSize) 0
+Add-UiColumn $logsToolbar ([System.Windows.Forms.SizeType]::Absolute) 236
+Add-UiColumn $logsToolbar ([System.Windows.Forms.SizeType]::Absolute) 202
+Add-UiColumn $logsToolbar ([System.Windows.Forms.SizeType]::Percent) 100
+Add-UiRow $logsToolbar ([System.Windows.Forms.SizeType]::Percent) 100
+$logsLayout.Controls.Add($logsToolbar, 0, 0)
+
+$logsSourceLabel = New-UiLabel 'Источник:' $script:FontBodySemibold $script:UiText
+$logsSourceLabel.AutoSize = $true
+$logsSourceLabel.Margin = New-Object System.Windows.Forms.Padding(0, 0, 10, 10)
+$logsToolbar.Controls.Add($logsSourceLabel, 0, 0)
+
+$script:LogSource = New-Object System.Windows.Forms.ComboBox
+$script:LogSource.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
+$script:LogSource.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$script:LogSource.Font = $script:FontBody
+[void]$script:LogSource.Items.AddRange(@('Все события', 'Логи бота', 'TShock', 'LLM', 'Панель'))
+$script:LogSource.SelectedIndex = 0
+$script:LogSource.Anchor = [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
+$script:LogSource.Margin = New-Object System.Windows.Forms.Padding(0, 11, 12, 10)
+$script:LogSource.Size = New-Object System.Drawing.Size(210, 26)
+$logsToolbar.Controls.Add($script:LogSource, 1, 0)
+
+$openLogsButton = New-UiButton 'Открыть папку логов' $script:UiSurface $script:UiText $script:UiBorder 190 36 $script:FontBodySemibold
+$openLogsButton.Dock = [System.Windows.Forms.DockStyle]::Fill
+$openLogsButton.Margin = New-Object System.Windows.Forms.Padding(0, 6, 10, 10)
+$logsToolbar.Controls.Add($openLogsButton, 2, 0)
+
+$logsAutoLabel = New-UiLabel 'Обновляется автоматически · показаны последние 700 строк' $script:FontSmall $script:UiMuted ([System.Drawing.ContentAlignment]::MiddleRight)
+$logsAutoLabel.Dock = [System.Windows.Forms.DockStyle]::Fill
+$logsAutoLabel.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 10)
+$logsToolbar.Controls.Add($logsAutoLabel, 3, 0)
+
+$logsCard = New-Object TerrariaBotPanelUi.RoundedPanel
+$logsCard.Dock = [System.Windows.Forms.DockStyle]::Fill
+$logsCard.BackColor = $script:UiConsoleBg
+$logsCard.BorderColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+$logsCard.Radius = 14
+$logsCard.Padding = New-Object System.Windows.Forms.Padding(12, 10, 8, 10)
+$logsCard.Margin = New-Object System.Windows.Forms.Padding(0)
+$logsLayout.Controls.Add($logsCard, 0, 1)
+
+$script:LogBox = New-Object System.Windows.Forms.RichTextBox
+$script:LogBox.Dock = [System.Windows.Forms.DockStyle]::Fill
+$script:LogBox.BorderStyle = [System.Windows.Forms.BorderStyle]::None
+$script:LogBox.BackColor = $script:UiConsoleBg
+$script:LogBox.ForeColor = $script:UiConsoleFg
+$script:LogBox.ReadOnly = $true
+$script:LogBox.DetectUrls = $false
+$script:LogBox.WordWrap = $false
+$script:LogBox.ScrollBars = [System.Windows.Forms.RichTextBoxScrollBars]::Both
+$script:LogBox.Font = $script:FontMono
+$logsCard.Controls.Add($script:LogBox)
+
+$tabs.SelectedIndex = 0
+Update-NavSelection
+$script:Form.Add_Shown({ Update-NavSelection })
 $script:TShockCheck.Add_CheckedChanged({
     if ($script:MuteToggleEvents) { return }
     Invoke-PanelSafely -Operation 'TShock toggle' -Action {
@@ -1351,8 +1916,7 @@ $script:TShockCheck.Add_CheckedChanged({
             if ($script:BotCheck.Checked) { Set-CheckState $script:BotCheck $false; Stop-Bot }
             if (Stop-TShock) { Add-PanelLog 'Переключатель TShock выключен.' }
             else {
-                $caption = if (-not $script:ExternalServerVerified) { 'TShock · НЕ ПРОВЕРЕН' } elseif ($script:ExternalServerRestToken) { 'TShock · ПОДХВАЧЕН' } else { 'TShock · СТАРЫЙ ЗАПУСК' }
-                Set-ToggleVisual $script:TShockCheck $caption 'On'
+                Set-ToggleVisual $script:TShockCheck 'TShock' 'On' 'Активен' 'Сервер · внешний процесс'
             }
         }
     }
@@ -1367,7 +1931,7 @@ $script:LlmCheck.Add_CheckedChanged({
     if ($script:MuteToggleEvents) { return }
     Invoke-PanelSafely -Operation 'LLM toggle' -Action {
         if ($script:LlmCheck.Checked) { Start-Llm }
-        elseif (-not (Stop-Llm)) { Set-ToggleVisual $script:LlmCheck 'LLM · :8080' 'On' }
+        elseif (-not (Stop-Llm)) { Set-ToggleVisual $script:LlmCheck 'Локальная LLM' 'On' 'Работает' 'Qwen 2.5 3B · 127.0.0.1:8080' }
     }
 })
 $sendButton.Add_Click({
@@ -1386,6 +1950,12 @@ $sendButton.Add_Click({
     }
     }
 })
+$script:ChatInput.Add_KeyDown({
+    if ($_.KeyCode -eq [System.Windows.Forms.Keys]::Enter) {
+        $sendButton.PerformClick()
+        $_.SuppressKeyPress = $true
+    }
+})
 $stopButton.Add_Click({
     Invoke-PanelSafely -Operation 'Stop All' -Action { [void](Stop-AllComponents) }
 })
@@ -1401,6 +1971,7 @@ $findServerButton.Add_Click({
 })
 $script:LogSource.Add_SelectedIndexChanged({ $script:LastLogViewerKey = ''; Update-LogViewer })
 $tabs.Add_SelectedIndexChanged({
+    Update-NavSelection
     if ($tabs.SelectedTab -eq $consolePage) {
         [void]$script:TShockCommandInput.Focus()
     }
@@ -1532,19 +2103,39 @@ $timer.Add_Tick({
     Complete-PanelHttpRequests
     Flush-PanelLogQueue
 
+    $serverProcessRunning = Test-ProcessRunning $script:ServerProcess
     $externalServerRunning = Test-ProcessRunning $script:ExternalServerProcess
+    $llmProcessRunning = Test-ProcessRunning $script:LlmProcess
     $script:BotCheck.Enabled = $script:ServerReady -and [bool](Get-ActiveTShockRestSettings)
-    $serverText = if (Test-ProcessRunning $script:ServerProcess) { if ($script:ServerReady) { 'готов' } else { 'загружается' } } elseif ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'подхвачен, REST доступен' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'старый запуск без REST' } elseif ($externalServerRunning) { 'процесс не проверен' } else { 'выключен' }
+    $serverText = if ($serverProcessRunning) { if ($script:ServerReady) { 'готов' } else { 'загружается' } } elseif ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'подхвачен, REST доступен' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'старый запуск без REST' } elseif ($externalServerRunning) { 'процесс не проверен' } else { 'выключен' }
     $botText = if ($script:BotName -and $script:BotClientJoined) { "подключён ($($script:BotName))" } elseif ($script:BotName) { "клиент запускается ($($script:BotName))" } elseif ($script:BotPending) { 'запуск...' } else { 'выключен' }
-    $llmText = if ($script:LlmHealthReady) { 'готова' } elseif (Test-ProcessRunning $script:LlmProcess) { 'загружается' } else { 'выключена' }
-    $serverToggleState = if ($externalServerRunning) { 'On' } elseif (-not (Test-ProcessRunning $script:ServerProcess)) { 'Off' } elseif ($script:ServerReady) { 'On' } else { 'Starting' }
-    $serverToggleCaption = if ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'TShock · ПОДХВАЧЕН' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'TShock · СТАРЫЙ ЗАПУСК' } elseif ($externalServerRunning) { 'TShock · НЕ ПРОВЕРЕН' } else { 'TShock · 127.0.0.1:7777' }
-    $botToggleState = if ($script:BotPending -or ($script:BotName -and -not $script:BotClientJoined)) { 'Starting' } elseif ($script:BotName) { 'On' } else { 'Off' }
-    $llmToggleState = if ($script:LlmHealthReady) { 'On' } elseif (Test-ProcessRunning $script:LlmProcess) { 'Starting' } else { 'Off' }
-    $llmToggleCaption = if ($script:ExternalLlm) { 'LLM · НЕ ПРОВЕРЕНА' } else { 'LLM · Qwen 3B · :8080' }
-    Set-ToggleVisual $script:TShockCheck $serverToggleCaption $serverToggleState
-    Set-ToggleVisual $script:BotCheck 'Игровой бот · /bot add' $botToggleState
-    Set-ToggleVisual $script:LlmCheck $llmToggleCaption $llmToggleState
+    $llmText = if ($script:LlmHealthReady) { 'готова' } elseif ($llmProcessRunning) { 'загружается' } else { 'выключена' }
+
+    $serverChipState = if ($serverProcessRunning) { if ($script:ServerReady) { 'On' } else { 'Starting' } } elseif ($externalServerRunning) { 'On' } else { 'Off' }
+    $botChipState = if ($script:BotName -and $script:BotClientJoined) { 'On' } elseif ($script:BotName -or $script:BotPending) { 'Starting' } else { 'Off' }
+    $llmChipState = if ($script:LlmHealthReady) { 'On' } elseif ($llmProcessRunning) { 'Starting' } else { 'Off' }
+    $serverChipText = if ($serverProcessRunning) { if ($script:ServerReady) { 'готов' } else { 'загрузка' } } elseif ($externalServerRunning) { if ($script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'подхвачен' } else { 'внешний' } } else { 'выключен' }
+    $botChipText = if ($script:BotName -and $script:BotClientJoined) { 'подключён' } elseif ($script:BotName -or $script:BotPending) { 'запуск' } else { 'выключен' }
+    $llmChipText = if ($script:LlmHealthReady) { 'готова' } elseif ($llmProcessRunning) { 'загрузка' } else { 'выключена' }
+    Update-StatusChip $script:HeaderTShockChip 'TShock' $serverChipText $serverChipState
+    Update-StatusChip $script:HeaderBotChip 'Бот' $botChipText $botChipState
+    Update-StatusChip $script:HeaderLlmChip 'LLM' $llmChipText $llmChipState
+
+    $serverCardState = if ($externalServerRunning) { 'On' } elseif (-not $serverProcessRunning) { 'Off' } elseif ($script:ServerReady) { 'On' } else { 'Starting' }
+    $serverStatusText = if ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'Подхвачен' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'Старый запуск' } elseif ($externalServerRunning) { 'Не проверен' } elseif ($serverProcessRunning) { if ($script:ServerReady) { 'Готов' } else { 'Запускается…' } } else { 'Выключен' }
+    $serverSubtitle = if ($externalServerRunning -and $script:ExternalServerVerified -and $script:ExternalServerRestToken) { 'REST-управление восстановлено' } elseif ($externalServerRunning -and $script:ExternalServerVerified) { 'Запущен без REST-токена' } elseif ($externalServerRunning) { 'Процесс не подтверждён' } elseif ($serverProcessRunning -and -not $script:ServerReady) { 'Сервер · загрузка мира и плагина' } else { 'Сервер · 127.0.0.1:7777' }
+
+    $botCardState = if ($script:BotPending -or ($script:BotName -and -not $script:BotClientJoined)) { 'Starting' } elseif ($script:BotName) { 'On' } else { 'Off' }
+    $botStatusText = if ($script:BotName -and $script:BotClientJoined) { 'Подключён' } elseif ($script:BotName -or $script:BotPending) { 'Запускается…' } else { 'Выключен' }
+    $botSubtitle = if ($script:BotName) { "Клиент Terraria · $($script:BotName)" } else { 'Настоящий клиент Terraria · /bot add' }
+
+    $llmCardState = if ($script:LlmHealthReady) { 'On' } elseif ($llmProcessRunning) { 'Starting' } else { 'Off' }
+    $llmStatusText = if ($script:LlmHealthReady -and $script:ExternalLlm) { 'Не проверена' } elseif ($script:LlmHealthReady) { 'Готова' } elseif ($llmProcessRunning) { 'Загружается…' } else { 'Выключена' }
+    $llmSubtitle = if ($script:ExternalLlm) { 'Порт 8080 занят другим процессом' } else { 'Qwen 2.5 3B · 127.0.0.1:8080' }
+
+    Set-ToggleVisual $script:TShockCheck 'TShock' $serverCardState $serverStatusText $serverSubtitle
+    Set-ToggleVisual $script:BotCheck 'Игровой бот' $botCardState $botStatusText $botSubtitle
+    Set-ToggleVisual $script:LlmCheck 'Локальная LLM' $llmCardState $llmStatusText $llmSubtitle
     $script:StatusLabel.Text = "TShock: $serverText    Бот: $botText    LLM: $llmText"
     if ($tabs.SelectedTab -eq $logsPage) { Update-LogViewer }
     if ($tabs.SelectedTab -eq $tasksPage -and [DateTime]::UtcNow -ge $script:NextTaskRefreshUtc -and $script:PendingHttpRequests.Count -eq 0) {
