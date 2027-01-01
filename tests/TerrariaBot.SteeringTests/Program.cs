@@ -687,6 +687,7 @@ internal static class Program
         Require(distantApproach == contactApproach,
             "time-to-contact, not the total horizontal gap, must define the descent braking band");
 
+        float stopDistance = GenuineClientSteering.JumpHorizontalStopDistance;
         GenuineSteeringPlan approachArm = GenuineClientSteering.Compute(
             100f, 114.5f, 0f, stopDistance, grounded: true,
             Epoch, EmptyMemory, jumpRequested: false);
