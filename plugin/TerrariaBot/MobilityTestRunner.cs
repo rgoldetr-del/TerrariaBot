@@ -762,11 +762,11 @@ internal static class MobilityTestRunner
             RequireJumpLanding: true,
             RequireJumpReleaseAtApex: true,
             StableLandingTicks: 3),
-        new("M078-short-runway-direct-jump", 8, true,
-            static (x, y) => SetFloorGap(x, y, 4, 4),
-            // Only three tiles of launch surface remain. The preferred 48px
-            // run-up cannot fit, but a direct vanilla jump from the edge can
-            // cross this four-tile gap without any credited run-up speed.
+        new("M078-short-runway-direct-jump", 7, true,
+            static (x, y) => SetFloorGap(x, y, 3, 4),
+            // Only two tiles of launch surface remain. Neither the preferred
+            // nor the reduced run-up can fit, so the planner must validate a
+            // direct jump across the four-tile gap without credited run-up speed.
             RequireStopped: true,
             MinimumJumpCount: 1,
             MinimumJumpRisePixels: 60f,
