@@ -124,8 +124,8 @@ internal static class NeedsDriver
         if (NextDevelopmentDecisionTicks.TryGetValue(name, out long next) && now < next)
             return false;
 
-        long interval = Math.Max(EvalIntervalTicks,
-            (EvalIntervalTicks * 100L + percent - 1) / percent);
+        int interval = GenuineClientSteering.GetDevelopmentDecisionIntervalTicks(
+            percent, EvalIntervalTicks);
         NextDevelopmentDecisionTicks[name] = now + interval;
         return true;
     }
