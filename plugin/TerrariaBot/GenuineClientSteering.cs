@@ -193,6 +193,10 @@ internal static class GenuineClientSteering
     // waypoint tolerance can stop just outside the rope tile.
     internal const float ClimbHorizontalArrivalTolerance = 4f;
     internal const float ClimbHorizontalStopDistance = 2f;
+    // A jump landing is a physical edge-contact target, not a broad walk-in
+    // waypoint. Keep the base braking band tight; velocity-aware coast distance
+    // still provides the required momentum braking before touchdown.
+    internal const float JumpHorizontalStopDistance = 2f;
     internal const float ClimbExitVerticalClearancePixels = 4f;
     internal const float ResourceInteractionRangePixels = 80f;
     private const float MinimumTowardSpeedForBraking = 0.65f;
