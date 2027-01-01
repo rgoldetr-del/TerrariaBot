@@ -580,14 +580,17 @@ internal static class GenuineClientManager
         // state. Position, velocity, grounding and braking come from the genuine
         // client's own post-physics telemetry to avoid network-lag steering.
         bool poseDiscontinuity = false;
+        float previousClientPoseX = entry.LastClientPoseX;
+        float previousClientPoseY = entry.LastClientPoseY;
+        double poseTelemetryGapSeconds = 0d;
         if (entry.HasClientPose)
         {
-            double elapsedSeconds = Math.Max(0d,
+            poseTelemetryGapSeconds = Math.Max(0d,
                 (telemetryTicks - entry.LastClientPoseTelemetryUtcTicks) /
                 (double)TimeSpan.TicksPerSecond);
             poseDiscontinuity = GenuineClientSteering.IsPositionDiscontinuity(
-                entry.LastClientPoseX, entry.LastClientPoseY,
-                clientX, clientY, elapsedSeconds);
+                previousClientPoseX, previousClientPoseY,
+                clientX, clientY, poseTelemetryGapSeconds);
         }
 
         entry.HasClientPose = true;
@@ -621,7 +624,9 @@ internal static class GenuineClientManager
             entry.NextJumpUtc = now;
             entry.DropPulseUntilUtc = DateTime.MinValue;
             entry.NextDropUtc = DateTime.MinValue;
-            Plugin.Log($"[genuine-client] player pose discontinuity; discarded stale route and will plan from new telemetry name='{entry.Name}' current=({clientX:0.0},{clientY:0.0})");
+            float poseDeltaX = clientX - previousClientPoseX;
+            float poseDeltaY = clientY - previousClientPoseY;
+            Plugin.Log($"[genuine-client] player pose discontinuity; discarded stale route and will plan from new telemetry name='{entry.Name}' previous=({previousClientPoseX:0.0},{previousClientPoseY:0.0}) current=({clientX:0.0},{clientY:0.0}) delta=({poseDeltaX:0.0},{poseDeltaY:0.0}) telemetryGapMs={poseTelemetryGapSeconds * 1000d:0}");
         }
 
         float clientCenterX = clientX + body.width * 0.5f;
