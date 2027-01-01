@@ -144,6 +144,40 @@ internal static class BotCmd
                 Reply(args, items.Count == 0 ? "no bots" : "bots: " + string.Join("; ", items));
                 break;
             }
+            case "development":
+            case "dev":
+            {
+                if (args.Parameters.Count == 1)
+                {
+                    Reply(args, $"DEVELOPMENT|{Config.DevelopmentPercent}");
+                    break;
+                }
+
+                if (args.Parameters.Count != 2 ||
+                    !int.TryParse(args.Parameters[1], out int requestedPercent))
+                {
+                    Reply(args, "usage: /bot development <0-100> (0 = manual-only; 100 = normal autonomous activity)");
+                    break;
+                }
+
+                int previousPercent = Config.DevelopmentPercent;
+                int percent = Math.Clamp(requestedPercent, 0, 100);
+                try
+                {
+                    Config.DevelopmentPercent = percent;
+                    Config.Write();
+                    NeedsDriver.ApplyDevelopmentPercent(percent);
+                    Reply(args, $"DEVELOPMENT|{percent}");
+                    Plugin.Log($"[development] autonomous activity set to {percent}% by '{plr?.Name ?? "console"}'");
+                }
+                catch (Exception ex)
+                {
+                    Config.DevelopmentPercent = previousPercent;
+                    Plugin.LogError($"[development] could not save setting {percent}%", ex);
+                    Reply(args, $"development setting was not saved: {ex.Message}");
+                }
+                break;
+            }
             case "mobility":
             {
                 string action = args.Parameters.Count > 1
@@ -202,7 +236,7 @@ internal static class BotCmd
                 break;
             }
             default:
-                Reply(args, "usage: /bot add [count] | /bot remove <index> | /bot list | /bot tasks | /bot creds [name] | /bot mobility start|status|stop|preview [clear] | /bot route start|finish|approach|run|status|stop|clear (permission: fake.admin)");
+                Reply(args, "usage: /bot add [count] | /bot remove <index> | /bot list | /bot tasks | /bot development <0-100> | /bot creds [name] | /bot mobility start|status|stop|preview [clear] | /bot route start|finish|approach|run|status|stop|clear (permission: fake.admin)");
                 break;
         }
     }
