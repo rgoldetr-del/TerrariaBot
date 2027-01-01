@@ -210,6 +210,7 @@ internal static class MobilityTestRunner
         internal bool HasGroundedSample;
         internal bool LastGroundedSample;
         internal bool JumpFlightObserved;
+        internal bool PendingSupportRecovery;
         internal ulong RouteSignature;
         internal readonly HashSet<ulong> FailedRouteSignatures = [];
         internal bool RecoveryRouteHadJump;
@@ -1700,6 +1701,19 @@ internal static class MobilityTestRunner
                     LastProgressUtc: lastProgressUtc,
                     Now: ScenarioTime(session),
                     UnexpectedJumpLanding: unexpectedJumpLanding));
+        }
+
+        // Match the live controller: retain the current airborne trajectory and
+        // wait for a real landing before constructing a new supported-surface route.
+        if (session.PendingSupportRecovery && groundedAfterUpdate)
+        {
+            session.PendingSupportRecovery = false;
+            recoveryCause = GenuineRecoveryCause.UnexpectedSupportLoss;
+        }
+        else if (recoveryCause == GenuineRecoveryCause.UnexpectedSupportLoss && !groundedAfterUpdate)
+        {
+            session.PendingSupportRecovery = true;
+            recoveryCause = GenuineRecoveryCause.None;
         }
 
         string recoveryDiagnostic = recoveryCause.ToString();
