@@ -7,20 +7,11 @@ param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
     [switch]$SkipGitPull,
-    [switch]$SkipBackup,
-    [switch]$SkipMobilityTests,
-    [switch]$MobilityOnly,
-    [switch]$PreviewMobilityFixtures,
-    [ValidateRange(1, 60)]
-    [int]$MobilityTimeoutMinutes = 15
+    [switch]$SkipBackup
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-
-if ($PreviewMobilityFixtures -and ($SkipMobilityTests -or $MobilityOnly)) {
-    throw "-PreviewMobilityFixtures cannot be combined with -SkipMobilityTests or -MobilityOnly."
-}
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $git = Get-Command git -ErrorAction Stop
@@ -189,96 +180,6 @@ function Find-PluginConfig {
 }
 
 
-function Get-PanelManagedTShockProcess {
-    param([Parameter(Mandatory = $true)][string]$ServerExecutable)
-
-    $expectedPath = [System.IO.Path]::GetFullPath($ServerExecutable)
-    $expectedDirectory = Split-Path -Parent $expectedPath
-    $expectedServerDll = [System.IO.Path]::GetFullPath((Join-Path $expectedDirectory 'TShock.Server.dll'))
-    $expectedWorldPath = [System.IO.Path]::GetFullPath((Join-Path $expectedDirectory 'worlds\TerrariaBotTest.wld'))
-
-    # The Control Panel can run the app-host executable directly, or adopt a
-    # dotnet.exe process that hosts this exact TShock.Server.dll.
-    $candidates = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='TShock.Server.exe' OR Name='dotnet.exe'" -ErrorAction Stop)
-    foreach ($candidate in $candidates) {
-        $candidateName = [string]$candidate.Name
-        $candidatePath = [string]$candidate.ExecutablePath
-        $commandLine = [string]$candidate.CommandLine
-        $isExpectedAppHost = $candidateName -ieq 'TShock.Server.exe' -and
-            -not [string]::IsNullOrWhiteSpace($candidatePath) -and
-            [string]::Equals([System.IO.Path]::GetFullPath($candidatePath), $expectedPath, [StringComparison]::OrdinalIgnoreCase)
-        $isExpectedDotnetHost = $candidateName -ieq 'dotnet.exe' -and
-            -not [string]::IsNullOrWhiteSpace($commandLine) -and
-            $commandLine.IndexOf($expectedServerDll, [StringComparison]::OrdinalIgnoreCase) -ge 0
-        if (-not ($isExpectedAppHost -or $isExpectedDotnetHost)) {
-            continue
-        }
-
-        $worldMatch = [regex]::Match(
-            $commandLine,
-            '(?i)(?:^|\s)"?-world"?\s+(?:"(?<quoted>[^"]+)"|(?<plain>[^\s]+))'
-        )
-        if (-not $worldMatch.Success) {
-            continue
-        }
-        $worldArgument = if ($worldMatch.Groups['quoted'].Success) {
-            $worldMatch.Groups['quoted'].Value
-        } else {
-            $worldMatch.Groups['plain'].Value
-        }
-        if ([System.IO.Path]::IsPathRooted($worldArgument)) {
-            $candidateWorldPath = [System.IO.Path]::GetFullPath($worldArgument)
-        } else {
-            $candidateWorldPath = [System.IO.Path]::GetFullPath((Join-Path $expectedDirectory $worldArgument))
-        }
-        if (-not [string]::Equals($candidateWorldPath, $expectedWorldPath, [StringComparison]::OrdinalIgnoreCase)) {
-            continue
-        }
-
-        if ($commandLine -notmatch '(?i)"?-port"?\s+"?7777"?' -or
-            $commandLine -notmatch '(?i)"?-ip"?\s+"?127\.0\.0\.1"?') {
-            continue
-        }
-
-        $tokenMatch = [regex]::Match(
-            $commandLine,
-            '(?i)"?(?:--rest-token|-rest-token)"?\s+(?:"(?<quoted>[^"]+)"|(?<plain>[^\s]+))'
-        )
-        if (-not $tokenMatch.Success) {
-            throw "TShock запущен из панели, но REST-токен не найден в аргументах процесса PID=$($candidate.ProcessId). Перезапусти TShock через панель."
-        }
-        $token = if ($tokenMatch.Groups['quoted'].Success) {
-            $tokenMatch.Groups['quoted'].Value
-        } else {
-            $tokenMatch.Groups['plain'].Value
-        }
-
-        $port = 7878
-        $portMatch = [regex]::Match($commandLine, '(?i)"?(?:--rest-port|-rest-port)"?\s+"?(?<port>\d+)"?')
-        if ($portMatch.Success) {
-            $port = [int]$portMatch.Groups['port'].Value
-        }
-
-        try {
-            $liveProcess = Get-Process -Id ([int]$candidate.ProcessId) -ErrorAction Stop
-            if ($liveProcess.HasExited) { continue }
-        }
-        catch {
-            continue
-        }
-
-        return [pscustomobject]@{
-            ProcessId = [int]$candidate.ProcessId
-            ProcessName = $candidateName
-            ExecutablePath = $candidatePath
-            Token = $token
-            Port = $port
-            CommandLine = $commandLine
-        }
-    }
-    return $null
-}
-
 function Ensure-ControlPanelOpen {
     param([Parameter(Mandatory = $true)][string]$PanelScript)
 
@@ -303,383 +204,9 @@ function Ensure-ControlPanelOpen {
     Write-Host "Открыта панель управления TerrariaBot." -ForegroundColor Green
 }
 
-function Invoke-PanelRestCommand {
-    param(
-        [Parameter(Mandatory = $true)]$Server,
-        [Parameter(Mandatory = $true)][string]$Command
-    )
-
-    $query = 'token=' + [Uri]::EscapeDataString([string]$Server.Token) +
-        '&cmd=' + [Uri]::EscapeDataString($Command)
-    $uri = "http://127.0.0.1:$([int]$Server.Port)/v3/server/rawcmd?$query"
-    $request = [System.Net.HttpWebRequest]::Create($uri)
-    $request.Method = 'GET'
-    $request.Timeout = 10000
-    $request.ReadWriteTimeout = 10000
-    $request.KeepAlive = $false
-    $request.Proxy = $null
-
-    $response = $null
-    $stream = $null
-    $reader = $null
-    $statusCode = 0
-    $body = ''
-    $errorMessage = $null
-    try {
-        $response = [System.Net.HttpWebResponse]$request.GetResponse()
-        $statusCode = [int]$response.StatusCode
-        $stream = $response.GetResponseStream()
-        if ($stream) {
-            $reader = New-Object System.IO.StreamReader($stream)
-            $body = $reader.ReadToEnd()
-        }
-    }
-    catch [System.Net.WebException] {
-        $errorMessage = $_.Exception.Message
-        if ($_.Exception.Response) {
-            $response = [System.Net.HttpWebResponse]$_.Exception.Response
-            $statusCode = [int]$response.StatusCode
-            $stream = $response.GetResponseStream()
-            if ($stream) {
-                $reader = New-Object System.IO.StreamReader($stream)
-                $body = $reader.ReadToEnd()
-            }
-        }
-    }
-    catch {
-        $errorMessage = $_.Exception.Message
-    }
-    finally {
-        if ($reader) { $reader.Dispose() }
-        elseif ($stream) { $stream.Dispose() }
-        if ($response) { $response.Close() }
-    }
-
-    $success = $statusCode -ge 200 -and $statusCode -lt 300
-    if ($success -and -not [string]::IsNullOrWhiteSpace($body)) {
-        try {
-            $payload = ConvertFrom-Json -InputObject $body -ErrorAction Stop
-            $errorProperty = $payload.PSObject.Properties['error']
-            $statusProperty = $payload.PSObject.Properties['status']
-            if (($null -ne $errorProperty -and [bool]$errorProperty.Value) -or
-                ($null -ne $statusProperty -and
-                    $null -ne $statusProperty.Value -and
-                    [string]$statusProperty.Value -ne '200')) {
-                $success = $false
-            }
-        }
-        catch {
-            if ($body -match '"error"\s*:') { $success = $false }
-        }
-    }
-
-    return [pscustomobject]@{
-        Success = $success
-        StatusCode = $statusCode
-        Body = $body
-        Error = $errorMessage
-    }
-}
-
-function Invoke-VanillaMobilityTestsThroughPanel {
-    param(
-        [Parameter(Mandatory = $true)][string]$ServerRoot,
-        [Parameter(Mandatory = $true)][string]$PluginConfigPath,
-        [Parameter(Mandatory = $true)][int]$TimeoutMinutes
-    )
-
-    $expectedPanelRoot = [System.IO.Path]::GetFullPath(
-        (Join-Path $repoRoot 'vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0')
-    )
-    $resolvedServerRoot = [System.IO.Path]::GetFullPath($ServerRoot)
-    if (-not [string]::Equals($expectedPanelRoot, $resolvedServerRoot, [StringComparison]::OrdinalIgnoreCase)) {
-        throw "Панель управления использует фиксированный TShockRoot '$expectedPanelRoot', а сборка найдена в '$resolvedServerRoot'. Live-тест через панель безопасно поддерживается только для стандартного vendor-пути."
-    }
-
-    $worldFile = Join-Path $ServerRoot 'worlds\TerrariaBotTest.wld'
-    $serverExecutable = Join-Path $ServerRoot 'TShock.Server.exe'
-    if (-not (Test-Path -LiteralPath $worldFile -PathType Leaf)) {
-        throw "Отдельный тестовый мир не найден: $worldFile. Создай TerrariaBotTest.wld через панель управления и повтори запуск."
-    }
-    if (-not (Test-Path -LiteralPath $serverExecutable -PathType Leaf)) {
-        throw "Не найден TShock.Server.exe: $serverExecutable"
-    }
-
-    $config = Get-Content -LiteralPath $PluginConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    $autoStartProperty = $config.PSObject.Properties |
-        Where-Object { $_.Name -ieq 'AutoStart' } |
-        Select-Object -First 1
-    if ($null -eq $autoStartProperty -or [bool]$autoStartProperty.Value) {
-        throw "Для безопасного mobility-прогона в '$PluginConfigPath' явно установи AutoStart=false. Runner не должен параллельно создавать обычного игрового бота."
-    }
-
-    $panelScript = Join-Path $PSScriptRoot 'terrariabot-control-panel.ps1'
-    if (-not (Test-Path -LiteralPath $panelScript -PathType Leaf)) {
-        throw "Не найдена панель управления: $panelScript"
-    }
-    Ensure-ControlPanelOpen -PanelScript $panelScript
-
-    Write-Host ''
-    Write-Host 'В панели управления включи переключатель «TShock · 127.0.0.1:7777».' -ForegroundColor Yellow
-    Write-Host 'Сервер будет запущен самой панелью на отдельном мире TerrariaBotTest.wld.'
-    if ($PreviewMobilityFixtures) {
-        Write-Host 'Витрина строится на пустом сервере; после подтверждения можно подключить игрока только для осмотра.' -ForegroundColor Yellow
-    }
-    else {
-        Write-Host 'Не запускай обычного бота и не подключай игроков к тестовому серверу.' -ForegroundColor Yellow
-    }
-
-    $server = $null
-    $startupDeadline = (Get-Date).AddMinutes(10)
-    $lastNotice = [DateTime]::MinValue
-    while ((Get-Date) -lt $startupDeadline) {
-        $server = Get-PanelManagedTShockProcess -ServerExecutable $serverExecutable
-        if ($null -ne $server) { break }
-
-        if (((Get-Date) - $lastNotice).TotalSeconds -ge 15) {
-            Write-Host 'Ожидаю запуска TShock из панели...' -ForegroundColor DarkYellow
-            $lastNotice = Get-Date
-        }
-        Start-Sleep -Seconds 2
-    }
-    if ($null -eq $server) {
-        throw 'TShock не был запущен из панели за 10 минут. Нажми переключатель TShock в панели и повтори.'
-    }
-
-    $serverProcess = Get-Process -Id $server.ProcessId -ErrorAction Stop
-    Write-Host "Обнаружен TShock из панели: PID=$($server.ProcessId), REST=127.0.0.1:$($server.Port)." -ForegroundColor Green
-
-    $panelServerLog = Join-Path $env:TEMP 'TerrariaBot-control-server.log'
-    $readyDeadline = (Get-Date).AddMinutes(10)
-    $serverReady = $false
-    while ((Get-Date) -lt $readyDeadline) {
-        if ($serverProcess.HasExited) {
-            throw "TShock PID=$($server.ProcessId) завершился до загрузки плагина."
-        }
-        if (Test-Path -LiteralPath $panelServerLog -PathType Leaf) {
-            try {
-                $logText = [System.IO.File]::ReadAllText($panelServerLog)
-                if ($logText -match '\[TerrariaBot\]\s*tick=1\b') {
-                    $serverReady = $true
-                    break
-                }
-            }
-            catch { }
-        }
-        Start-Sleep -Seconds 2
-    }
-    if (-not $serverReady) {
-        throw "Панель запустила TShock PID=$($server.ProcessId), но в логе не появился маркер готовности [TerrariaBot] tick=1. См. $panelServerLog"
-    }
-
-    if ($PreviewMobilityFixtures) {
-        $previewResponse = Invoke-PanelRestCommand -Server $server -Command '/bot mobility preview'
-        if (-not $previewResponse.Success) {
-            throw "REST-команда построения mobility preview отклонена (HTTP $($previewResponse.StatusCode)): $($previewResponse.Body) $($previewResponse.Error)"
-        }
-
-        $previewDeadline = (Get-Date).AddSeconds(45)
-        $previewBuilt = $false
-        $previewResult = $null
-        while ((Get-Date) -lt $previewDeadline) {
-            if ($serverProcess.HasExited) {
-                throw "TShock PID=$($server.ProcessId) завершился при построении mobility preview."
-            }
-            if (Test-Path -LiteralPath $panelServerLog -PathType Leaf) {
-                $logText = [System.IO.File]::ReadAllText($panelServerLog)
-                $previewMatch = [regex]::Match(
-                    $logText,
-                    "\[mobility-test\]\s+command='preview'\s+result='(?<result>[^']*)'"
-                )
-                if ($previewMatch.Success) {
-                    $previewResult = $previewMatch.Groups['result'].Value
-                    if ($previewResult -notmatch '^visual preview built in TerrariaBotTest') {
-                        throw "Mobility preview refused: $previewResult"
-                    }
-                    $previewBuilt = $true
-                    break
-                }
-            }
-            Start-Sleep -Seconds 1
-        }
-
-        if (-not $previewBuilt) {
-            throw "Команда /bot mobility preview отправлена, но подтверждение плагина не появилось в логе $panelServerLog."
-        }
-
-        Write-Host ''
-        Write-Host 'Визуальная витрина M040/M041 построена; автоматическое движение не запускалось.' -ForegroundColor Green
-        Write-Host $previewResult -ForegroundColor Cyan
-        Write-Host 'Теперь можно подключиться к TerrariaBotTest и осмотреть обе трассы.' -ForegroundColor Green
-        Write-Host 'Для очистки отключи всех игроков и выполни /bot mobility preview clear в TShock REST/консоли.' -ForegroundColor Yellow
-        Write-Host 'TShock оставлен запущенным под управлением панели.' -ForegroundColor Green
-        return
-    }
-
-    $startResponse = Invoke-PanelRestCommand -Server $server -Command '/bot mobility start'
-    if (-not $startResponse.Success) {
-        throw "REST-команда запуска mobility-тестов отклонена (HTTP $($startResponse.StatusCode)): $($startResponse.Body) $($startResponse.Error)"
-    }
-
-    $startDeadline = (Get-Date).AddSeconds(45)
-    $runnerStarted = $false
-    $runId = $null
-    while ((Get-Date) -lt $startDeadline) {
-        if ($serverProcess.HasExited) {
-            throw "TShock PID=$($server.ProcessId) завершился при запуске mobility-тестов."
-        }
-        if (Test-Path -LiteralPath $panelServerLog -PathType Leaf) {
-            $logText = [System.IO.File]::ReadAllText($panelServerLog)
-            $startMatch = [regex]::Match(
-                $logText,
-                "\[mobility-test\]\s+command='start'\s+result='(?<result>[^']*)'"
-            )
-            if ($startMatch.Success) {
-                $startResult = $startMatch.Groups['result'].Value
-                if ($startResult -notmatch '^started 66 vanilla-engine scenarios') {
-                    throw "Mobility runner отказался запускаться: $startResult"
-                }
-                $idMatch = [regex]::Match($startResult, 'run=(?<id>[0-9a-fA-F]+)')
-                if (-not $idMatch.Success) {
-                    throw "Runner сообщил о запуске, но не вернул RunId: $startResult"
-                }
-                $runId = $idMatch.Groups['id'].Value
-                $runnerStarted = $true
-                break
-            }
-        }
-        Start-Sleep -Seconds 1
-    }
-    if (-not $runnerStarted) {
-        throw "Команда /bot mobility start отправлена, но подтверждение плагина не появилось в логе $panelServerLog."
-    }
-
-    Write-Host "Запущен vanilla engine run=$runId (66 сценариев). Не закрывай панель и не останавливай TShock." -ForegroundColor Green
-    $runDeadline = (Get-Date).AddMinutes($TimeoutMinutes)
-    $lastProgress = [DateTime]::MinValue
-    $completedReport = $null
-    $abortedReport = $null
-
-    try {
-        while ((Get-Date) -lt $runDeadline) {
-            if ($serverProcess.HasExited) {
-                throw "TShock PID=$($server.ProcessId) завершился до окончания тестов."
-            }
-
-            $completedName = "mobility-$runId-completed.json"
-            $abortedName = "mobility-$runId-aborted.json"
-            $completedReport = Get-ChildItem -LiteralPath $ServerRoot -Filter $completedName -File -Recurse -ErrorAction SilentlyContinue |
-                Select-Object -First 1
-            if ($completedReport) { break }
-
-            $abortedReport = Get-ChildItem -LiteralPath $ServerRoot -Filter $abortedName -File -Recurse -ErrorAction SilentlyContinue |
-                Select-Object -First 1
-            if ($abortedReport) {
-                $abortData = Get-Content -LiteralPath $abortedReport.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
-                throw "Mobility runner аварийно завершился. Report: $($abortedReport.FullName); completed=$($abortData.Scenarios.Count)."
-            }
-
-            if (((Get-Date) - $lastProgress).TotalSeconds -ge 15) {
-                $passedCount = 0
-                $failedCount = 0
-                if (Test-Path -LiteralPath $panelServerLog -PathType Leaf) {
-                    $logText = [System.IO.File]::ReadAllText($panelServerLog)
-                    $passedCount = [regex]::Matches($logText, '\[mobility-test\]\s+PASS\s+M\d{3}-').Count
-                    $failedCount = [regex]::Matches($logText, '\[mobility-test\]\s+FAIL\s+M\d{3}-').Count
-                }
-                Write-Host "Mobility run ${runId}: PASS=$passedCount FAIL=$failedCount / 66" -ForegroundColor DarkCyan
-                $lastProgress = Get-Date
-            }
-            Start-Sleep -Seconds 3
-        }
-
-        if ($null -eq $completedReport) {
-            throw "Mobility-тесты превысили лимит $TimeoutMinutes мин. Скрипт отправит /bot mobility stop для восстановления тестовой арены."
-        }
-
-        $report = Get-Content -LiteralPath $completedReport.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
-        $results = @($report.Scenarios)
-        $failed = @($results | Where-Object { -not [bool]$_.Passed })
-
-        Write-Host ''
-        Write-Host "Mobility report: $($completedReport.FullName)"
-        Write-Host "Scenarios: $($results.Count), PASS: $($results.Count - $failed.Count), FAIL: $($failed.Count)"
-
-        if ($results.Count -ne 66) {
-            throw "Ожидалось 66 сценариев в отчёте, найдено $($results.Count). Report: $($completedReport.FullName)"
-        }
-        if ($failed.Count -gt 0) {
-            foreach ($item in $failed) {
-                Write-Host ("FAIL {0}: {1} (ticks={2}, end=({3:0.0},{4:0.0}))" -f
-                    $item.Id, $item.Reason, $item.Ticks, $item.EndX, $item.EndY) -ForegroundColor Red
-            }
-            throw "$($failed.Count) vanilla-engine mobility scenario(s) failed. Full report: $($completedReport.FullName)"
-        }
-
-        Write-Host 'Все 66 сценариев прошли на оригинальном Terraria.Player.Update.' -ForegroundColor Green
-    }
-    finally {
-        # An aborted report means the plugin already executed Abort() and its
-        # Restore() finally block. Re-query here to cover an abort racing this
-        # script's last poll, and only send stop when no terminal report exists.
-        if ($runnerStarted -and $null -eq $completedReport) {
-            if ($null -eq $abortedReport) {
-                $abortedName = "mobility-$runId-aborted.json"
-                $abortedReport = Get-ChildItem -LiteralPath $ServerRoot -Filter $abortedName -File -Recurse -ErrorAction SilentlyContinue |
-                    Select-Object -First 1
-            }
-            if ($null -eq $abortedReport) {
-                try {
-                    [void](Invoke-PanelRestCommand -Server $server -Command '/bot mobility stop')
-                    Write-Warning 'Отправлен /bot mobility stop; runner должен сохранить отчёт и восстановить тестовую арену.'
-                }
-                catch {
-                    Write-Warning "Не удалось отправить аварийную команду остановки mobility runner: $($_.Exception.Message)"
-                }
-            }
-            else {
-                Write-Host 'Runner уже создал aborted-отчёт; его аварийный обработчик выполнил восстановление арены, повторная stop-команда не отправляется.' -ForegroundColor DarkYellow
-            }
-        }
-    }
-
-    Write-Host 'TShock оставлен запущенным под управлением панели управления.' -ForegroundColor Green
-}
-
-if ($MobilityOnly) {
-    Push-Location $repoRoot
-    try {
-        Write-Stage "Mobility-only: запуск тестов на уже работающем TShock"
-
-        if ([string]::IsNullOrWhiteSpace($TShockRoot)) {
-            $TShockRoot = Join-Path $repoRoot "vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0"
-        }
-        if (-not [IO.Path]::IsPathRooted($TShockRoot)) {
-            $TShockRoot = Join-Path $repoRoot $TShockRoot
-        }
-        if (-not (Test-Path -LiteralPath $TShockRoot -PathType Container)) {
-            throw "Каталог TShock не найден: $TShockRoot"
-        }
-        $TShockRoot = (Resolve-Path -LiteralPath $TShockRoot).Path
-
-        $clientConfig = Find-PluginConfig -ExplicitPath $PluginConfigPath -Root $TShockRoot
-        Write-Host "TShock root:   $TShockRoot"
-        Write-Host "Plugin config: $($clientConfig.ConfigPath)"
-        Write-Host "Режим MobilityOnly не пересобирает и не заменяет DLL; работающий сервер не останавливается."
-
-        Invoke-VanillaMobilityTestsThroughPanel -ServerRoot $TShockRoot -PluginConfigPath $clientConfig.ConfigPath -TimeoutMinutes $MobilityTimeoutMinutes
-        Write-Host ""
-        Write-Host "Mobility-тесты завершены." -ForegroundColor Green
-    }
-    finally {
-        Pop-Location
-    }
-    return
-}
-
 Push-Location $repoRoot
 try {
-    Write-Stage "1/7: обновление main"
+    Write-Stage "1/6: обновление main"
 
     if (-not $SkipGitPull) {
         # Do not compare --show-toplevel with a PowerShell string: Windows PowerShell 5.1
@@ -722,7 +249,7 @@ try {
     }
     Write-Host "Исходники: main @ $commit"
 
-    Write-Stage "2/7: поиск локальной сборки TShock"
+    Write-Stage "2/6: поиск локальной сборки TShock"
 
     if ([string]::IsNullOrWhiteSpace($TShockRoot)) {
         $TShockRoot = Join-Path $repoRoot "vendor\TShock-1.4.6\TShockLauncher\bin\Release\net9.0"
@@ -742,7 +269,7 @@ try {
     Write-Host "TShockAPI:      $apiPath"
     Write-Host "TerrariaServer: $terrariaPath"
 
-    Write-Stage "3/7: определение каталога настоящего клиента"
+    Write-Stage "3/6: определение каталога настоящего клиента"
 
     $clientConfig = Find-PluginConfig -ExplicitPath $PluginConfigPath -Root $TShockRoot
     $runtimeDirectory = $clientConfig.RuntimeDirectory
@@ -783,7 +310,7 @@ try {
         Write-Host 'TShock штатно остановлен через панель. Продолжаю сборку.' -ForegroundColor Green
     }
 
-    Write-Stage "4/7: сборка плагина против DLL установленного TShock"
+    Write-Stage "4/6: сборка плагина против DLL установленного TShock"
 
     $pluginBuildScript = Join-Path $repoRoot "scripts\build-plugin.ps1"
     if (-not (Test-Path -LiteralPath $pluginBuildScript -PathType Leaf)) {
@@ -795,72 +322,16 @@ try {
         throw "Сборка TerrariaBot завершилась с кодом $LASTEXITCODE."
     }
 
-    Write-Stage "5/7: тесты ClientAdapter, steering и анализ vanilla API"
+    Write-Stage "5/6: сборка ClientAdapter"
 
-    $clientAdapterTestScript = Join-Path $repoRoot "scripts\test-client-adapter.ps1"
-    if (-not (Test-Path -LiteralPath $clientAdapterTestScript -PathType Leaf)) {
-        throw "Не найден скрипт тестов ClientAdapter: $clientAdapterTestScript"
+    $clientAdapterProject = Join-Path $repoRoot "client\ClientAdapter\ClientAdapter.csproj"
+    if (-not (Test-Path -LiteralPath $clientAdapterProject -PathType Leaf)) {
+        throw "Не найден проект ClientAdapter: $clientAdapterProject"
     }
-    & $clientAdapterTestScript -Configuration $Configuration
+
+    & $dotnet.Source build $clientAdapterProject --configuration $Configuration
     if ($LASTEXITCODE -ne 0) {
-        throw "Тесты ClientAdapter завершились с кодом $LASTEXITCODE."
-    }
-
-
-    $otapiPath = Join-Path $TShockRoot "bin\OTAPI.dll"
-    if (-not (Test-Path -LiteralPath $otapiPath -PathType Leaf)) {
-        throw "Не найден OTAPI.dll в каталоге настоящего движка: $otapiPath"
-    }
-
-    $engineApiOutput = Join-Path $repoRoot "local\tests\engine-api"
-    $engineProbeScript = Join-Path $repoRoot "tests\run-engine-api-probe.ps1"
-    $engineProbeArguments = @{
-        ServerAssemblyPath = $otapiPath
-        AdditionalSearchDirectories = @(
-            (Join-Path $TShockRoot "bin"),
-            (Join-Path $TShockRoot "ServerPlugins"),
-            $TShockRoot
-        )
-    }
-    $configuredClientExe = ''
-    if (-not [string]::IsNullOrWhiteSpace($clientConfig.GameDirectory)) {
-        $candidateClientExe = Join-Path $clientConfig.GameDirectory 'Terraria.exe'
-        if (Test-Path -LiteralPath $candidateClientExe -PathType Leaf) {
-            $configuredClientExe = (Resolve-Path -LiteralPath $candidateClientExe).Path
-        }
-    }
-    if (-not [string]::IsNullOrWhiteSpace($configuredClientExe)) {
-        $engineProbeArguments.ClientAssemblyPath = $configuredClientExe
-    }
-
-    & $engineProbeScript @engineProbeArguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "Анализ API vanilla Terraria/OTAPI завершился с кодом $LASTEXITCODE."
-    }
-
-    $inspectEngineScript = Join-Path $repoRoot "tests\inspect-engine-api.ps1"
-    $inspectionOutput = Join-Path $engineApiOutput "inspection.txt"
-    & $inspectEngineScript -ReportDirectory $engineApiOutput *> $inspectionOutput
-    if ($LASTEXITCODE -ne 0) {
-        throw "Подробный IL-анализ движка завершился с кодом $LASTEXITCODE."
-    }
-
-    $clientProbeReport = Join-Path $engineApiOutput 'Terraria-1.4.6.2.json'
-    if (Test-Path -LiteralPath $clientProbeReport -PathType Leaf) {
-        $extractClientInputScript = Join-Path $repoRoot "tests\extract-client-input-lifecycle.ps1"
-        & $extractClientInputScript
-        if ($LASTEXITCODE -ne 0) {
-            throw "Извлечение client-input lifecycle завершилось с кодом $LASTEXITCODE."
-        }
-    }
-    else {
-        Write-Warning "Клиентская Terraria.exe не найдена в GenuineClientGameDirectory или стандартном Steam-каталоге; пропускаю только клиентский IL-отчёт. Серверный OTAPI-анализ остаётся обязательным."
-    }
-
-    $extractMobilityScript = Join-Path $repoRoot "tests\extract-mobility-engine-context.ps1"
-    & $extractMobilityScript
-    if ($LASTEXITCODE -ne 0) {
-        throw "Извлечение контекста движения/Tile завершилось с кодом $LASTEXITCODE."
+        throw "Сборка ClientAdapter завершилась с кодом $LASTEXITCODE."
     }
 
     $pluginOutput = Join-Path $repoRoot "plugin\TerrariaBot\bin\$Configuration\net9.0\TerrariaBot.dll"
@@ -884,7 +355,7 @@ try {
 
     $adapterDestination = Join-Path $runtimeDirectory "ClientAdapter.dll"
 
-    Write-Stage "6/7: резервная копия и установка DLL"
+    Write-Stage "6/6: резервная копия и установка DLL"
 
     $samePlugin = [IO.Path]::GetFullPath($pluginOutput) -ieq [IO.Path]::GetFullPath($pluginDestination)
     $sameAdapter = [IO.Path]::GetFullPath($adapterOutput) -ieq [IO.Path]::GetFullPath($adapterDestination)
@@ -931,8 +402,7 @@ try {
         }
     }
 
-    Write-Stage "7/7: vanilla engine mobility tests"
-
+    Write-Host ""
     Write-Host "Git:           main @ $commit"
     Write-Host "Plugin DLL:    $pluginDestination"
     Write-Host "Adapter DLL:   $adapterDestination"
@@ -940,15 +410,9 @@ try {
         Write-Host "Backup:        $backupDirectory"
     }
 
-    if ($SkipMobilityTests) {
-        Write-Warning "Живые 66 engine-сценариев пропущены по -SkipMobilityTests. Остальные локальные проверки завершены."
-    }
-    else {
-        Invoke-VanillaMobilityTestsThroughPanel -ServerRoot $TShockRoot -PluginConfigPath $clientConfig.ConfigPath -TimeoutMinutes $MobilityTimeoutMinutes
-    }
-
     Write-Host ""
-    Write-Host "Все включённые этапы update/build/test/deploy завершены." -ForegroundColor Green
+    Write-Host "Обновление, сборка и установка завершены." -ForegroundColor Green
+    Write-Host "Игровые тесты не запускались. Для них используй scripts\run-bot-mobility-tests.ps1." -ForegroundColor DarkCyan
 }
 finally {
     Pop-Location
