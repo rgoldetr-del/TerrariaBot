@@ -249,6 +249,35 @@ internal static class GenuineClientSteering
         return !float.IsFinite(distanceSquared) || distanceSquared > maximumExpected * maximumExpected;
     }
 
+    internal const float ServerPoseDesyncPauseDistancePixels = 128f;
+    internal const float ServerPoseDesyncResumeDistancePixels = 48f;
+
+    internal static float GetServerClientPoseDistance(
+        float clientX, float clientY, float serverX, float serverY)
+    {
+        if (!float.IsFinite(clientX) || !float.IsFinite(clientY) ||
+            !float.IsFinite(serverX) || !float.IsFinite(serverY))
+            return float.PositiveInfinity;
+
+        float dx = clientX - serverX;
+        float dy = clientY - serverY;
+        float distanceSquared = dx * dx + dy * dy;
+        return float.IsFinite(distanceSquared) ? MathF.Sqrt(distanceSquared) : float.PositiveInfinity;
+    }
+
+    internal static bool IsServerClientPoseDesynchronized(float distancePixels, bool alreadyPaused)
+    {
+        if (!float.IsFinite(distancePixels) || distancePixels < 0f)
+            return true;
+
+        float threshold = alreadyPaused
+            ? ServerPoseDesyncResumeDistancePixels
+            : ServerPoseDesyncPauseDistancePixels;
+        return alreadyPaused
+            ? distancePixels > threshold
+            : distancePixels >= threshold;
+    }
+
     internal static bool ShouldTerminateRouteAfterPlanningFailure(int failures)
         => failures >= MaxRoutePlanFailures;
 
