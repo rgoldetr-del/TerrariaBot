@@ -328,6 +328,7 @@ try {
         $mobilityRunner -notmatch 'scenario\.BeforeTick\?\.Invoke' -or
         $mobilityRunner -notmatch 'scenario\.RequireStopped' -or
         $mobilityRunner -notmatch 'scenario\.RequireRunUp' -or
+        $mobilityRunner -notmatch 'scenario\.RequireNoRunUp' -or
         $mobilityRunner -notmatch 'SurfaceMoveKind\.RunUp' -or
         $mobilityRunner -notmatch 'scenario\.RequireRopeExitJump' -or
         $mobilityRunner -notmatch 'scenario\.MinimumFallCount' -or
