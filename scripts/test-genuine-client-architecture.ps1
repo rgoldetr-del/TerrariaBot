@@ -572,10 +572,10 @@ try {
         $manager -notmatch 'interactionTileBoost: toolTileBoost' -or
         $needs -notmatch 'ShouldInterruptWorkOrder' -or
         $needs -notmatch 'activeOrderThreat' -or
-        $steering -notmatch 'MinimumRunUpLaunchSpeed = 2.8f' -or
+        $steering -notmatch 'MinimumRunUpLaunchSpeed = 2.0f' -or
         $steering -notmatch 'MaxRoutePlanFailures = 3' -or
         $steering -notmatch 'MaxStuckRouteReplans = 4' -or
-        $steering -notmatch 'horizontalVelocity \* launchDirection >= MinimumRunUpLaunchSpeed' -or
+        $steering -notmatch 'horizontalVelocity \* launchDirection >= minimumLaunchSpeed' -or
         $steering -notmatch 'deltaToLaunch \* launchDirection < -RunUpOvershootTolerance') {
         throw 'Run-up movement must reach the planned take-off marker at launch speed and correct overshoots.'
     }
