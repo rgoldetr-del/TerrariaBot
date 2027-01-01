@@ -497,7 +497,7 @@ try {
         $surfaceNavigator -notmatch 'CalculateEarliestRunUpLaunchOffset' -or
         $surfaceNavigator -notmatch 'TryBuildSupportedRunUpPose' -or
         $surfaceNavigator -notmatch 'HasStableSupport\(player, map, candidate\)' -or
-        $surfaceNavigator -notmatch 'MaximumRunUpDistance = 48f') {
+        $surfaceNavigator -notmatch 'MaximumRunUpDistance = 64f') {
         throw 'Run-up jump planning must account for the launch window and acceleration distance, then validate the complete supported contour to the actual launch point.'
     }
     if ($surfaceNavigator -notmatch 'runUpFallback = "run-up unavailable behind take-off stance"' -or
@@ -766,6 +766,8 @@ try {
         $surfaceNavigator -notmatch 'TryFindSupportedRunUpStart' -or
         $surfaceNavigator -notmatch 'SurfaceMoveKind\.RunUpStart' -or
         $manager -notmatch 'GenuineClientSteering\.IsRunUpStartReady' -or
+        $mobilityRunner -notmatch 'GenuineClientSteering\.IsRunUpStartReady' -or
+        $mobilityRunner -notmatch 'SurfaceMoveKind\.RunUpStart' -or
         $steeringTests -notmatch 'TestRunUpStartWaypoint') {
         throw 'Jump arc collision sampling must use the same predicted launch speed as the reach envelope, and run-up must be staged on supported ground behind take-off.'
     }

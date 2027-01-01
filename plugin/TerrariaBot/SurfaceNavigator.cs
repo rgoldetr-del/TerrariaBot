@@ -132,7 +132,7 @@ internal static class SurfaceNavigator
     private const float JumpLandingBacktrackProbePixels = 8f;
     private const float MaxSafeDrop = 320f;
     private const float WalkHeightDelta = 18f;
-    private const float MaximumRunUpDistance = 48f;
+    private const float MaximumRunUpDistance = 64f;
     // Base naked-client run cap observed by the genuine 1.4.6.2 adapter.
     // Keep the minimum launch gate separate: air control continues accelerating
     // from 2.5 px/tick toward the 3.0 px/tick run cap.
@@ -824,7 +824,7 @@ internal static class SurfaceNavigator
             // preferred runway does not fit the actual terrain.
             if (TryFindSupportedRunUpStart(
                 player, map, from, runUpDirection, requestedRunUp,
-                out runUpStart, out runUp))
+                initialHorizontalSpeed, out runUpStart, out runUp))
             {
                 launchHorizontalSpeed = GenuineClientSteering.CalculateRunSpeedAfterDistance(
                     initialHorizontalSpeed, BaseRunAcceleration,
@@ -1602,6 +1602,7 @@ internal static class SurfaceNavigator
         Node takeoff,
         int launchDirection,
         float maximumDistance,
+        float initialHorizontalSpeed,
         out Node runUpStart,
         out float supportedDistance)
     {
@@ -1612,6 +1613,11 @@ internal static class SurfaceNavigator
 
         for (float distance = maximumDistance; distance >= 4f; distance -= 4f)
         {
+            float reachedSpeed = GenuineClientSteering.CalculateRunSpeedAfterDistance(
+                initialHorizontalSpeed, BaseRunAcceleration, RunSpeedEnvelope, distance);
+            if (reachedSpeed + 0.001f < MinimumRunUpLaunchSpeed)
+                continue;
+
             if (!TryBuildSupportedRunUpPose(
                 player, map, takeoff, -launchDirection, distance,
                 out Node candidate, out _))
@@ -1721,8 +1727,11 @@ internal static class SurfaceNavigator
                 if (runUp > 0f)
                 {
                     int direction = Math.Sign(current.node.X - current.source.X);
+                    float sourceSpeed = current.sourceIndex == 0
+                        ? Math.Clamp(Math.Max(0f, initialVelocityX * direction), 0f, RunSpeedEnvelope)
+                        : 0f;
                     if (TryFindSupportedRunUpStart(
-                        player, map, current.source, direction, runUp,
+                        player, map, current.source, direction, runUp, sourceSpeed,
                         out Node runUpStart, out float supportedDistance))
                     {
                         result.Add(new SurfaceWaypoint(

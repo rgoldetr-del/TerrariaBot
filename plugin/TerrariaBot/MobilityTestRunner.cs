@@ -764,10 +764,15 @@ internal static class MobilityTestRunner
             RequireJumpReleaseAtApex: true,
             StableLandingTicks: 3),
         new("M078-short-runway-direct-jump", 7, true,
-            static (x, y) => SetFloorGap(x, y, 3, 4),
-            // Only two tiles of launch surface remain. Neither the preferred
-            // nor the reduced run-up can fit, so the planner must validate a
-            // direct jump across the four-tile gap without credited run-up speed.
+            static (x, y) =>
+            {
+                SetFloorGap(x, y, 3, 4);
+                // The wall behind the starting stance prevents backing up to
+                // manufacture a runway; the only valid option is a direct jump.
+                for (int row = 1; row <= 7; row++)
+                    SetSolid(x + 1, y - row);
+            },
+            StartCenterOffset: 2.75f,
             RequireNoRunUp: true,
             RequireStopped: true,
             MinimumJumpCount: 1,
@@ -1516,14 +1521,15 @@ internal static class MobilityTestRunner
         }
 
         if (scenario.RequireRunUp &&
-            !session.Waypoints.Any(waypoint => waypoint.MoveKind == SurfaceMoveKind.RunUp))
+            (!session.Waypoints.Any(waypoint => waypoint.MoveKind == SurfaceMoveKind.RunUpStart) ||
+             !session.Waypoints.Any(waypoint => waypoint.MoveKind == SurfaceMoveKind.RunUp)))
         {
             CompleteScenario(session, false,
                 "planner reached the goal without preserving a supported partial run-up waypoint");
             return;
         }
         if (scenario.RequireNoRunUp &&
-            session.Waypoints.Any(waypoint => waypoint.MoveKind == SurfaceMoveKind.RunUp))
+            session.Waypoints.Any(waypoint => waypoint.MoveKind is SurfaceMoveKind.RunUpStart or SurfaceMoveKind.RunUp))
         {
             CompleteScenario(session, false,
                 "planner inserted a run-up waypoint although the source surface cannot support one");
