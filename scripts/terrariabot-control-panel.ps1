@@ -620,6 +620,7 @@ function Complete-PanelHttpRequests {
             Add-PanelLog $message
             if ($pending.Purpose -eq 'console') { Append-TShockConsole $message }
             if ($pending.Purpose -eq 'tasks') { $script:TaskStatusLabel.Text = "Ошибка обновления: $details" }
+            if ($pending.Purpose -eq 'development') { $script:TaskStatusLabel.Text = "Не удалось применить развитие: $details" }
             continue
         }
         $responseText = Get-TShockResponseText $result.Body
@@ -2248,6 +2249,7 @@ $timer.Add_Tick({
     if ($tabs.SelectedTab -eq $logsPage) { Update-LogViewer }
     if ($tabs.SelectedTab -eq $tasksPage -and [DateTime]::UtcNow -ge $script:NextTaskRefreshUtc -and $script:PendingHttpRequests.Count -eq 0) {
         $script:NextTaskRefreshUtc = [DateTime]::UtcNow.AddSeconds(4)
+        [void](Send-ServerCommand 'bot development' 'development')
         [void](Send-ServerCommand 'bot tasks' 'tasks')
     }
     }
