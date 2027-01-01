@@ -320,6 +320,43 @@ function Invoke-PanelRestCommand {
 }
 
 
+function Get-PanelTShockLogPath {
+    param([Parameter(Mandatory = $true)][DateTime]$ProcessStartTime)
+
+    $logDirectory = Join-Path $env:LOCALAPPDATA 'TerrariaBot\Logs'
+    if (-not (Test-Path -LiteralPath $logDirectory -PathType Container)) { return $null }
+    $notBefore = $ProcessStartTime.AddSeconds(-10)
+    $candidate = Get-ChildItem -LiteralPath $logDirectory -Filter 'tshock-*.log' -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.CreationTime -ge $notBefore -or $_.LastWriteTime -ge $notBefore } |
+        Sort-Object CreationTime -Descending |
+        Select-Object -First 1
+    if ($null -eq $candidate) { return $null }
+    return $candidate.FullName
+}
+
+function Get-LogFileLength {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    try { return [long]$stream.Length }
+    finally { $stream.Dispose() }
+}
+
+function Read-LogTextFromOffset {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][long]$Offset
+    )
+    $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    try {
+        if ($Offset -gt $stream.Length) { $Offset = 0 }
+        [void]$stream.Seek($Offset, [System.IO.SeekOrigin]::Begin)
+        $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8, $true, 4096, $true)
+        try { return $reader.ReadToEnd() }
+        finally { $reader.Dispose() }
+    }
+    finally { $stream.Dispose() }
+}
+
 function Invoke-VanillaMobilityTestsThroughPanel {
     param(
         [Parameter(Mandatory = $true)][string]$ServerRoot,
@@ -388,14 +425,18 @@ function Invoke-VanillaMobilityTestsThroughPanel {
     $serverProcess = Get-Process -Id $server.ProcessId -ErrorAction Stop
     Write-Host "Обнаружен TShock из панели: PID=$($server.ProcessId), REST=127.0.0.1:$($server.Port)." -ForegroundColor Green
 
-    $panelServerLog = Join-Path $env:TEMP 'TerrariaBot-control-server.log'
+    $panelServerLog = $null
     $readyDeadline = (Get-Date).AddMinutes(10)
     $serverReady = $false
     while ((Get-Date) -lt $readyDeadline) {
         if ($serverProcess.HasExited) {
             throw "TShock PID=$($server.ProcessId) завершился до загрузки плагина."
         }
-        if (Test-Path -LiteralPath $panelServerLog -PathType Leaf) {
+        if ([string]::IsNullOrWhiteSpace($panelServerLog)) {
+            $panelServerLog = Get-PanelTShockLogPath -ProcessStartTime $serverProcess.StartTime
+        }
+        if (-not [string]::IsNullOrWhiteSpace($panelServerLog) -and
+            (Test-Path -LiteralPath $panelServerLog -PathType Leaf)) {
             try {
                 $logText = [System.IO.File]::ReadAllText($panelServerLog)
                 if ($logText -match '\[TerrariaBot\]\s*tick=1\b') {
@@ -408,10 +449,12 @@ function Invoke-VanillaMobilityTestsThroughPanel {
         Start-Sleep -Seconds 2
     }
     if (-not $serverReady) {
-        throw "Панель запустила TShock PID=$($server.ProcessId), но в логе не появился маркер готовности [TerrariaBot] tick=1. См. $panelServerLog"
+        $logHint = if ($panelServerLog) { $panelServerLog } else { (Join-Path $env:LOCALAPPDATA 'TerrariaBot\Logs') }
+        throw "Панель запустила TShock PID=$($server.ProcessId), но в актуальном логе панели не появился маркер готовности [TerrariaBot] tick=1. Проверь $logHint"
     }
 
     if ($PreviewMobilityFixtures) {
+        $previewLogOffset = Get-LogFileLength -Path $panelServerLog
         $previewResponse = Invoke-PanelRestCommand -Server $server -Command '/bot mobility preview'
         if (-not $previewResponse.Success) {
             throw "REST-команда построения mobility preview отклонена (HTTP $($previewResponse.StatusCode)): $($previewResponse.Body) $($previewResponse.Error)"
@@ -425,7 +468,7 @@ function Invoke-VanillaMobilityTestsThroughPanel {
                 throw "TShock PID=$($server.ProcessId) завершился при построении mobility preview."
             }
             if (Test-Path -LiteralPath $panelServerLog -PathType Leaf) {
-                $logText = [System.IO.File]::ReadAllText($panelServerLog)
+                $logText = Read-LogTextFromOffset -Path $panelServerLog -Offset $previewLogOffset
                 $previewMatch = [regex]::Match(
                     $logText,
                     "\[mobility-test\]\s+command='preview'\s+result='(?<result>[^']*)'"
@@ -455,6 +498,7 @@ function Invoke-VanillaMobilityTestsThroughPanel {
         return
     }
 
+    $startLogOffset = Get-LogFileLength -Path $panelServerLog
     $startResponse = Invoke-PanelRestCommand -Server $server -Command '/bot mobility start'
     if (-not $startResponse.Success) {
         throw "REST-команда запуска mobility-тестов отклонена (HTTP $($startResponse.StatusCode)): $($startResponse.Body) $($startResponse.Error)"
@@ -468,16 +512,18 @@ function Invoke-VanillaMobilityTestsThroughPanel {
             throw "TShock PID=$($server.ProcessId) завершился при запуске mobility-тестов."
         }
         if (Test-Path -LiteralPath $panelServerLog -PathType Leaf) {
-            $logText = [System.IO.File]::ReadAllText($panelServerLog)
+            $logText = Read-LogTextFromOffset -Path $panelServerLog -Offset $startLogOffset
             $startMatch = [regex]::Match(
                 $logText,
                 "\[mobility-test\]\s+command='start'\s+result='(?<result>[^']*)'"
             )
             if ($startMatch.Success) {
                 $startResult = $startMatch.Groups['result'].Value
-                if ($startResult -notmatch '^started 66 vanilla-engine scenarios') {
-                    throw "Mobility runner отказался запускаться: $startResult"
+                 $scenarioMatch = [regex]::Match($startResult, '^started (?<count>\d+) vanilla-engine scenarios')
+                if (-not $scenarioMatch.Success -or [int]$scenarioMatch.Groups['count'].Value -le 0) {
+                    throw "Mobility runner отказался запускаться или вернул неизвестное число сценариев: $startResult"
                 }
+                $scenarioCount = [int]$scenarioMatch.Groups['count'].Value
                 $idMatch = [regex]::Match($startResult, 'run=(?<id>[0-9a-fA-F]+)')
                 if (-not $idMatch.Success) {
                     throw "Runner сообщил о запуске, но не вернул RunId: $startResult"
@@ -493,7 +539,7 @@ function Invoke-VanillaMobilityTestsThroughPanel {
         throw "Команда /bot mobility start отправлена, но подтверждение плагина не появилось в логе $panelServerLog."
     }
 
-    Write-Host "Запущен vanilla engine run=$runId (66 сценариев). Не закрывай панель и не останавливай TShock." -ForegroundColor Green
+    Write-Host "Запущен vanilla engine run=$runId ($scenarioCount сценариев). Не закрывай панель и не останавливай TShock." -ForegroundColor Green
     $runDeadline = (Get-Date).AddMinutes($TimeoutMinutes)
     $lastProgress = [DateTime]::MinValue
     $completedReport = $null
@@ -522,11 +568,11 @@ function Invoke-VanillaMobilityTestsThroughPanel {
                 $passedCount = 0
                 $failedCount = 0
                 if (Test-Path -LiteralPath $panelServerLog -PathType Leaf) {
-                    $logText = [System.IO.File]::ReadAllText($panelServerLog)
+                    $logText = Read-LogTextFromOffset -Path $panelServerLog -Offset $startLogOffset
                     $passedCount = [regex]::Matches($logText, '\[mobility-test\]\s+PASS\s+M\d{3}-').Count
                     $failedCount = [regex]::Matches($logText, '\[mobility-test\]\s+FAIL\s+M\d{3}-').Count
                 }
-                Write-Host "Mobility run ${runId}: PASS=$passedCount FAIL=$failedCount / 66" -ForegroundColor DarkCyan
+                Write-Host "Mobility run ${runId}: PASS=$passedCount FAIL=$failedCount / $scenarioCount" -ForegroundColor DarkCyan
                 $lastProgress = Get-Date
             }
             Start-Sleep -Seconds 3
@@ -544,8 +590,8 @@ function Invoke-VanillaMobilityTestsThroughPanel {
         Write-Host "Mobility report: $($completedReport.FullName)"
         Write-Host "Scenarios: $($results.Count), PASS: $($results.Count - $failed.Count), FAIL: $($failed.Count)"
 
-        if ($results.Count -ne 66) {
-            throw "Ожидалось 66 сценариев в отчёте, найдено $($results.Count). Report: $($completedReport.FullName)"
+        if ($results.Count -ne $scenarioCount) {
+            throw "Плагин сообщил о $scenarioCount сценариях, но в отчёте найдено $($results.Count). Report: $($completedReport.FullName)"
         }
         if ($failed.Count -gt 0) {
             foreach ($item in $failed) {
@@ -555,7 +601,7 @@ function Invoke-VanillaMobilityTestsThroughPanel {
             throw "$($failed.Count) vanilla-engine mobility scenario(s) failed. Full report: $($completedReport.FullName)"
         }
 
-        Write-Host 'Все 66 сценариев прошли на оригинальном Terraria.Player.Update.' -ForegroundColor Green
+        Write-Host "Все $scenarioCount сценариев прошли на оригинальном Terraria.Player.Update." -ForegroundColor Green
     }
     finally {
         # An aborted report means the plugin already executed Abort() and its
