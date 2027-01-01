@@ -2133,9 +2133,6 @@ internal static class MobilityTestRunner
                 grounded, centerY, targetCenterY, dx);
         bool walkingDownStep = GenuineClientSteering.ShouldWalkOffSupportForLowerWalkWaypoint(
             waypoint.MoveKind == SurfaceMoveKind.Walk, grounded, centerY, targetCenterY, dx);
-        bool landingPending = waypoint.MoveKind == SurfaceMoveKind.Jump &&
-            GenuineClientSteering.IsJumpLandingPending(
-                targetCenterY - centerY, player.velocity.Y);
         float stopDistance = walkingOffEdge || walkingDownStep
             ? 0f
             : GenuineClientSteering.GetWaypointSteeringStopDistance(
