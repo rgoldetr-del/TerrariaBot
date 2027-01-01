@@ -593,7 +593,7 @@ try {
         $surfaceNavigator -notmatch 'LandingEdgeOverlapPixels = 1f' -or
         $surfaceNavigator -notmatch 'TryBuildEdgeLandingNode' -or
         $surfaceNavigator -notmatch 'Node jumpLanding = TryBuildEdgeLandingNode' -or
-        $mobilityRunner -notmatch 'tileY <= 13';
+        $mobilityRunner -notmatch 'tileY <= 13' -or
         $surfaceNavigator -notmatch 'left \+ 0.5f' -or
         $surfaceNavigator -notmatch 'right - 0.5f' -or
         $surfaceNavigator -notmatch 'flightDistance > availableHorizontalDistance' -or
