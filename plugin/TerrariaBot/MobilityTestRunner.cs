@@ -1882,7 +1882,9 @@ internal static class MobilityTestRunner
             float dy = waypoint.FootY - feetY;
             float horizontalTolerance = waypoint.MoveKind switch
             {
+                SurfaceMoveKind.RunUpStart => 6f,
                 SurfaceMoveKind.RunUp => 10f,
+                SurfaceMoveKind.Takeoff => 6f,
                 SurfaceMoveKind.Climb => GenuineClientSteering.ClimbHorizontalArrivalTolerance,
                 _ => GenuineClientSteering.WaypointHorizontalArrivalTolerance
             };
@@ -1900,6 +1902,14 @@ internal static class MobilityTestRunner
                     : Math.Sign(dx);
                 reached = GenuineClientSteering.IsRunUpReady(
                     dx, dy, player.velocity.X, launchDirection, grounded);
+            }
+            else if (waypoint.MoveKind == SurfaceMoveKind.RunUpStart)
+            {
+                reached = GenuineClientSteering.IsRunUpStartReady(dx, dy, grounded);
+            }
+            else if (waypoint.MoveKind == SurfaceMoveKind.Takeoff)
+            {
+                reached = GenuineClientSteering.IsTakeoffReady(dx, dy, grounded);
             }
 
             if (waypoint.MoveKind is SurfaceMoveKind.Jump or SurfaceMoveKind.Fall or SurfaceMoveKind.DropThrough)
@@ -1920,7 +1930,7 @@ internal static class MobilityTestRunner
                     utcNow: ScenarioTime(session));
             }
 
-            if (waypoint.MoveKind != SurfaceMoveKind.RunUp &&
+            if (waypoint.MoveKind is not (SurfaceMoveKind.RunUpStart or SurfaceMoveKind.RunUp or SurfaceMoveKind.Takeoff) &&
                 TryGetScenarioTransitionIndex(
                     session.RouteEdges, waypoint, session.RouteEdgeProgressIndex,
                     out int completedEdgeIndex))
@@ -1941,11 +1951,14 @@ internal static class MobilityTestRunner
                 session.RouteEdgeProgressIndex = completedEdgeIndex + 1;
             }
 
-            session.NavigationMemory.RecordLandingOutcome(
-                "mobility-test", "stage3-detour-fixture",
-                waypoint.CenterX, waypoint.FootY,
-                waypoint.MoveKind.ToString(), success: true,
-                utcNow: ScenarioTime(session), grounded: grounded);
+            if (waypoint.MoveKind is not (SurfaceMoveKind.RunUpStart or SurfaceMoveKind.RunUp or SurfaceMoveKind.Takeoff))
+            {
+                session.NavigationMemory.RecordLandingOutcome(
+                    "mobility-test", "stage3-detour-fixture",
+                    waypoint.CenterX, waypoint.FootY,
+                    waypoint.MoveKind.ToString(), success: true,
+                    utcNow: ScenarioTime(session), grounded: grounded);
+            }
 
             session.WaypointIndex++;
             session.RecoveryReplans = 0;
@@ -2069,12 +2082,18 @@ internal static class MobilityTestRunner
     {
         Player player = session.Player;
         float dx = waypoint.CenterX - centerX;
-        float baseStopDistance = waypoint.MoveKind == SurfaceMoveKind.Climb
-            ? GenuineClientSteering.ClimbHorizontalStopDistance
-            : 16f;
-        float arrivalTolerance = waypoint.MoveKind == SurfaceMoveKind.Climb
-            ? GenuineClientSteering.ClimbHorizontalArrivalTolerance
-            : GenuineClientSteering.WaypointHorizontalArrivalTolerance;
+        float baseStopDistance = waypoint.MoveKind switch
+        {
+            SurfaceMoveKind.RunUpStart or SurfaceMoveKind.Takeoff => 2f,
+            SurfaceMoveKind.Climb => GenuineClientSteering.ClimbHorizontalStopDistance,
+            _ => 16f
+        };
+        float arrivalTolerance = waypoint.MoveKind switch
+        {
+            SurfaceMoveKind.RunUpStart or SurfaceMoveKind.Takeoff => 6f,
+            SurfaceMoveKind.Climb => GenuineClientSteering.ClimbHorizontalArrivalTolerance,
+            _ => GenuineClientSteering.WaypointHorizontalArrivalTolerance
+        };
         float targetCenterY = waypoint.MoveKind == SurfaceMoveKind.Climb
             ? GenuineClientSteering.GetClimbSteeringTargetCenterY(
                 waypoint.FootY, player.height, dx)
