@@ -99,9 +99,9 @@ jobs:
           $orchestrator = Get-Content 'scripts/update-build-deploy.ps1' -Raw
           foreach ($required in @(
             'function Ensure-ControlPanelOpen {',
-            'scripts\\build-plugin.ps1',
-            'client\\ClientAdapter\\ClientAdapter.csproj',
-            'local\\deploy-backups',
+            'scripts\build-plugin.ps1',
+            'client\ClientAdapter\ClientAdapter.csproj',
+            'local\deploy-backups',
             'git pull',
             'Copy-Item -LiteralPath $pluginOutput',
             'Copy-Item -LiteralPath $adapterOutput'
@@ -124,7 +124,7 @@ jobs:
               throw "Update/build/deploy script must not run tests or mobility scenarios: $forbidden"
             }
           }
-          if ($orchestrator -match 'Start-Process[^\\r\\n]*TShock\\\\Server|Start-CapturedProcess[^\\r\\n]*TShock\\\\Server') {
+          if ($orchestrator -match 'Start-Process[^\r\n]*TShock\\Server|Start-CapturedProcess[^\r\n]*TShock\\Server') {
             throw 'Update/build/deploy script must not start TShock directly; server lifecycle belongs to the Control Panel.'
           }
 
