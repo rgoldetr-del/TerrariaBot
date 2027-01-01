@@ -192,7 +192,93 @@ jobs:
             throw 'Mobility runner must scan vertical positions and retain the selected floor level.'
           }
 
+          $configuration = Get-Content 'plugin/TerrariaBot/Configuration.cs' -Raw
+          $needsDriver = Get-Content 'plugin/TerrariaBot/NeedsDriver.cs' -Raw
+          $botCommand = Get-Content 'plugin/TerrariaBot/BotCmd.cs' -Raw
+          $clientManager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
+          $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
+          $worldSnapshot = Get-Content 'plugin/TerrariaBot/WorldSnapshot.cs' -Raw
+          foreach ($required in @(
+            'DevelopmentPercent',
+            'DevelopmentPercent = ClampInt(DevelopmentPercent, 0, 100'
+          )) {
+            if (-not $configuration.Contains($required)) {
+              throw "Persistent development slider setting is missing: $required"
+            }
+          }
+          foreach ($required in @(
+            'internal static void ApplyDevelopmentPercent(int percent)',
+            'private static bool IsDevelopmentDecisionDue(string name, int percent)',
+            'if (Config.DevelopmentPercent <= 0) return;',
+            'if (!IsDevelopmentDecisionDue(name, Config.DevelopmentPercent)) return;',
+            'internal static bool IsValidCombatNpc(NPC? npc)',
+            '!npc.SpawnedFromStatue',
+            'Config.BlockNpc?.Contains(npc.type)'
+          )) {
+            if (-not $needsDriver.Contains($required)) {
+              throw "NeedsDriver is missing a development/combat safety guard: $required"
+            }
+          }
+          foreach ($required in @(
+            'case "development":',
+            'Config.Write();',
+            'NeedsDriver.ApplyDevelopmentPercent(percent)',
+            'DEVELOPMENT|'
+          )) {
+            if (-not $botCommand.Contains($required)) {
+              throw "Bot development command is missing a required behavior: $required"
+            }
+          }
+          $recoveryStart = $clientManager.IndexOf('private static bool TryStartSafeRecovery(')
+          $recoveryEnd = $clientManager.IndexOf('private static float GetRouteWaypointDistance(', $recoveryStart)
+          if ($recoveryStart -lt 0 -or $recoveryEnd -lt 0) {
+            throw 'Could not locate safe recovery to validate blocked-target learning.'
+          }
+          if ($clientManager.Substring($recoveryStart, $recoveryEnd - $recoveryStart).Contains('MarkNavigationBlocked')) {
+            throw 'Safe recovery must not mark the original goal blocked before the bot reaches a safe surface.'
+          }
+          foreach ($required in @(
+            'UpdateServerClientPoseSync',
+            'ServerPoseDesyncPauseDistancePixels',
+            'ServerPoseDesyncResumeDistancePixels',
+            'ResetRouteAfterServerResync',
+            'server/client pose desync; releasing input'
+          )) {
+            if (-not $clientManager.Contains($required) -and -not $steering.Contains($required)) {
+              throw "Client/server resynchronization guard is missing: $required"
+            }
+          }
+          foreach ($required in @(
+            'GetServerClientPoseDistance',
+            'IsServerClientPoseDesynchronized',
+            'ServerPoseDesyncPauseDistancePixels = 128f',
+            'ServerPoseDesyncResumeDistancePixels = 48f'
+          )) {
+            if (-not $steering.Contains($required)) {
+              throw "Steering desync helper is missing: $required"
+            }
+          }
+          foreach ($required in @(
+            'IsValidCombatNpc(n)',
+            'IsValidCombatNpc(npc)'
+          )) {
+            if (-not $worldSnapshot.Contains($required) -and -not $clientManager.Contains($required)) {
+              throw "Authoritative combat NPC filtering is missing: $required"
+            }
+          }
+
           $panel = Get-Content 'scripts/terrariabot-control-panel.ps1' -Raw
+          foreach ($required in @(
+            '$script:DevelopmentTrackBar = New-Object System.Windows.Forms.TrackBar',
+            '$script:DevelopmentTrackBar.Minimum = 0',
+            '$script:DevelopmentTrackBar.Maximum = 100',
+            'bot development ',
+            'Update-DevelopmentSliderFromResponse',
+            '$script:DevelopmentSliderDirty',
+            '$script:ApplyingDevelopmentSliderResponse'
+          )) {
+            if (-not $panel.Contains($required)) { throw "Control panel is missing development slider integration: $required" }
+          }
           foreach ($required in @("'-ip'", "'127.0.0.1'", "'-rest-enabled'", "'-rest-port'", "'-rest-token'", "'/v2/server/off'", "'/v3/server/rawcmd?'")) {
             if (-not $panel.Contains($required)) { throw "Control panel is missing REST integration marker: $required" }
           }
