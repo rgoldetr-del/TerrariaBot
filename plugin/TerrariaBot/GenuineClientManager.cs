@@ -1797,6 +1797,7 @@ internal static class GenuineClientManager
             SurfaceMoveKind.RunUpStart => 2f,
             SurfaceMoveKind.Takeoff => 2f,
             SurfaceMoveKind.Climb => GenuineClientSteering.ClimbHorizontalStopDistance,
+            SurfaceMoveKind.Jump => GenuineClientSteering.JumpHorizontalStopDistance,
             _ => Math.Clamp(horizontalStopDistance, 10f, 18f)
         };
 
