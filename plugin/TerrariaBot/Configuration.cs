@@ -55,6 +55,8 @@ internal class Configuration
     public string GenuineClientLauncherPath { get; set; } = "";
     [JsonProperty("GenuineClientGameDirectory", Order = 84)]
     public string GenuineClientGameDirectory { get; set; } = "";
+    [JsonProperty("DevelopmentPercent", Order = 85)]
+    public int DevelopmentPercent { get; set; } = 100;
     [JsonProperty("CommandWhitelist", Order = 79)]
     public List<string> CommandWhitelist { get; set; } = new();
     [JsonProperty("CommandCooldownMs", Order = 80)]
@@ -254,6 +256,7 @@ internal class Configuration
         LlmTimeoutMs = ClampInt(LlmTimeoutMs, 1000, 120000, nameof(LlmTimeoutMs));
         LlmMaxTokens = ClampInt(LlmMaxTokens, 16, 4096, nameof(LlmMaxTokens));
         CommandCooldownMs = ClampInt(CommandCooldownMs, 100, 60000, nameof(CommandCooldownMs));
+        DevelopmentPercent = ClampInt(DevelopmentPercent, 0, 100, nameof(DevelopmentPercent));
         UpdateTime = ClampInt(UpdateTime, 1, 60, nameof(UpdateTime));
         StopDist = ClampInt(StopDist, 1, 20, nameof(StopDist));
         NpcRange = ClampInt(NpcRange, 1, 200, nameof(NpcRange));
