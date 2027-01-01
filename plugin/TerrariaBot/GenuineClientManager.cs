@@ -102,6 +102,9 @@ internal static class GenuineClientManager
         internal float LastClientPoseX;
         internal float LastClientPoseY;
         internal long LastClientPoseTelemetryUtcTicks;
+        internal bool ServerPoseDesyncPaused;
+        internal long ServerPoseDesyncSinceUtcTicks;
+        internal long ServerPoseResyncedSinceUtcTicks;
     }
 
     private static readonly object Gate = new();
@@ -560,6 +563,17 @@ internal static class GenuineClientManager
             entry.LastHitboxMismatch = "";
         }
 
+        // Movement stays local-authoritative only while the server proxy tracks
+        // the same pose. On a sustained large divergence (usually a lag spike),
+        // release all input until the server catches up, then discard the old route.
+        float serverPoseDeltaPixels = GenuineClientSteering.GetServerClientPoseDistance(
+            clientX, clientY, body.position.X, body.position.Y);
+        if (!UpdateServerClientPoseSync(entry, serverPoseDeltaPixels, now))
+        {
+            QueueInput(entry, pipe, default, 0, null, null, now);
+            return;
+        }
+
         // The server Player remains authoritative for tiles, NPCs and account
         // state. Position, velocity, grounding and braking come from the genuine
         // client's own post-physics telemetry to avoid network-lag steering.
@@ -681,6 +695,8 @@ internal static class GenuineClientManager
             float dx = order.X * 16f + 8f - clientCenterX;
             float dy = order.Y * 16f + 8f - clientCenterY;
             done = Math.Abs(dx) <= 28f && Math.Abs(dy) <= 40f;
+            if (done)
+                NeedsDriver.ClearNavigationBlocked(entry.Name, order.X, order.Y);
             string tripWorldKey = NavigationLearning.WorldKey(
                 Main.worldName, Main.maxTilesX, Main.maxTilesY);
             if (done)
@@ -707,6 +723,8 @@ internal static class GenuineClientManager
                 now, out routeInput, out routeArrived);
             bool terminalBlock = !done && !routeArrived && entry.RouteTerminalFailure;
             done |= routeArrived || terminalBlock;
+            if (routeArrived || (done && !terminalBlock))
+                NeedsDriver.ClearNavigationBlocked(entry.Name, order.X, order.Y);
             input = done ? default : routeOk ? routeInput : default;
             state = routeArrived ? "done" : terminalBlock ? "blocked" :
                 done ? "done" : routeOk
@@ -747,7 +765,7 @@ internal static class GenuineClientManager
             else
             {
                 NPC npc = Main.npc[npcSlot];
-                if (npc == null || !npc.active || npc.life <= 0 || npc.type != npcType)
+                if (!NeedsDriver.IsValidCombatNpc(npc) || npc.type != npcType)
                 {
                     input = default;
                     state = "done";
@@ -761,6 +779,10 @@ internal static class GenuineClientManager
                     bool inRange = Math.Abs(dx) <= 420f && Math.Abs(dy) <= 280f;
                     if (inRange)
                     {
+                        NeedsDriver.ClearNavigationBlocked(
+                            entry.Name,
+                            (int)Math.Floor(npc.Center.X / 16f),
+                            (int)Math.Floor(npc.Center.Y / 16f));
                         entry.HasGroundedSample = false;
                         entry.JumpFlightObserved = false;
                     }
@@ -894,6 +916,88 @@ internal static class GenuineClientManager
         if (order.Seq != entry.LastReportedOrderSeq ||
             now.Ticks - entry.LastBrainReportUtcTicks >= TimeSpan.FromMilliseconds(250).Ticks)
             ReportOrder(entry, order, state, action, done, body, clientX, clientY, now);
+    }
+
+    private static bool UpdateServerClientPoseSync(
+        RuntimeEntry entry,
+        float serverPoseDeltaPixels,
+        DateTime now)
+    {
+        bool desynchronized = GenuineClientSteering.IsServerClientPoseDesynchronized(
+            serverPoseDeltaPixels, entry.ServerPoseDesyncPaused);
+
+        if (!entry.ServerPoseDesyncPaused)
+        {
+            if (!desynchronized)
+            {
+                entry.ServerPoseDesyncSinceUtcTicks = 0;
+                return true;
+            }
+
+            if (entry.ServerPoseDesyncSinceUtcTicks == 0)
+                entry.ServerPoseDesyncSinceUtcTicks = now.Ticks;
+
+            if (now.Ticks - entry.ServerPoseDesyncSinceUtcTicks <
+                TimeSpan.FromMilliseconds(350).Ticks)
+                return true;
+
+            entry.ServerPoseDesyncPaused = true;
+            entry.ServerPoseResyncedSinceUtcTicks = 0;
+            Plugin.Log(
+                $"[genuine-client] server/client pose desync; releasing input name='{entry.Name}' " +
+                $"delta={serverPoseDeltaPixels:0.0}px pauseAt={GenuineClientSteering.ServerPoseDesyncPauseDistancePixels:0}px");
+            return false;
+        }
+
+        if (desynchronized)
+        {
+            entry.ServerPoseResyncedSinceUtcTicks = 0;
+            return false;
+        }
+
+        if (entry.ServerPoseResyncedSinceUtcTicks == 0)
+            entry.ServerPoseResyncedSinceUtcTicks = now.Ticks;
+
+        if (now.Ticks - entry.ServerPoseResyncedSinceUtcTicks <
+            TimeSpan.FromMilliseconds(500).Ticks)
+            return false;
+
+        entry.ServerPoseDesyncPaused = false;
+        entry.ServerPoseDesyncSinceUtcTicks = 0;
+        entry.ServerPoseResyncedSinceUtcTicks = 0;
+        ResetRouteAfterServerResync(entry);
+        Plugin.Log(
+            $"[genuine-client] server/client pose synchronized; replanning from client pose name='{entry.Name}' " +
+            $"delta={serverPoseDeltaPixels:0.0}px");
+        return true;
+    }
+
+    private static void ResetRouteAfterServerResync(RuntimeEntry entry)
+    {
+        entry.Route = null;
+        entry.RouteEdges = null;
+        entry.RouteIndex = 0;
+        entry.RouteEdgeProgressIndex = 0;
+        entry.RouteProgressWaypointIndex = -1;
+        entry.RoutePlanned = false;
+        entry.RouteIntermediateSegment = false;
+        entry.RouteSegmentCheckpointRecorded = false;
+        entry.RouteTerminalFailure = false;
+        entry.RoutePlanFailures = 0;
+        entry.RouteReplans = 0;
+        entry.RouteSignature = 0UL;
+        entry.FailedRouteSignatures.Clear();
+        entry.HasGroundedSample = false;
+        entry.LastGroundedSample = false;
+        entry.JumpFlightObserved = false;
+        entry.JumpHeld = false;
+        entry.JumpAirborne = false;
+        entry.JumpStartedUtc = DateTime.MinValue;
+        entry.NextJumpUtc = DateTime.UtcNow;
+        entry.DropPulseUntilUtc = DateTime.MinValue;
+        entry.NextDropUtc = DateTime.MinValue;
+        entry.RecoveryGoalActive = false;
+        entry.LastRecoveryCause = GenuineRecoveryCause.None;
     }
 
     private static bool TryFollowRoute(
@@ -1595,7 +1699,8 @@ internal static class GenuineClientManager
             return false;
         }
 
-        NeedsDriver.MarkNavigationBlocked(entry.Name, blockedGoal.X, blockedGoal.Y);
+        // Do not blacklist the original goal merely because recovery began.
+        // It is marked only after the bot physically reaches the safe surface.
         Plugin.Log(
             $"[genuine-client] recovery route planned name='{entry.Name}' " +
             $"from=({centerX:0.0},{feetY:0.0}) " +
