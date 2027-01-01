@@ -49,6 +49,7 @@ internal static class MobilityTestRunner
         int TargetFloorDelta = 0,
         float StartVelocityX = 0f,
         bool RequireStopped = false,
+        bool RequireNoRunUp = false,
         int Seed = 0,
         Action<int, int, int>? BeforeTick = null,
         bool RequireRunUp = false,
@@ -767,6 +768,7 @@ internal static class MobilityTestRunner
             // Only two tiles of launch surface remain. Neither the preferred
             // nor the reduced run-up can fit, so the planner must validate a
             // direct jump across the four-tile gap without credited run-up speed.
+            RequireNoRunUp: true,
             RequireStopped: true,
             MinimumJumpCount: 1,
             MinimumJumpRisePixels: 60f,
@@ -1485,6 +1487,13 @@ internal static class MobilityTestRunner
         {
             CompleteScenario(session, false,
                 "planner reached the goal without preserving a supported partial run-up waypoint");
+            return;
+        }
+        if (scenario.RequireNoRunUp &&
+            session.Waypoints.Any(waypoint => waypoint.MoveKind == SurfaceMoveKind.RunUp))
+        {
+            CompleteScenario(session, false,
+                "planner inserted a run-up waypoint although the source surface cannot support one");
             return;
         }
 
