@@ -500,13 +500,14 @@ try {
         $surfaceNavigator -notmatch 'MaximumRunUpDistance = 48f') {
         throw 'Run-up jump planning must account for the launch window and acceleration distance, then validate the complete supported contour to the actual launch point.'
     }
-    if ($surfaceNavigator -notmatch 'runUpFallback' -or
-        $surfaceNavigator -notmatch 'runUp = 0f;\s*launch = from;' -or
+    if ($surfaceNavigator -notmatch 'runUpFallback = "run-up unavailable behind take-off stance"' -or
+        $surfaceNavigator -notmatch 'TryFindSupportedRunUpStart' -or
         $surfaceNavigator -notmatch 'direct jump rejected' -or
         $steeringTests -notmatch 'shortRunwayDirectReach') {
-        throw 'When a full runway is unavailable, the navigator must retry a collision-checked jump from the real source pose without crediting run-up speed.'
+        throw 'When a supported runway cannot be found behind the take-off stance, the navigator must fall back to a collision-checked direct jump without inventing speed.'
     }
     foreach ($required in @(
+        'SurfaceMoveKind\.RunUpStart',
         'SurfaceMoveKind\.RunUp',
         'SurfaceMoveKind\.Takeoff',
         'SurfaceMoveKind\.Jump',
@@ -551,6 +552,7 @@ try {
         $manager -notmatch 'SurfaceWaypoint' -or
         $manager -notmatch 'jumpRequested' -or
         $manager -notmatch 'GenuineClientSteering\.IsRunUpReady' -or
+        $manager -notmatch 'GenuineClientSteering\.IsRunUpStartReady' -or
         $manager -notmatch 'GenuineClientSteering\.SteerForRunUp' -or
         $manager -notmatch 'GenuineClientSteering\.ApplyDropThroughPulse' -or
         $manager -notmatch 'Up = targetY' -or
