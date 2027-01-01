@@ -13,6 +13,7 @@ internal static class Program
         {
             ("walk direction and arrival stop", TestWalkDirectionAndStop),
             ("teleport and respawn route invalidation", TestPositionDiscontinuity),
+            ("client-server pose desync pause hysteresis", TestServerClientPoseDesync),
             ("horizontal acceleration-braking-stop order", TestHorizontalAccelerationBrakingStop),
             ("horizontal momentum reversal order", TestHorizontalMomentumReversal),
             ("horizontal sequence rejects airborne and jump contamination", TestHorizontalSequenceSafety),
@@ -90,6 +91,30 @@ internal static class Program
         Require(GenuineClientSteering.IsPositionDiscontinuity(
             float.NaN, 100f, 108f, 100f, 0.1d),
             "invalid pose telemetry must never preserve a stale route");
+    }
+
+    private static void TestServerClientPoseDesync()
+    {
+        float normal = GenuineClientSteering.GetServerClientPoseDistance(
+            100f, 100f, 124f, 112f);
+        Require(Math.Abs(normal - MathF.Sqrt(720f)) < 0.01f,
+            "pose distance must be measured in pixels");
+
+        Require(!GenuineClientSteering.IsServerClientPoseDesynchronized(
+                127f, alreadyPaused: false),
+            "small ordinary server replication lag must not pause movement");
+        Require(GenuineClientSteering.IsServerClientPoseDesynchronized(
+                128f, alreadyPaused: false),
+            "large client/server divergence must enter the pause state");
+        Require(GenuineClientSteering.IsServerClientPoseDesynchronized(
+                49f, alreadyPaused: true),
+            "a paused client must remain paused until the stricter resume threshold is reached");
+        Require(!GenuineClientSteering.IsServerClientPoseDesynchronized(
+                48f, alreadyPaused: true),
+            "the pause may clear only inside the resume threshold");
+        Require(GenuineClientSteering.IsServerClientPoseDesynchronized(
+                float.NaN, alreadyPaused: false),
+            "invalid server/client pose values must fail safe");
     }
 
     private static void TestWalkDirectionAndStop()
