@@ -164,7 +164,7 @@ public class WorldSnapshot
         for (int i = 0; i < Main.maxNPCs; i++)
         {
             var n = Main.npc[i];
-            if (n == null || !n.active || n.friendly || n.townNPC || n.life <= 0) continue;
+            if (!NeedsDriver.IsValidCombatNpc(n)) continue;
             float d = n.Distance(plr.Center) / 16f;
             if (d > 50f) continue;
             s.NearbyEnemies.Add(new EnemyInfo
