@@ -181,8 +181,22 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 77) {
-        throw "Expected 77 vanilla mobility scenarios (66 Stage 1 + 2 Stage 2 + 1 Stage 3 + 1 Stage 4 + 1 Stage 5 + 1 Stage 6 + 3 Stage 7 robustness cases + short-runway direct and partial run-up regressions), found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 81) {
+        throw "Expected 81 vanilla mobility scenarios (77 existing cases + four horizontal-gap/runway regressions), found $($mobilityScenarioIds.Count)."
+    }
+    foreach ($requiredScenario in @(
+        'M080-ten-tile-gap-short-approach',
+        'M081-ten-tile-gap-medium-runway',
+        'M082-ten-tile-gap-long-runway',
+        'M083-eleven-tile-gap-unreachable'
+    )) {
+        if ($mobilityRunner -notmatch [regex]::Escape($requiredScenario)) {
+            throw "Mobility regression suite is missing required horizontal-jump scenario: $requiredScenario"
+        }
+    }
+    $surfaceNavigator = Get-Content 'plugin/TerrariaBot/SurfaceNavigator.cs' -Raw
+    if ($surfaceNavigator -match 'initialHorizontalSpeed\s*=\s*Math\.Max\(\s*MinimumRunUpLaunchSpeed') {
+        throw 'SurfaceNavigator must not grant synthetic horizontal launch speed for a RunUp waypoint.'
     }
     foreach ($requiredScenario in @(
         'M005-brake-to-stop',
