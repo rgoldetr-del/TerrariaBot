@@ -496,9 +496,12 @@ internal static class Program
         Require(!unsupportedAirborne.Input.Jump,
             "an ordinary airborne player must not start a second jump");
 
+        GenuineSteeringPlan ropeArm = GenuineClientSteering.Compute(
+            100f, 140f, 0f, 0f, grounded: false,
+            Epoch, EmptyMemory, jumpRequested: false, jumpEligible: true);
         GenuineSteeringPlan ropeLaunch = GenuineClientSteering.Compute(
             100f, 140f, 0f, 0f, grounded: false,
-            Epoch, EmptyMemory, jumpRequested: true, jumpEligible: true);
+            Epoch.AddMilliseconds(16), ropeArm.Memory, jumpRequested: true, jumpEligible: true);
         Require(ropeLaunch.Input.Right && ropeLaunch.Input.Jump &&
                 ropeLaunch.Memory.JumpHeld,
             "a validated rope contact may initiate a planned jump without ground support");
@@ -506,11 +509,14 @@ internal static class Program
 
     private static void TestJumpSafetyTimeout()
     {
-        GenuineSteeringPlan start = GenuineClientSteering.Compute(
+        GenuineSteeringPlan arm = GenuineClientSteering.Compute(
             100, 150, 0f, 0f, grounded: true, Epoch, EmptyMemory, jumpRequested: true);
+        GenuineSteeringPlan start = GenuineClientSteering.Compute(
+            100, 150, 0f, 0f, grounded: true,
+            Epoch.AddMilliseconds(16), arm.Memory, jumpRequested: true);
         GenuineSteeringPlan timeout = GenuineClientSteering.Compute(
             100, 150, 0f, 0f, grounded: true,
-            Epoch.AddMilliseconds(1000), start.Memory, jumpRequested: true);
+            Epoch.AddMilliseconds(1016), start.Memory, jumpRequested: true);
 
         Require(!timeout.Input.Jump && !timeout.Memory.JumpHeld,
             "Jump must be released after the safety timeout if no airborne transition is observed");
@@ -669,9 +675,12 @@ internal static class Program
                 !GenuineClientSteering.IsJumpLandingPending(8f, -4f),
             "normal braking must resume after the apex or once inside the landing-height envelope");
 
+        GenuineSteeringPlan approachArm = GenuineClientSteering.Compute(
+            100f, 114.5f, 0f, stopDistance, grounded: true,
+            Epoch, EmptyMemory, jumpRequested: false);
         GenuineSteeringPlan approach = GenuineClientSteering.Compute(
             100f, 114.5f, 0f, stopDistance, grounded: true,
-            Epoch, EmptyMemory, jumpRequested: true);
+            Epoch.AddMilliseconds(16), approachArm.Memory, jumpRequested: true);
         Require(approach.Input.Right && approach.Input.Jump,
             "a planned jump must keep moving toward a nearby landing point instead of pogoing in place");
 
