@@ -106,8 +106,8 @@ internal static class Program
             "1% must throttle new autonomous goals to a long interval");
         Require(GenuineClientSteering.GetDevelopmentDecisionIntervalTicks(0, 30) == int.MaxValue,
             "0% must never schedule an autonomous decision");
-        Require(GenuineClientSteering.GetDevelopmentDecisionIntervalTicks(50, 0) == 1,
-            "invalid base intervals must be normalized to at least one tick");
+        Require(GenuineClientSteering.GetDevelopmentDecisionIntervalTicks(100, 0) == 1,
+            "invalid base intervals must be normalized to at least one tick at full activity");
     }
 
     private static void TestServerClientPoseDesync()
