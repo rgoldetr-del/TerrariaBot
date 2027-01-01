@@ -2068,7 +2068,6 @@ $tabs.Add_SelectedIndexChanged({
     elseif ($tabs.SelectedTab -eq $tasksPage) {
         $script:NextTaskRefreshUtc = [DateTime]::UtcNow.AddSeconds(4)
         [void](Send-ServerCommand 'bot development' 'development')
-        [void](Send-ServerCommand 'bot development' 'development')
         [void](Send-ServerCommand 'bot tasks' 'tasks')
     }
     elseif ($tabs.SelectedTab -eq $logsPage) { $script:LastLogViewerKey = ''; Update-LogViewer }
