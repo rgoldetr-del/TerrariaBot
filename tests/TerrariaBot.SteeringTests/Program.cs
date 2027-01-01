@@ -671,18 +671,21 @@ internal static class Program
 
     private static void TestJumpLandingApproach()
     {
-        float stopDistance = GenuineClientSteering.GetWaypointSteeringStopDistance(
-            baseStopDistance: GenuineClientSteering.JumpHorizontalStopDistance,
-            deltaX: 14.5f,
-            horizontalVelocity: 0f,
-            arrivalTolerance: GenuineClientSteering.WaypointHorizontalArrivalTolerance,
-            landingPending: true);
-        Require(stopDistance == GenuineClientSteering.JumpHorizontalStopDistance &&
-                GenuineClientSteering.IsJumpLandingPending(64f, -0.2f),
-            "a low-speed jump must retain a narrow walk-in band while ascending");
-        Require(!GenuineClientSteering.IsJumpLandingPending(64f, 0.2f) &&
-                !GenuineClientSteering.IsJumpLandingPending(8f, -4f),
-            "normal braking must resume after the apex or once inside the landing-height envelope");
+        Require(GenuineClientSteering.IsJumpLandingPending(64f, 0.2f) &&
+                !GenuineClientSteering.IsJumpLandingPending(64f, -0.2f) &&
+                !GenuineClientSteering.IsJumpLandingPending(8f, 4f),
+            "landing contact is pending only while descending toward a lower platform");
+
+        float contactApproach = GenuineClientSteering.GetWaypointSteeringStopDistance(
+            GenuineClientSteering.JumpHorizontalStopDistance, 20f, 3f,
+            GenuineClientSteering.WaypointHorizontalArrivalTolerance, 20f, 4f);
+        Require(contactApproach > 10f && contactApproach < 20f,
+            "descent braking must account for the short remaining time before platform contact");
+        float distantApproach = GenuineClientSteering.GetWaypointSteeringStopDistance(
+            GenuineClientSteering.JumpHorizontalStopDistance, 60f, 3f,
+            GenuineClientSteering.WaypointHorizontalArrivalTolerance, 20f, 4f);
+        Require(distantApproach < 20f,
+            "a long horizontal gap must keep directional input active until the landing edge is reached");
 
         GenuineSteeringPlan approachArm = GenuineClientSteering.Compute(
             100f, 114.5f, 0f, stopDistance, grounded: true,
@@ -693,20 +696,18 @@ internal static class Program
         Require(approach.Input.Right && approach.Input.Jump,
             "a planned jump must keep moving toward a nearby landing point instead of pogoing in place");
 
-        float ascendingBrake = GenuineClientSteering.GetWaypointSteeringStopDistance(
+        float ascendingBrake = GenuineClientSteering.GetWaypointBrakingStopDistance(
             GenuineClientSteering.JumpHorizontalStopDistance, 40f, 3f,
-            GenuineClientSteering.WaypointHorizontalArrivalTolerance,
-            landingPending: true);
+            GenuineClientSteering.WaypointHorizontalArrivalTolerance);
         GenuineSteeringPlan brakeBeforeApex = GenuineClientSteering.Compute(
             100f, 140f, -2f, ascendingBrake, grounded: false,
             Epoch, EmptyMemory, jumpRequested: false);
         Require(ascendingBrake == 45f && !brakeBeforeApex.Input.Right,
             "horizontal braking must begin during ascent when vanilla coast distance reaches the landing point");
 
-        float notYetBraking = GenuineClientSteering.GetWaypointSteeringStopDistance(
+        float notYetBraking = GenuineClientSteering.GetWaypointBrakingStopDistance(
             GenuineClientSteering.JumpHorizontalStopDistance, 60f, 3f,
-            GenuineClientSteering.WaypointHorizontalArrivalTolerance,
-            landingPending: true);
+            GenuineClientSteering.WaypointHorizontalArrivalTolerance);
         GenuineSteeringPlan keepApproaching = GenuineClientSteering.Compute(
             100f, 160f, -2f, notYetBraking, grounded: false,
             Epoch, EmptyMemory, jumpRequested: false);
@@ -716,7 +717,7 @@ internal static class Program
         float landedStopDistance = GenuineClientSteering.GetWaypointSteeringStopDistance(
             GenuineClientSteering.JumpHorizontalStopDistance, 14f, 0f,
             GenuineClientSteering.WaypointHorizontalArrivalTolerance,
-            landingPending: false);
+            verticalDelta: 8f, verticalVelocity: 4f);
         Require(landedStopDistance == GenuineClientSteering.GetWaypointBrakingStopDistance(
                 GenuineClientSteering.JumpHorizontalStopDistance, 14f, 0f,
                 GenuineClientSteering.WaypointHorizontalArrivalTolerance),
