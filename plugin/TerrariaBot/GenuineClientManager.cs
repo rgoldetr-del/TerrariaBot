@@ -1988,7 +1988,7 @@ internal static class GenuineClientManager
             ? 0f
             : GenuineClientSteering.GetWaypointSteeringStopDistance(
                 horizontalStopDistance, dx, clientVelocityX,
-                arrivalTolerance, landingPending);
+                arrivalTolerance, targetY - clientCenterY, clientVelocityY);
         // The surface graph has already classified this transition. A walk
         // edge may be a vanilla StepUp/slope contour, so do not inject a second,
         // reactive jump that would fight Terraria's own collision response.
