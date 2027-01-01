@@ -1039,10 +1039,7 @@ internal static class BotBridge
 
         var name = GetBotName(dummy);
         if (!BotSpeechGuard.TryAccept(name, text))
-        {
-            Plugin.Log($"[chat] suppressed repeated outbound message bot='{name}'");
             return "duplicate-suppressed";
-        }
 
         bool isQuestion = text.EndsWith("?") || text.EndsWith("？");
         if (Plugin.Config.HybridMode)
@@ -1363,10 +1360,7 @@ internal static class BotBridge
         if (!Config.BridgeReplies) return;
         string name = GetBotName(dummy);
         if (!BotSpeechGuard.TryAccept(name, text))
-        {
-            Plugin.Log($"[chat] suppressed repeated outbound reply bot='{name}'");
             return;
-        }
         dummy.ChatText(text);
     }
 
