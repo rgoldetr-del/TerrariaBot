@@ -162,7 +162,8 @@ internal static class MobilityTestRunner
         string RouteDiagnostic,
         string RouteWaypoints,
         string RoutePathTrace,
-        string TerrainDiagnostic);
+        string TerrainDiagnostic,
+        string MovementTrace);
 
     private sealed record RunReport(
         string RunId,
@@ -3001,6 +3002,63 @@ internal static class MobilityTestRunner
         return Convert.ChangeType(value, target);
     }
 
+    private static string BuildMovementTrace(IReadOnlyList<MobilityFrame> frames)
+    {
+        if (frames == null || frames.Count == 0)
+            return string.Empty;
+
+        // Keep failure reports useful without serializing every engine frame.
+        // Capture regular samples plus every input, support, waypoint and recovery
+        // transition so a failed jump can be distinguished from a missed takeoff,
+        // premature braking, rope-detach failure, or an unexpected landing.
+        var selected = new SortedSet<int> { 0, frames.Count - 1 };
+        for (int i = 0; i < frames.Count; i++)
+        {
+            MobilityFrame current = frames[i];
+            if (i % 12 == 0 || !string.IsNullOrEmpty(current.RecoveryCause))
+                selected.Add(i);
+            if (i == 0)
+                continue;
+
+            MobilityFrame previous = frames[i - 1];
+            if (current.Jump != previous.Jump ||
+                current.Grounded != previous.Grounded ||
+                current.WaypointIndex != previous.WaypointIndex ||
+                current.WaypointMoveKind != previous.WaypointMoveKind)
+                selected.Add(i);
+        }
+
+        const int maximumSamples = 120;
+        if (selected.Count > maximumSamples)
+        {
+            int[] all = selected.ToArray();
+            selected.Clear();
+            for (int i = 0; i < maximumSamples; i++)
+            {
+                int sampleIndex = (int)Math.Round(
+                    i * (all.Length - 1d) / (maximumSamples - 1d));
+                selected.Add(all[sampleIndex]);
+            }
+        }
+
+        return string.Join(";", selected.Select(index =>
+        {
+            MobilityFrame frame = frames[index];
+            string keys = (frame.Left ? "L" : string.Empty) +
+                (frame.Right ? "R" : string.Empty) +
+                (frame.Up ? "U" : string.Empty) +
+                (frame.Down ? "D" : string.Empty) +
+                (frame.Jump ? "J" : string.Empty);
+            string waypoint = frame.WaypointMoveKind == null
+                ? "-"
+                : $"{frame.WaypointIndex}:{frame.WaypointMoveKind}@{frame.WaypointCenterX:0},{frame.WaypointFootY:0}";
+            string recovery = string.IsNullOrEmpty(frame.RecoveryCause)
+                ? string.Empty
+                : $"!{frame.RecoveryCause}";
+            return $"t{frame.Tick}:p={frame.X:0.0},{frame.Y:0.0}:v={frame.VelocityX:0.00},{frame.VelocityY:0.00}:g={(frame.Grounded ? 1 : 0)}:k={keys}:wp={waypoint}{recovery}";
+        }));
+    }
+
     private static void CompleteScenario(Session session, bool passed, string reason)
     {
         Scenario scenario = Scenarios[session.ScenarioIndex];
@@ -3178,7 +3236,8 @@ internal static class MobilityTestRunner
             string.Join(";", session.Waypoints.Select(waypoint =>
                 $"{waypoint.MoveKind}@{waypoint.CenterX:0.0},{waypoint.FootY:0.0}")),
             session.RoutePathTrace,
-            session.TerrainDiagnostic);
+            session.TerrainDiagnostic,
+            passed ? string.Empty : BuildMovementTrace(scenarioFrames));
 
         session.Results.Add(result);
         Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; recovery={session.RecoveryCauses.Count}[{string.Join("->", session.RecoveryCauses)}]; recoveryJump={session.RecoveryRouteHadJump}; replans={session.TotalRecoveryReplans}; jump={jumpMotion.Diagnostic}; fall={fallMotion.Diagnostic}; ticks={session.ScenarioTicks} pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
