@@ -618,11 +618,12 @@ internal static class SurfaceNavigator
         Dictionary<int, List<int>> columns,
         HashSet<long> unique)
     {
-        float startX = map.MinX * 16f + 8f;
-        float endX = (map.MaxX + 1) * 16f - 8f;
-        for (float centerX = startX; centerX <= endX; centerX += HorizontalCellStep)
+        // Rope collision is tile-based. Generate exactly one stance at each
+        // rope tile's center; 8px sampling also created boundary stances where
+        // the player's center could sit just outside the rope tile and never grab it.
+        for (int tileX = map.MinX; tileX <= map.MaxX; tileX++)
         {
-            int tileX = (int)Math.Floor(centerX / 16f);
+            float centerX = tileX * 16f + 8f;
             for (int y = map.MinY; y <= map.MaxY; y++)
             {
                 NavigationTile tile = map.Get(tileX, y);
