@@ -217,6 +217,11 @@ internal static class GenuineClientSteering
     // Telemetry from Terraria 1.4.6.2 shows about 0.1 px/tick of horizontal drag with no direction held.
     private const float HorizontalNoInputDeceleration = 0.1f;
     private const float MaximumBrakingMarginPixels = 48f;
+    // Conservative vanilla gravity estimate used only to predict when a genuine airborne
+    // player will intersect the planned landing height; it never changes Player.Update.
+    private const float EstimatedVerticalGravityPerTick = 0.3f;
+    private const float JumpLandingOvershootAllowancePixels = 8f;
+    private const float JumpLandingPredictionSafetyPixels = 1f;
     internal const int MaxRoutePlanFailures = 3;
     internal const int MaxStuckRouteReplans = 4;
     internal static readonly TimeSpan FailedJumpTakeoffTimeout = TimeSpan.FromMilliseconds(450);
@@ -454,12 +459,15 @@ internal static class GenuineClientSteering
         DateTime now,
         GenuineSteeringMemory memory,
         bool jumpRequested = false,
-        bool jumpEligible = false)
+        bool jumpEligible = false,
+        int horizontalDirectionOverride = 0)
     {
         float dx = targetX - currentX;
         int direction = Math.Abs(dx) <= horizontalStopDistance
             ? 0
             : dx > 0f ? 1 : -1;
+        if (horizontalDirectionOverride is -1 or 1)
+            direction = horizontalDirectionOverride;
 
         DateTime nextJump = memory.NextJumpUtc;
         bool jumpHeld = memory.JumpHeld;
@@ -943,19 +951,100 @@ internal static class GenuineClientSteering
         float verticalDelta,
         float verticalVelocity)
     {
-        // A time-to-contact projection is not a braking distance: it grows with
-        // vertical drop and can exceed the measured horizontal coast by dozens of
-        // pixels. That releases Right near the jump apex and leaves the player
-        // short of the landing edge. Use the same measured vanilla drag envelope
-        // for every waypoint; vertical motion must not inflate horizontal braking.
-        return GetWaypointBrakingStopDistance(
-            baseStopDistance, deltaX, horizontalVelocity, arrivalTolerance);
+        float brakingDistance = GetBrakingStopDistance(
+            baseStopDistance, deltaX, horizontalVelocity);
+
+        // Jump waypoints are edge-contact landing targets, not ordinary walk-in
+        // waypoints. While descending, compare the target gap with the horizontal
+        // distance the current momentum can cover before the feet reach the target
+        // surface. If passive coast would land short, keep accelerating; if it would
+        // overshoot substantially, counter-steer (see GetJumpLandingCounterSteerDirection).
+        if (!IsJumpLandingPending(verticalDelta, verticalVelocity))
+            return brakingDistance;
+
+        float coastToLanding = EstimateHorizontalCoastBeforeLanding(
+            deltaX, horizontalVelocity, verticalDelta, verticalVelocity);
+        if (!float.IsFinite(coastToLanding))
+            return brakingDistance;
+
+        float gap = Math.Abs(deltaX);
+        if (coastToLanding < gap - JumpLandingPredictionSafetyPixels)
+            return Math.Max(baseStopDistance, coastToLanding - JumpLandingPredictionSafetyPixels);
+
+        // Within the collision-safe landing envelope, release directional input.
+        // A small overshoot is intentionally allowed: the graph target already
+        // places the player hitbox at the real one-pixel edge-overlap position.
+        if (coastToLanding <= gap + JumpLandingOvershootAllowancePixels)
+            return gap + 1f;
+
+        // Passive drag cannot stop in time. The caller supplies the reverse input.
+        return Math.Max(0f, baseStopDistance);
+    }
+
+    internal static int GetJumpLandingCounterSteerDirection(
+        float deltaX,
+        float horizontalVelocity,
+        float verticalDelta,
+        float verticalVelocity)
+    {
+        if (!IsJumpLandingPending(verticalDelta, verticalVelocity) ||
+            !float.IsFinite(deltaX) ||
+            Math.Abs(deltaX) <= 0.01f)
+            return 0;
+
+        float velocityTowardTarget = horizontalVelocity * Math.Sign(deltaX);
+        if (!float.IsFinite(velocityTowardTarget) ||
+            velocityTowardTarget <= MinimumTowardSpeedForBraking)
+            return 0;
+
+        float coastToLanding = EstimateHorizontalCoastBeforeLanding(
+            deltaX, horizontalVelocity, verticalDelta, verticalVelocity);
+        return float.IsFinite(coastToLanding) &&
+               coastToLanding > Math.Abs(deltaX) + JumpLandingOvershootAllowancePixels
+            ? -Math.Sign(deltaX)
+            : 0;
+    }
+
+    private static float EstimateHorizontalCoastBeforeLanding(
+        float deltaX,
+        float horizontalVelocity,
+        float verticalDelta,
+        float verticalVelocity)
+    {
+        if (!float.IsFinite(deltaX) ||
+            !float.IsFinite(horizontalVelocity) ||
+            !float.IsFinite(verticalDelta) ||
+            !float.IsFinite(verticalVelocity) ||
+            verticalDelta <= 0f ||
+            verticalVelocity <= 0f)
+            return float.NaN;
+
+        float gravity = EstimatedVerticalGravityPerTick;
+        float discriminant = verticalVelocity * verticalVelocity +
+                             2f * gravity * verticalDelta;
+        if (!float.IsFinite(discriminant) || discriminant < 0f)
+            return float.NaN;
+
+        float landingTicks = (MathF.Sqrt(discriminant) - verticalVelocity) / gravity;
+        if (!float.IsFinite(landingTicks) || landingTicks <= 0f)
+            return float.NaN;
+
+        float speedTowardTarget = Math.Max(0f, horizontalVelocity * Math.Sign(deltaX));
+        if (speedTowardTarget <= 0f)
+            return 0f;
+
+        // Integrate the measured no-input drag only until either landing or rest.
+        float coastTicks = Math.Min(landingTicks,
+            speedTowardTarget / HorizontalNoInputDeceleration);
+        float coastDistance = speedTowardTarget * coastTicks -
+            0.5f * HorizontalNoInputDeceleration * coastTicks * coastTicks;
+        return Math.Clamp(coastDistance, 0f, MaximumBrakingMarginPixels);
     }
 
     internal static bool IsJumpLandingPending(float verticalDelta, float verticalVelocity)
         => float.IsFinite(verticalDelta) &&
            float.IsFinite(verticalVelocity) &&
-           verticalDelta > 12f &&
+           verticalDelta > 0.5f &&
            verticalVelocity > 0.15f;
 
     internal static bool ShouldReplanAfterUnexpectedJumpLanding(
