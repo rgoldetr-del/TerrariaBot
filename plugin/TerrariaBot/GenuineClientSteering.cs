@@ -306,13 +306,21 @@ internal static class GenuineClientSteering
             !double.IsFinite(elapsedSeconds) || elapsedSeconds < 0d)
             return true;
 
-        if (elapsedSeconds >= 1d)
+        // A delayed telemetry sample is not itself evidence of a teleport.
+        // The previous implementation discarded every route after a >=1s gap,
+        // even when the player had moved only a few pixels. On low-FPS clients or
+        // during a brief telemetry stall this made the navigator replan forever.
+        // The caller already rejects stale *current* telemetry; here compare the
+        // observed displacement with a conservative vanilla movement envelope.
+        // Only gaps so long that continuity cannot be trusted are unconditional.
+        if (elapsedSeconds >= 5d)
             return true;
 
         float dx = currentX - previousX;
         float dy = currentY - previousY;
         float distanceSquared = dx * dx + dy * dy;
-        float maximumExpected = 64f + (float)(elapsedSeconds * 60d * 24d);
+        float boundedElapsed = Math.Clamp((float)elapsedSeconds, 0f, 5f);
+        float maximumExpected = 64f + boundedElapsed * 60f * 24f;
         return !float.IsFinite(distanceSquared) || distanceSquared > maximumExpected * maximumExpected;
     }
 
