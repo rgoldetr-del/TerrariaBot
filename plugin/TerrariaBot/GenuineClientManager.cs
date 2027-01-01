@@ -1067,7 +1067,17 @@ internal static class GenuineClientManager
             // original route is terminally blocked. Do not start another safe-
             // surface recovery on every subsequent tick; that creates an endless
             // walk between remembered nearby surfaces.
+            // A missing route on the first planning pass is a destination/
+            // geometry failure, not a character-safety event. Do not walk the bot
+            // backwards to an old safe spot just because the requested target is
+            // unreachable from the current start. Tactical recovery remains
+            // available after observed movement/recovery failures.
+            bool hasRecoveryFailureEvidence =
+                entry.RouteReplans > 0 ||
+                entry.RecoveryEventCount > 0 ||
+                entry.LastRecoveryCause != GenuineRecoveryCause.None;
             if (!entry.RouteTerminalFailure &&
+                hasRecoveryFailureEvidence &&
                 !entry.RecoveryGoalActive &&
                 TryStartSafeRecovery(entry, player, clientX, clientY,
                     clientVelocityX, clientVelocityY, target, now))
