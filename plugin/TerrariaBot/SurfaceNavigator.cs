@@ -826,7 +826,7 @@ internal static class SurfaceNavigator
                 // stance cannot supply the preferred 48px runway. Re-evaluate
                 // the same vanilla jump arc from the real source stance and
                 // its observed speed. This is deliberately conservative:
-                // no 2.5px/tick run-up speed is credited to a direct launch.
+                // no unobserved run-up speed is credited to a direct launch.
                 // Collision, landing support and the complete flight envelope
                 // below still have to pass before this edge enters the graph.
                 float markerX = from.X + runUpDirection * runUp;
@@ -837,7 +837,7 @@ internal static class SurfaceNavigator
             }
             else
             {
-                // The steering layer launches at >=2.5 px/tick. Model the same
+                // The steering layer launches at >=2.0 px/tick. Model the same
                 // launch speed, then allow vanilla air-control acceleration to 3.
                 initialHorizontalSpeed = Math.Max(
                     MinimumRunUpLaunchSpeed, initialHorizontalSpeed);
