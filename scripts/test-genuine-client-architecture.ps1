@@ -103,6 +103,8 @@ try {
         $panel -notmatch 'Консоль TShock' -or
         $panel -notmatch 'Задачи бота' -or
         $panel -notmatch '\$script:DevelopmentTrackBar' -or
+        $panel -notmatch '\$developmentPanel\.SetColumnSpan\(\$developmentHint,\s*4\)' -or
+        $panel -match '\[System\.Windows\.Forms\.TableLayoutPanel\]::SetColumnSpan' -or
         $panel -notmatch 'bot development' -or
         $panel -notmatch 'Применить' -or
         $updaterScript -notmatch 'function Close-ControlPanelForUpdate' -or
