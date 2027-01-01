@@ -91,9 +91,15 @@ internal static class Program
         Require(GenuineClientSteering.IsPositionDiscontinuity(
             100f, 100f, 900f, 600f, 0.1d),
             "a large external teleport must discard stale waypoints");
-        Require(GenuineClientSteering.IsPositionDiscontinuity(
+        Require(!GenuineClientSteering.IsPositionDiscontinuity(
             100f, 100f, 108f, 100f, 1.5d),
-            "a long telemetry gap must force a fresh plan after respawn/reconnect");
+            "a brief telemetry outage with a physically plausible small displacement must preserve the active route");
+        Require(GenuineClientSteering.IsPositionDiscontinuity(
+            100f, 100f, 3100f, 2100f, 1.5d),
+            "a large teleport must still invalidate the route even after a delayed telemetry sample");
+        Require(GenuineClientSteering.IsPositionDiscontinuity(
+            100f, 100f, 108f, 100f, 5.1d),
+            "a very long telemetry gap must still force a fresh plan after reconnect");
         Require(GenuineClientSteering.IsPositionDiscontinuity(
             float.NaN, 100f, 108f, 100f, 0.1d),
             "invalid pose telemetry must never preserve a stale route");
