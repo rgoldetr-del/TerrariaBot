@@ -558,7 +558,8 @@ internal static class SurfaceNavigator
         Dictionary<int, List<int>> columns,
         HashSet<long> unique)
     {
-        // Four-pixel samples include edge stances with a small, real hitbox overlap.
+        // Four-pixel samples include edge stances down to the same one-pixel
+        // positive overlap accepted by Terraria's solid-tile landing model.
         // The graph still buckets nodes into 8px columns for bounded neighbor lookup.
         float startX = map.MinX * 16f + 2f;
         float endX = (map.MaxX + 1) * 16f - 2f;
@@ -574,7 +575,8 @@ internal static class SurfaceNavigator
             {
                 float tileLeft = supportX * 16f;
                 float overlap = Math.Min(right, tileLeft + 16f) - Math.Max(left, tileLeft);
-                if (overlap < 5f)
+                if (!GenuineClientSteering.HasRequiredSurfaceSupportOverlap(
+                    overlap, LandingEdgeOverlapPixels))
                     continue;
 
                 float localX = Math.Clamp(centerX - tileLeft, 0.25f, 15.75f);
