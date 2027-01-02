@@ -30,6 +30,7 @@ internal static class Program
             ("takeoff waypoint waits for grounded stance", TestTakeoffWaypoint),
             ("jump reach includes acceleration after run-up", TestJumpReachEnvelope),
             ("solid-edge diagonal landing sweep preserves ten-tile but not eleven-tile jumps", TestSolidEdgeLandingSweep),
+            ("surface graph retains genuine one-pixel edge support stances", TestSurfaceSupportOverlap),
             ("run-up overshoot correction", TestRunUpOvershootCorrection),
             ("velocity-aware braking", TestVelocityAwareBraking),
             ("stalled waypoint recovery", TestStalledWaypointRecovery),
@@ -581,6 +582,21 @@ internal static class Program
             48f, 0f, 0.08f, 3f, 2.5f, 18f);
         Require(fullSpeedLaunchOffset >= 42f && fullSpeedLaunchOffset <= 43f,
             "a 2.5 px/tick launch still requires the full acceleration distance");
+    }
+
+    private static void TestSurfaceSupportOverlap()
+    {
+        Require(GenuineClientSteering.HasRequiredSurfaceSupportOverlap(1f, 1f),
+            "a genuine one-pixel hitbox overlap must remain a valid edge stance");
+        Require(GenuineClientSteering.HasRequiredSurfaceSupportOverlap(5f, 1f),
+            "wider support overlap must remain valid");
+        Require(!GenuineClientSteering.HasRequiredSurfaceSupportOverlap(0.99f, 1f),
+            "sub-pixel overlap below the explicit collision allowance must be rejected");
+        Require(!GenuineClientSteering.HasRequiredSurfaceSupportOverlap(0f, 1f),
+            "zero-area contact is not physical support");
+        Require(!GenuineClientSteering.HasRequiredSurfaceSupportOverlap(float.NaN, 1f) &&
+                !GenuineClientSteering.HasRequiredSurfaceSupportOverlap(float.PositiveInfinity, 1f),
+            "invalid overlap measurements must fail closed");
     }
 
     private static void TestSolidEdgeLandingSweep()
