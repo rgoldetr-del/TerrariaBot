@@ -1,0 +1,85 @@
+using TerrariaBot.EngineOracle;
+
+static void Require(bool condition, string message)
+{
+    if (!condition) throw new InvalidOperationException(message);
+}
+
+static async Task TestFrameRoundTrip()
+{
+    var request = EngineOracleFrame.Request(
+        17,
+        EngineOracleProtocol.LoadArena,
+        new EngineOracleArenaDto
+        {
+            WorldFingerprint = "test-world",
+            MinX = 10,
+            MinY = 20,
+            Width = 2,
+            Height = 1,
+            Tiles =
+            [
+                new EngineOracleTileDto { X = 10, Y = 20, Known = true, Type = 1, Active = true },
+                new EngineOracleTileDto { X = 11, Y = 20, Known = true }
+            ]
+        });
+
+    using var stream = new MemoryStream();
+    await EngineOracleFrameCodec.WriteAsync(stream, request);
+    Require(stream.Length > sizeof(int), "Кадр должен содержать длину и JSON.");
+
+    stream.Position = 0;
+    EngineOracleFrame? read = await EngineOracleFrameCodec.ReadAsync(stream);
+    Require(read is not null, "Кадр должен быть прочитан.");
+    Require(read!.RequestId == 17, "requestId должен сохраниться.");
+    Require(read.Operation == EngineOracleProtocol.LoadArena, "Операция должна сохраниться.");
+    EngineOracleArenaDto? arena = read.ReadPayload<EngineOracleArenaDto>();
+    Require(arena?.WorldFingerprint == "test-world", "Fingerprint мира должен сохраниться.");
+    Require(arena.Tiles.Length == 2 && arena.Tiles[0].Active, "Данные тайлов должны сохраниться.");
+}
+
+static async Task TestResponseEnvelope()
+{
+    var response = EngineOracleFrame.Response(
+        21,
+        EngineOracleProtocol.Rollout,
+        new EngineOracleRolloutResponse
+        {
+            Completed = true,
+            Outcome = "landed",
+            Ticks = 4,
+            Frames = [new EngineOracleFrameSampleDto { Tick = 1, X = 10.5f, GroundedAfter = true }]
+        });
+
+    using var stream = new MemoryStream();
+    await EngineOracleFrameCodec.WriteAsync(stream, response);
+    stream.Position = 0;
+    EngineOracleFrame read = (await EngineOracleFrameCodec.ReadAsync(stream))!;
+    EngineOracleRolloutResponse payload = read.ReadPayload<EngineOracleRolloutResponse>()!;
+    Require(payload.Completed && payload.Ticks == 4 && payload.Frames[0].X == 10.5f,
+        "Ответ и покадровая трасса должны сериализоваться без потери значений.");
+}
+
+static async Task TestRejectInvalidLength()
+{
+    using var stream = new MemoryStream(BitConverter.GetBytes(EngineOracleProtocol.MaxFrameLength + 1));
+    bool rejected = false;
+    try { await EngineOracleFrameCodec.ReadAsync(stream); }
+    catch (InvalidDataException) { rejected = true; }
+    Require(rejected, "Слишком большой кадр должен быть отвергнут до выделения буфера.");
+}
+
+static async Task TestRejectPartialFrame()
+{
+    using var stream = new MemoryStream([5, 0, 0, 0, (byte)'{']);
+    bool rejected = false;
+    try { await EngineOracleFrameCodec.ReadAsync(stream); }
+    catch (EndOfStreamException) { rejected = true; }
+    Require(rejected, "Оборванный кадр должен завершаться понятной ошибкой.");
+}
+
+await TestFrameRoundTrip();
+await TestResponseEnvelope();
+await TestRejectInvalidLength();
+await TestRejectPartialFrame();
+Console.WriteLine("Engine Oracle contract tests passed: request/response round-trip, tile snapshot payload, frame bounds and truncated-frame guard.");

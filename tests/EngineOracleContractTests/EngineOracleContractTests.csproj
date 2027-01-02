@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <AssemblyName>EngineOracleContractTests</AssemblyName>
+    <RootNamespace>TerrariaBot.Tests.EngineOracle</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../shared/EngineOracleContracts.cs" Link="Shared/EngineOracleContracts.cs" />
+    <Compile Include="../../shared/EngineOraclePipeClient.cs" Link="Shared/EngineOraclePipeClient.cs" />
+  </ItemGroup>
+</Project>

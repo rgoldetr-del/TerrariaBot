@@ -543,6 +543,12 @@ jobs:
       - name: Run genuine steering unit tests
         run: dotnet run --project tests/TerrariaBot.SteeringTests/TerrariaBot.SteeringTests.csproj --configuration Release --no-build
 
+      - name: Build Engine Oracle contract tests
+        run: dotnet build tests/EngineOracleContractTests/EngineOracleContractTests.csproj --configuration Release
+
+      - name: Run Engine Oracle contract tests
+        run: dotnet run --project tests/EngineOracleContractTests/EngineOracleContractTests.csproj --configuration Release --no-build
+
       - name: Build plugin when target TShock binaries are present
         shell: bash
         run: |
