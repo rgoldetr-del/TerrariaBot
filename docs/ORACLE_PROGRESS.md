@@ -21,6 +21,12 @@
 ## O1 — песочница и oracle-процесс
 
 ### Выполнено
+- Добавлены отдельные версии контрактов Engine Oracle (`hello/loadArena/setState/rollout/ping/status/shutdown`), length-prefixed JSON framing, асинхронный Named Pipe-клиент и тестовый проект без Terraria-зависимостей.
+- Добавлены аддитивные настройки `OracleMode=false`, `OraclePipeName`, `OracleWorldName`.
+- В `OracleMode` плагин пропускает обычную инициализацию ботов и регистрирует только dedicated-server GameUpdate host. Host проверяет `netMode=2`, точное имя мира и отсутствие активных игроков; отключает autosave и обслуживает hello/ping/status.
+- Команды `loadArena`, `setState`, `rollout` пока явно отклоняются с ошибкой, а не имитируют успешный результат. Их исполнение — следующая подзадача O1.
+
+### Выполнено (общая песочница)
 
 - Вынесен общий движковый слой в `plugin/TerrariaBot/EngineSandbox.cs`.
 - `MobilityTestRunner` использует `EngineSandbox.StepScenario`; единичный вызов оригинального `Terraria.Player.Update(slot)` находится в общем слое.
@@ -37,14 +43,15 @@
 
 ### Гейты
 
-<badge>PASS — GitHub Actions</badge> Workflow `build-and-smoke`, run [53310788232](https://github.com/rgoldetr-del/TerrariaBot/actions/runs/53310788232): `client-adapter` — 24/24 шагов успешно; `client-and-python` — 14/14 шагов успешно.
+**PASS — GitHub Actions** Workflow `build-and-smoke`, run [53311638133](https://github.com/rgoldetr-del/TerrariaBot/actions/runs/53311638133): `client-adapter` — 24/24 шагов успешно; `client-and-python` — 16/16 шагов успешно, включая новые Engine Oracle contract tests. Также run [53310788232](https://github.com/rgoldetr-del/TerrariaBot/actions/runs/53310788232) подтвердил общую песочницу до добавления pipe-контрактов.
 
 Подтверждено workflow: PowerShell 5.1 parsing/BOM, архитектурные проверки, сборки ClientAdapter/ClientLauncher/harness, API-probe, SteeringTests и Python smoke/compile. Сборка плагина выполняется условно только при наличии внешних DLL TShock/Terraria; на GitHub runner целевые DLL отсутствуют, поэтому успешный workflow **не доказывает компиляцию TerrariaBot.dll**.
 
 ### Runtime и блокеры
 
 - **BLOCKED: требуется локальный прогон.** В доступном для этой работы окружении отсутствуют `.NET SDK`, PowerShell и бинарники TShock/Terraria 1.4.6.2; локальный clone репозитория недоступен из-за DNS. Живой сервер не запускался и не затрагивался.
-- Создание отдельного dedicated-процесса, проверка guard `netMode=2`/имени мира, pipe round-trip и benchmark `Player.Update` (не менее 10 000 тиков) ещё не реализованы.
+- Pipe host и guards реализованы; фактическое подключение отдельного процесса и проверка hello/status в настоящем TShock 1.4.6.2 пока **BLOCKED: требуется локальный прогон**.
+- Операции `LoadArena`, `SetState` и `Rollout`, benchmark `Player.Update` (не менее 10 000 тиков) ещё не подключены.
 - Runtime PASS пока нет. Исторические mobility JSON-прогоны относятся к прежнему runner, не являются проверкой Oracle и не засчитываются как oracle evidence.
 
 ## Накопительный чек-лист человека

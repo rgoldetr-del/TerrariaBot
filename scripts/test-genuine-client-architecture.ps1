@@ -184,6 +184,23 @@ try {
         $engineSandbox -notmatch 'player\.active = false') {
         throw 'EngineSandbox must execute exactly the original Player.Update on the temporary test player.'
     }
+    $oracleHost = Get-Content 'plugin/TerrariaBot/EngineOracleHost.cs' -Raw
+    $configuration = Get-Content 'plugin/TerrariaBot/Configuration.cs' -Raw
+    $pluginSource = Get-Content 'plugin/TerrariaBot/Plugin.cs' -Raw
+    if ($configuration -notmatch 'OracleMode.*false' -or
+        $configuration -notmatch 'OraclePipeName' -or
+        $configuration -notmatch 'OracleWorldName' -or
+        $pluginSource -notmatch 'if \(loadedConfig\?\.OracleMode == true\)' -or
+        $pluginSource -notmatch 'EngineOracleHost\.Configure' -or
+        $pluginSource -notmatch 'OnOracleGameUpdate' -or
+        $oracleHost -notmatch 'Main\.netMode != 2' -or
+        $oracleHost -notmatch 'string\.Equals\(Main\.worldName, _worldName, StringComparison\.Ordinal\)' -or
+        $oracleHost -notmatch 'Main\.autoSave = false' -or
+        $oracleHost -notmatch 'NamedPipeServerStream' -or
+        $oracleHost -notmatch 'EngineOracleProtocol\.Hello' -or
+        $oracleHost -notmatch 'Operation .* пока не подключена') {
+        throw 'OracleMode must be opt-in, isolated to a dedicated disposable world, and must reject unimplemented rollout commands instead of reporting false success.'
+    }
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
     $clientManager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
     $steeringTests = Get-Content 'tests/TerrariaBot.SteeringTests/Program.cs' -Raw

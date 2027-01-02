@@ -24,10 +24,20 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     #region Примечание
     public override void Initialize()
     {
-        Configuration loadedConfig = Configuration.Read();
-        if (loadedConfig.OracleMode)
+        Configuration? loadedConfig = null;
+        try
+        {
+            loadedConfig = Configuration.Read();
+        }
+        catch (Exception ex)
+        {
+            LogError("[config] initial read failed; using the normal guarded loader", ex);
+        }
+
+        if (loadedConfig?.OracleMode == true)
         {
             Config = loadedConfig;
+            Directory.CreateDirectory(Path.GetDirectoryName(Configuration.CfgPath)!);
             Config.Write();
             EngineOracleHost.Configure(Config.OraclePipeName, Config.OracleWorldName);
             ServerApi.Hooks.GameUpdate.Register(this, OnOracleGameUpdate);
