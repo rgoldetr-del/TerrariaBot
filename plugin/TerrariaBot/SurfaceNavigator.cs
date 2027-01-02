@@ -932,11 +932,14 @@ internal static class SurfaceNavigator
         float availableHorizontalDistance =
             CalculateBaseJumpHorizontalDistance(launchHorizontalSpeed, landingTime + 1f);
 
-        // No bonus reach on top of the ballistic estimate: landing.X already sits
-        // at the one-pixel hitbox overlap. An extra 12px made the planner jump too
-        // early on ten-tile gaps and admit the unreachable eleven-tile gap.
-        // With zero allowance this is: flightDistance > availableHorizontalDistance fails.
-        const float diagonalLandingAllowance = 0f;
+        // Terraria can catch the descending player on a solid tile corner while
+        // horizontal and vertical collision are resolved in the same update. The
+        // center-to-center ballistic estimate therefore needs the bounded sweep
+        // window already covered by the ten-tile positive / eleven-tile negative
+        // control tests. Never grant it on one-way platforms or slopes.
+        float diagonalLandingAllowance =
+            GenuineClientSteering.GetSolidEdgeLandingSweepAllowance(
+                RunSpeedEnvelope, solidSupport: !to.Platform && !to.Slope);
         if (!GenuineClientSteering.CanReachJumpLanding(
                 availableHorizontalDistance, flightDistance, diagonalLandingAllowance))
         {
