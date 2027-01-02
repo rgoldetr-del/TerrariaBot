@@ -26,6 +26,7 @@ internal static class MobilityTestRunner
     private const int RouteRefreshTicks = 42; // 700 ms at the 60 Hz server update cadence.
     private const float TargetRangeX = 28f;
     private const float TargetRangeY = 40f;
+    private const float SurfaceNavigatorMinimumFrontierProgressPixels = 16f;
 
     private static Session? _session;
 
@@ -80,7 +81,8 @@ internal static class MobilityTestRunner
         bool SeedVisitedFrontier = false,
         bool SeedSafeSpotFallback = false,
         bool RequireNoLavaContact = false,
-        bool RequireWorldBoundaryRejection = false);
+        bool RequireWorldBoundaryRejection = false,
+        bool RequirePartialFrontierRoute = false);
 
     private sealed record TileBackup(
         Tile Target,
@@ -841,10 +843,18 @@ internal static class MobilityTestRunner
             StableLandingTicks: 3),
         new("M084-eleven-tile-gap-unreachable", 18, false,
             static (x, y) => SetFloorGap(x, y, 4, 11),
-            StartCenterOffset: 1.5f)
+            StartCenterOffset: 1.5f),
+        new("M085-partial-frontier-before-eleven-tile-gap", 18, false,
+            static (x, y) => SetFloorGap(x, y, 4, 11),
+            StartCenterOffset: 1.5f,
+            RequireStopped: true,
+            RequireNoJump: true,
+            RequireGroundedThroughout: true,
+            StableLandingTicks: 3,
+            RequirePartialFrontierRoute: true)
     ];
 
-    /// <param name="filter">Optional comma-separated scenario ID prefixes, e.g. "M080,M084".</param>
+    /// <param name="filter">Optional comma-separated scenario ID prefixes, e.g. "M080,M084,M085".</param>
     internal static string Start(string? filter = null)
     {
         if (_preview != null)
@@ -1533,6 +1543,83 @@ internal static class MobilityTestRunner
         session.LastBestWaypointDistance = route != null && session.Waypoints.Count > 0
             ? GetActiveWaypointDistance(session, player)
             : float.PositiveInfinity;
+
+        if (scenario.RequirePartialFrontierRoute)
+        {
+            if (route != null)
+            {
+                CompleteScenario(session, false,
+                    "strict full-route search unexpectedly crossed the eleven-tile negative-control gap");
+                return;
+            }
+
+            SurfaceRouteResult? frontier = SurfaceNavigator.FindRoute(
+                player,
+                player.position.X,
+                player.position.Y,
+                player.velocity.X,
+                player.velocity.Y,
+                session.GoalX,
+                session.GoalY,
+                TargetRangeX,
+                TargetRangeY,
+                out string partialDiagnostic,
+                session.NavigationMemory.GetSnapshot("mobility-test", "stage3-detour-fixture"),
+                allowPartialFrontier: true);
+
+            float gapStartX = session.OriginX * 16f + 4f * 16f;
+            float maximumSafeFrontierCenterX = gapStartX - player.width * 0.5f + 1f;
+            bool frontierBeforeGap = frontier != null &&
+                frontier.TransitionEdges.Count > 0 &&
+                frontier.TransitionEdges[^1].ToCenterX <= maximumSafeFrontierCenterX + 0.1f;
+            bool movedForward = frontier != null &&
+                frontier.TransitionEdges.Count > 0 &&
+                frontier.TransitionEdges[^1].ToCenterX >
+                    startCenterX + SurfaceNavigatorMinimumFrontierProgressPixels;
+
+            if (frontier == null || !frontier.IsIntermediateSegment ||
+                frontier.Waypoints.Count == 0 || !frontierBeforeGap || !movedForward)
+            {
+                CompleteScenario(session, false,
+                    $"partial frontier contract failed: route={(frontier != null)} " +
+                    $"intermediate={frontier?.IsIntermediateSegment ?? false} " +
+                    $"edges={frontier?.TransitionEdges.Count ?? 0} " +
+                    $"beforeGap={frontierBeforeGap} forward={movedForward} " +
+                    $"last={(frontier != null && frontier.TransitionEdges.Count > 0 ? frontier.TransitionEdges[^1].ToCenterX.ToString("0.0") : "n/a")} " +
+                    $"gapLimit={maximumSafeFrontierCenterX:0.0} diagnostic=({partialDiagnostic})");
+                return;
+            }
+
+            SurfaceRouteEdge lastFrontierEdge = frontier.TransitionEdges[^1];
+            // This dedicated scenario changes its success envelope to the
+            // validated frontier and then traverses the returned segment using
+            // the same genuine Player.Update loop as every other positive case.
+            // The production manager retains the original goal and replans
+            // immediately after this intermediate segment is consumed.
+            session.GoalX = lastFrontierEdge.ToCenterX;
+            session.GoalY = lastFrontierEdge.ToFootY - player.height * 0.5f;
+            // RouteFound remains false: the complete target is still unreachable.
+            session.RouteDiagnostic =
+                $"strict full route rejected; validated partial frontier; {partialDiagnostic}";
+            session.ExpandedNodes = frontier.ExpandedNodes;
+            session.RoutePathTrace = frontier.PathTrace;
+            session.Waypoints = frontier.Waypoints.ToList();
+            session.RouteEdges = frontier.TransitionEdges.ToList();
+            session.RouteEdgeProgressIndex = 0;
+            session.RouteSignature = CalculateRouteSignature(session.Waypoints);
+            session.WaypointIndex = 0;
+            session.RouteIntermediateSegment = false;
+            session.LastProgressWaypointIndex = 0;
+            session.LastBestWaypointDistance = GetActiveWaypointDistance(session, player);
+            session.TerrainDiagnostic =
+                $"strictFullRouteRejected=true partialFrontierValidated=true " +
+                $"frontier=({lastFrontierEdge.ToCenterX:0.0},{lastFrontierEdge.ToFootY:0.0}) " +
+                $"gapStartX={gapStartX:0.0}";
+            Plugin.Log($"[mobility-test] scenario={scenario.Id} planned validated partial segment " +
+                       $"waypoints={session.Waypoints.Count} expanded={frontier.ExpandedNodes} " +
+                       $"frontier=({lastFrontierEdge.ToCenterX:0.0},{lastFrontierEdge.ToFootY:0.0})");
+            return;
+        }
 
         if (!scenario.ExpectRoute)
         {

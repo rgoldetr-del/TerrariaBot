@@ -181,15 +181,16 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 82) {
-        throw "Expected 82 vanilla mobility scenarios (77 existing cases + five horizontal-gap/runway regressions), found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 83) {
+        throw "Expected 83 vanilla mobility scenarios (77 existing cases + six horizontal-gap/frontier regressions), found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
         'M080-ten-tile-gap-short-approach',
         'M081-ten-tile-gap-medium-runway',
         'M082-ten-tile-gap-long-runway',
         'M083-ten-tile-gap-with-forward-momentum',
-        'M084-eleven-tile-gap-unreachable'
+        'M084-eleven-tile-gap-unreachable',
+        'M085-partial-frontier-before-eleven-tile-gap'
     )) {
         if ($mobilityRunner -notmatch [regex]::Escape($requiredScenario)) {
             throw "Mobility regression suite is missing required horizontal-jump scenario: $requiredScenario"
@@ -484,10 +485,10 @@ try {
     }
     $surfaceNavigator = Get-Content 'plugin/TerrariaBot/SurfaceNavigator.cs' -Raw
     if ($surfaceNavigator -notmatch 'NavigationMap\.Capture' -or
-        $surfaceNavigator -notmatch 'map\.IntersectsSolid' -or
+        $surfaceNavigator -notmatch 'Collision\.SolidCollision' -or
         $surfaceNavigator -notmatch 'map\.HasSupportBelow' -or
         $surfaceNavigator -notmatch 'Collision\.LavaCollision') {
-        throw 'Surface navigation must use captured tile geometry for body clearance and landing support, plus vanilla lava collision checks.'
+        throw 'Surface navigation must use the vanilla solid-collision kernel with snapshot-boundary, lava and door checks.'
     }
     $manager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
@@ -506,6 +507,14 @@ try {
         $surfaceNavigator -notmatch 'direct jump rejected' -or
         $steeringTests -notmatch 'shortRunwayDirectReach') {
         throw 'When a supported runway cannot be found behind the take-off stance, the navigator must fall back to a collision-checked direct jump without inventing speed.'
+    }
+    if ($surfaceNavigator -notmatch 'allowPartialFrontier' -or
+        $surfaceNavigator -notmatch 'goalIndex = frontierIndex' -or
+        $surfaceNavigator -notmatch 'nearestReachable=' -or
+        $surfaceNavigator -notmatch 'rejectedFrontier=' -or
+        $clientManager -notmatch 'allowPartialFrontier: true' -or
+        $mobilityRunner -notmatch 'RequirePartialFrontierRoute') {
+        throw 'Disconnected route handling must execute only proven-reachable partial frontiers and report rejected graph transitions.'
     }
     foreach ($required in @(
         'SurfaceMoveKind\.RunUpStart',
@@ -534,7 +543,7 @@ try {
         'velocityY < -0.15f || velocityY > 0.65f',
         'MaxSegmentSpanPixels = 96f \* 16f',
         'map\.HasSupportBelow',
-        'map\.IntersectsSolid',
+        'Collision\.SolidCollision',
         'map\.IntersectsLava',
         'CrossesOneWayPlatform',
         'IsClimbCorridorClear',

@@ -184,7 +184,8 @@ internal static class SurfaceNavigator
         float rangeX,
         float rangeY,
         out string diagnostic,
-        NavigationLearningSnapshot? learning = null)
+        NavigationLearningSnapshot? learning = null,
+        bool allowPartialFrontier = false)
     {
         diagnostic = "invalid input";
         if (player == null || player.width <= 0 || player.height <= 0 ||
@@ -304,6 +305,15 @@ internal static class SurfaceNavigator
         int climbEdges = 0;
         var expandedTrail = new List<string>(8);
         string lastFallRejection = string.Empty;
+        int candidatePairs = 0;
+        int geometricPrunes = 0;
+        int costPrunes = 0;
+        int transitionAttempts = 0;
+        int transitionRejections = 0;
+        var rejectionCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var bestRejectedEdges = new List<(float Score, string Detail)>(4);
+        float bestReachableScore = float.PositiveInfinity;
+        string nearestReachableNode = "none";
         while (open.Count > 0 && expanded < MaxExpandedNodes)
         {
             (int queuedIndex, int pendingFrom) = open.Dequeue();
@@ -321,13 +331,37 @@ internal static class SurfaceNavigator
 
                     float edgeVelocityX = currentIndex == 0 ? velocityX : 0f;
                 float edgeVelocityY = currentIndex == 0 ? velocityY : 0f;
+                transitionAttempts++;
                 if (!TryTransition(player, map, from, next,
                     edgeVelocityX, edgeVelocityY,
                     out SurfaceMoveKind move, out float moveCost, out string transitionRejection))
                 {
+                    transitionRejections++;
                     if (transitionRejection.StartsWith("fall:", StringComparison.Ordinal) ||
                         transitionRejection.StartsWith("jump:", StringComparison.Ordinal))
                         lastFallRejection = transitionRejection;
+
+                    int separator = transitionRejection.IndexOf(':');
+                    string rejectionKind = separator > 0
+                        ? transitionRejection[..separator]
+                        : "transition";
+                    rejectionCounts.TryGetValue(rejectionKind, out int rejectedCount);
+                    rejectionCounts[rejectionKind] = rejectedCount + 1;
+
+                    string fromSurface = from.Rope ? "rope" : from.Platform ? "platform" :
+                        from.Slope ? "slope" : from.EdgeSupport ? "edge" : "solid";
+                    string toSurface = next.Rope ? "rope" : next.Platform ? "platform" :
+                        next.Slope ? "slope" : next.EdgeSupport ? "edge" : "solid";
+                    float edgeScore = Heuristic(next, targetX, targetY, terminalRangeX, terminalRangeY);
+                    string edgeDetail =
+                        $"{rejectionKind} {from.X:0},{from.FootY:0}[{fromSurface}@{from.SupportX},{from.SupportY}]" +
+                        $">{next.X:0},{next.FootY:0}[{toSurface}@{next.SupportX},{next.SupportY}]" +
+                        $" dx={next.X - from.X:0.0} dy={next.FootY - from.FootY:0.0}" +
+                        $" score={edgeScore:0.0} reason=({transitionRejection})";
+                    bestRejectedEdges.Add((edgeScore, edgeDetail));
+                    bestRejectedEdges.Sort(static (left, right) => left.Score.CompareTo(right.Score));
+                    if (bestRejectedEdges.Count > 4)
+                        bestRejectedEdges.RemoveAt(bestRejectedEdges.Count - 1);
                     continue;
                 }
 
@@ -370,6 +404,16 @@ internal static class SurfaceNavigator
             expanded++;
 
             Node current = nodes[expandedIndex];
+            float reachableScore = Heuristic(
+                current, targetX, targetY, terminalRangeX, terminalRangeY);
+            if (reachableScore < bestReachableScore)
+            {
+                bestReachableScore = reachableScore;
+                string surface = current.Rope ? "rope" : current.Platform ? "platform" :
+                    current.Slope ? "slope" : current.EdgeSupport ? "edge" : "solid";
+                nearestReachableNode =
+                    $"{current.X:0},{current.FootY:0}[{surface}@{current.SupportX},{current.SupportY}]";
+            }
             if (expandedTrail.Count == 8)
                 expandedTrail.RemoveAt(0);
             expandedTrail.Add($"{expandedIndex}@{current.X:0},{current.FootY:0}");
@@ -390,18 +434,25 @@ internal static class SurfaceNavigator
                     if (nextIndex == expandedIndex || closed[nextIndex])
                         continue;
 
+                    candidatePairs++;
                     Node next = nodes[nextIndex];
                     float dx = next.X - current.X;
                     float dy = next.FootY - current.FootY;
                     if (Math.Abs(dx) > MaxJumpHorizontal + 1f ||
                         dy < -MaxJumpHeight - MaximumRunUpDistance - 1f ||
                         dy > MaxSafeDrop + 1f)
+                    {
+                        geometricPrunes++;
                         continue;
+                    }
 
                     float optimistic = costs[expandedIndex] +
                         MinimumTransitionCost(current, next, learning);
                     if (optimistic >= costs[nextIndex])
+                    {
+                        costPrunes++;
                         continue;
+                    }
 
                     open.Enqueue((nextIndex, expandedIndex), optimistic +
                         Heuristic(next, targetX, targetY, terminalRangeX, terminalRangeY));
@@ -409,17 +460,85 @@ internal static class SurfaceNavigator
             }
         }
 
+        bool partialFrontier = false;
+        float partialFrontierScore = float.PositiveInfinity;
+        if (goalIndex < 0 && allowPartialFrontier)
+        {
+            // Receding-horizon fallback: choose only a stance that the strict
+            // transition validator has already reached from the live start.
+            // The client executes this bounded segment, then replans from its
+            // observed vanilla pose. An optimistic/unvalidated edge is never
+            // inserted merely to make the graph appear connected.
+            float startScore = Heuristic(
+                nodes[0], targetX, targetY, terminalRangeX, terminalRangeY);
+            int frontierIndex = -1;
+            for (int index = 1; index < count; index++)
+            {
+                if (!closed[index])
+                    continue;
+
+                Node candidate = nodes[index];
+                float dx = candidate.X - startCenterX;
+                float dy = candidate.FootY - startFootY;
+                if (MathF.Sqrt(dx * dx + dy * dy) < 20f)
+                    continue;
+
+                float score = Heuristic(
+                    candidate, targetX, targetY, terminalRangeX, terminalRangeY);
+                if (score >= startScore - 0.5f)
+                    continue;
+
+                if (score < partialFrontierScore - 0.001f ||
+                    (Math.Abs(score - partialFrontierScore) <= 0.001f &&
+                     (frontierIndex < 0 || costs[index] < costs[frontierIndex])))
+                {
+                    partialFrontierScore = score;
+                    frontierIndex = index;
+                }
+            }
+
+            if (frontierIndex >= 0)
+            {
+                goalIndex = frontierIndex;
+                partialFrontier = true;
+            }
+        }
+
         if (goalIndex < 0)
         {
+            int goalStanceCount = 0;
+            int reachableGoalStanceCount = 0;
+            for (int index = 1; index < count; index++)
+            {
+                if (!IsGoal(nodes[index], targetX, targetY, terminalRangeX, terminalRangeY))
+                    continue;
+                goalStanceCount++;
+                if (closed[index])
+                    reachableGoalStanceCount++;
+            }
+
             string nearbyNodes = string.Join(";", nodes
                 .Where(node => Math.Abs(node.X - targetX) <= 120f)
                 .Select(node => $"{node.X:0},{node.FootY:0}{(node.Rope ? "R" : node.Platform ? "P" : node.Slope ? "S" : "")}"));
+            string rejectionSummary = string.Join(",", rejectionCounts
+                .OrderByDescending(pair => pair.Value)
+                .ThenBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => $"{pair.Key}:{pair.Value}"));
+            string rejectedFrontier = bestRejectedEdges.Count == 0
+                ? "none"
+                : string.Join(" | ", bestRejectedEdges.Select(edge => edge.Detail));
             diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes} " +
-                $"segmented={intermediateSegment} originalTarget=({originalTargetX:0},{originalTargetY:0}) " +
+                $"segmented={intermediateSegment} partialFrontier=false " +
+                $"originalTarget=({originalTargetX:0},{originalTargetY:0}) " +
                 $"segmentTarget=({targetX:0},{targetY:0}) requestedRange=({rangeX:0},{rangeY:0}) " +
                 $"terminalRange=({terminalRangeX:0},{terminalRangeY:0}) " +
                 $"edges(walk/jump/fall/climb)={walkEdges}/{jumpEdges}/{fallEdges}/{climbEdges} " +
-                $"openRemaining={open.Count} trail=[{string.Join(";", expandedTrail)}] nearby=[{nearbyNodes}] " +
+                $"graph(candidatePairs/geometryPruned/costPruned)={candidatePairs}/{geometricPrunes}/{costPrunes} " +
+                $"transitions(attempted/rejected)={transitionAttempts}/{transitionRejections} " +
+                $"goalStances(reachable/total)={reachableGoalStanceCount}/{goalStanceCount} " +
+                $"nearestReachable={nearestReachableNode} rejectedFrontier=[{rejectedFrontier}] " +
+                $"rejectionKinds=[{rejectionSummary}] openRemaining={open.Count} " +
+                $"trail=[{string.Join(";", expandedTrail)}] nearby=[{nearbyNodes}] " +
                 $"lastFallRejection=({lastFallRejection})";
             return null;
         }
@@ -445,10 +564,12 @@ internal static class SurfaceNavigator
         transitionEdges.Reverse();
 
         diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes} " +
-            $"segmented={intermediateSegment} originalTarget=({originalTargetX:0},{originalTargetY:0}) " +
+            $"segmented={intermediateSegment} partialFrontier={partialFrontier} " +
+            $"frontierScore={(partialFrontier ? partialFrontierScore.ToString("0.0") : "n/a")} " +
+            $"originalTarget=({originalTargetX:0},{originalTargetY:0}) " +
             $"segmentTarget=({targetX:0},{targetY:0})";
         return new SurfaceRouteResult(route, transitionEdges, expanded, count,
-            startedAirborne, intermediateSegment, string.Join(";", pathTrace), map);
+            startedAirborne, intermediateSegment || partialFrontier, string.Join(";", pathTrace), map);
     }
 
     internal static bool TryFindSafeRecoveryRoute(
@@ -751,7 +872,10 @@ internal static class SurfaceNavigator
         if (to.Rope)
         {
             if (!CanClimb(player, map, from, to))
+            {
+                rejection = "climb: no clear rope connection";
                 return false;
+            }
 
             move = SurfaceMoveKind.Climb;
             cost = 12f + Math.Abs(dy) / 16f + Math.Abs(dx) / 8f;
@@ -817,6 +941,7 @@ internal static class SurfaceNavigator
             return false;
         }
 
+        rejection = $"no walk/jump/fall/climb transition matched dx={dx:0.0} dy={dy:0.0}";
         return false;
     }
 
@@ -1642,7 +1767,11 @@ internal static class SurfaceNavigator
         if (map.IntersectsLava(feetProbe, player.width, 4))
             return false;
 
-        if (map.IntersectsSolid(position, player.width, player.height - 2))
+        // Use Terraria's own collision kernel for every candidate pose. The
+        // immutable tile snapshot remains authoritative for unknown cells,
+        // doors and hazards, but we no longer maintain a second implementation
+        // of vanilla solid/slope/half-block body intersection here.
+        if (Collision.SolidCollision(position, player.width, player.height - 2))
             return false;
 
         float right = position.X + player.width;
@@ -1658,16 +1787,6 @@ internal static class SurfaceNavigator
             {
                 NavigationTile tile = map.Get(x, y);
                 if (tile.IsLava || tile.IsClosedDoorBlocking)
-                    return false;
-                if (!tile.IsBlockingSolid)
-                    continue;
-                float tileLeft = x * 16f;
-                float tileTop = y * 16f;
-                float localLeft = Math.Max(0f, position.X - tileLeft);
-                float localTop = Math.Max(0f, position.Y - tileTop);
-                float localRight = Math.Min(16f, right - tileLeft);
-                float localBottom = Math.Min(16f, bottom - tileTop);
-                if (tile.IntersectsLocalRect(localLeft, localTop, localRight, localBottom))
                     return false;
             }
         }

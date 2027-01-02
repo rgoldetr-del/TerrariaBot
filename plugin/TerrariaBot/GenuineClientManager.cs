@@ -1906,7 +1906,8 @@ internal static class GenuineClientManager
                 out routeDiagnostic,
                 NavigationLearning.GetSnapshot(
                     entry.Name, NavigationLearning.WorldKey(
-                        Main.worldName, Main.maxTilesX, Main.maxTilesY)));
+                        Main.worldName, Main.maxTilesX, Main.maxTilesY)),
+                allowPartialFrontier: true);
         }
         List<SurfaceWaypoint>? waypoints = result?.Waypoints.ToList();
 
