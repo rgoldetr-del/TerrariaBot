@@ -1,0 +1,100 @@
+Error Logging Enabled.
+[stderr] Failed to load native lib: msvcr100.dll, Error Code: 126 �� ������ 㪠����� �����.
+[stderr] Failed to load native lib: msvcp100.dll, Error Code: 126 �� ������ 㪠����� �����.
+[OTAPI] Starting up (PC Server,3.3.18+cd180ff,ModFw:1.1.15+a2c0c70).
+TerrariaAPI Version: 2.1.0.0 (Protocol v1.4.6.2 (329), OTAPI 3.3.18+cd180ff)
+[Server API] Warning Forcing game updates regardless of players! This is experimental, and will cause constant CPU usage, you are on your own.
+Port overridden by startup argument. Set to 7777
+Startup parameter overrode maximum player slot configuration value.
+Startup parameter overrode REST enable.
+Startup parameter overrode REST port.
+Startup parameter overrode REST token.
+Using ConstileationProvider for tile implementation
+TShock 6.2.2.0 (Profoundly Collaborative (3.11)) now running.
+AutoSave Enabled
+Backups Enabled
+Welcome to TShock for Terraria!
+TShock comes with no warranty & is free software.
+You can modify & distribute it under the terms of the GNU GPLv3.
+[Server API] Info Plugin TShock v6.2.2.0 (by The TShock Team) initiated.
+[TerrariaBot] [brain] HTTP слушает 127.0.0.1:7778
+[TerrariaBot] LLM bridge v2 started (llm=True, url=http://127.0.0.1:8080/v1/chat/completions)
+[Server API] Info Plugin TerrariaBot v0.1.0 (by TerrariaBot contributors (based on FakePlayer by shaosiming、yuxue)) initiated.
+Сервер Terraria v1.4.6.2
+
+Сброс игровых объектов
+Загрузка данных мира:
+Устаканивание жидкостей
+Сервер Terraria v1.4.6.2
+
+Прослушивание порта 7777
+Введите «помощь», чтобы получить список команд.
+
+Login before join enabled. Users may be prompted for an account specific password instead of a server password on connect.
+: Login using UUID enabled. Users automatically login via UUID.
+A malicious server can easily steal a user's UUID. You may consider turning this option off if you run a public server.
+Сервер запущен
+[TerrariaBot] tick=1 world='TerrariaBotTest' autostart=False
+null executed: /bot add.
+[TerrariaBot] [bot] appearance copied from 'null' to 'Bot 00001'
+[TerrariaBot] [genuine-client] started real Terraria process name='Bot 00001' pid=16472 pipe='TerrariaBot.Adapter.750dac570b2440c6997ab880be3b760e'. Physics and damage are handled by the genuine client.
+[TerrariaBot] [bot] add requested by 'null' count=1
+[TerrariaBot] tick=301 world='TerrariaBotTest' autostart=False
+[TerrariaBot] [genuine-client] IPC connected name='Bot 00001' gameVersion='1.4.6.2' clientPid=16680 session='aea7d4e84bbd40809efcb271567ff360'.
+127.0.0.1:61795 подключается...
+Bot 00001 authenticated successfully as user Bot 00001.
+Bot 00001 (N/A) has joined.
+Bot 00001 has joined. IP: 127.0.0.1
+[TerrariaBot] [body] Bot 00001: мозг подключён к телу, слот 0; SSC=False; serverInventory=[0:3507x1,1:3509x1,2:3506x1,3:1869x1,4:5x2,5:0x0]
+Bot 00001 executed (args omitted): /login.
+10.235.201.2:61933 подключается...
+good123S authenticated successfully as user good123S.
+good123S (N/A) has joined.
+good123S has joined. IP: 10.235.201.2
+good123S executed: /time 12:00.
+good123S executed: /bot route start.
+[TerrariaBot] [manual-route] start marked owner='good123S' bot='Bot 00001' world='TerrariaBotTest' tile=(2128,211)
+[TerrariaBot] [manual-route] command='start' result='Старт этапа 1 отмечен: (2128,211), бот: Bot 00001. Встань на финиш и выполни /bot route finish.'
+good123S executed: /bot route finish.
+[TerrariaBot] [manual-route] finish marked owner='good123S' bot='Bot 00001' world='TerrariaBotTest' start=(2128,211) finish=(2172,217)
+[TerrariaBot] [manual-route] command='finish' result='Финиш отмечен: (2172,217). Следующий шаг: /bot route run. Если бот ещё не у старта, он сначала самостоятельно подойдёт к нему.'
+good123S executed: /bot route run.
+[TerrariaBot] [manual-route] command='run' result='Бот ещё не у стартовой отметки. Он направлен к (2128,211); после прибытия повтори /bot route run.'
+[TerrariaBot] [genuine-client] no surface route name='Bot 00001' kind='goto' from=(2097,242) to=(2128,211) reason=(expanded=420/1440 surfaceNodes=1439 ropeNodes=0 segmented=False originalTarget=(34056,3384) segmentTarget=(34056,3384) requestedRange=(28,40) terminalRange=(14,28) edges(walk/jump/fall/climb)=13517/286/73/0 openRemaining=0 trail=[1267@34726,3824;1271@34730,3824;1275@34734,3824;1276@34734,3824;1280@34738,3824;1281@34738,3824;1286@34742,3824;1285@34742,3824] nearby=[33938,3840;33938,3536;33942,3536;33942,3840;33946,3840;33950,3840;33950,3488;33954,3840;33954,3488;33958,3488;33958,3840;33962,3840;33966,3840;33966,3456;33970,3840;33970,3456;33974,3456;33974,3840;33978,3840;33982,3840;33982,3424;33986,3840;33986,3424;33990,3424;33990,3840;33994,3408;33994,3856;33998,3408;33998,3856;34002,3408;34002,3856;34006,3408;34006,3856;34010,3408;34010,3856;34014,3408;34014,3856;34014,3024;34018,3408;34018,3856;34018,3024;34022,3024;34022,3408;34022,3856;34026,3024;34026,3408;34026,3856;34030,3024;34030,3408;34030,3856;34034,3024;34034,3408;34034,3856;34038,3024;34038,3408;34038,3856;34042,3024;34042,3408;34042,3856;34046,3024;34046,3408;34046,3856;34050,3024;34050,3408;34050,3856;34054,3024;34054,3408;34054,3856;34058,3024;34058,3408;34058,3852;34062,3024;34062,3408;34062,3848;34062,3848S;34066,3024;34066,3408;34066,3844;34066,3844S;34070,3024;34070,3408;34070,3840S;34070,3840;34074,3024;34074,3408;34074,3840S;34074,3840;34078,3024;34078,3408;34078,3840S;34078,3840;34082,3024;34082,3408;34082,3840S;34082,3840;34086,3024;34086,3408;34086,3840;34090,3024;34090,3408;34090,3840;34094,3024;34094,3408;34094,3840;34098,3024;34098,3408;34098,3840;34102,3024;34102,3840;34106,3024;34106,3832;34110,3024;34110,3832;34114,3024;34114,3832;34118,3024;34118,3832;34122,3024;34122,3824;34126,3024;34126,3824;34130,3024;34130,3824;34134,3024;34134,3824;34138,3824;34142,3824;34142,2960;34146,3824;34146,2960;34150,2960;34150,3824;34154,2960;34154,3824;34158,2960;34158,3824;34162,2960;34162,3824;34166,2960;34166,3824;34170,2960;34170,3824;34174,2960;34174,3824;34174,3120] lastFallRejection=(jump: arc body/hazard collision at sample=1/51 x=34745,0 foot=3819,5))
+[TerrariaBot] [genuine-client] drive name='Bot 00001' order=goto route=0/0 waypoint=none want=none client=(33550,0,3862,0) vel=(0,00,0,00) server=(33550,0,3862,0) serverVel=(0,00,0,00) adapter=active block='' applied='none' inputBlockers='none' mouseBlockers='none' inputMode=2(Mouse) cursorBusy=False trigger=(L:False,R:False,J:False) control=(L:False,R:False,J:False) motion=(g:0,40,runAcc:0,08,runSlow:0,20,runMax:3,00,accMax:3,00,sharedJump=(speed:4,00,height:10),jumpCounter:0,releaseJump:True,wrongGround:False,sliding:False) environment=(wet:False,honey:False,lava:False,gravDir:1,00)
+[TerrariaBot] [genuine-client] no surface route name='Bot 00001' kind='goto' from=(2097,242) to=(2128,211) reason=(expanded=420/1440 surfaceNodes=1439 ropeNodes=0 segmented=False originalTarget=(34056,3384) segmentTarget=(34056,3384) requestedRange=(28,40) terminalRange=(14,28) edges(walk/jump/fall/climb)=13517/286/73/0 openRemaining=0 trail=[1267@34726,3824;1271@34730,3824;1276@34734,3824;1275@34734,3824;1280@34738,3824;1281@34738,3824;1286@34742,3824;1285@34742,3824] nearby=[33938,3840;33938,3536;33942,3536;33942,3840;33946,3840;33950,3840;33950,3488;33954,3840;33954,3488;33958,3488;33958,3840;33962,3840;33966,3840;33966,3456;33970,3840;33970,3456;33974,3456;33974,3840;33978,3840;33982,3840;33982,3424;33986,3840;33986,3424;33990,3424;33990,3840;33994,3408;33994,3856;33998,3408;33998,3856;34002,3408;34002,3856;34006,3408;34006,3856;34010,3408;34010,3856;34014,3408;34014,3856;34014,3024;34018,3408;34018,3856;34018,3024;34022,3024;34022,3408;34022,3856;34026,3024;34026,3408;34026,3856;34030,3024;34030,3408;34030,3856;34034,3024;34034,3408;34034,3856;34038,3024;34038,3408;34038,3856;34042,3024;34042,3408;34042,3856;34046,3024;34046,3408;34046,3856;34050,3024;34050,3408;34050,3856;34054,3024;34054,3408;34054,3856;34058,3024;34058,3408;34058,3852;34062,3024;34062,3408;34062,3848;34062,3848S;34066,3024;34066,3408;34066,3844;34066,3844S;34070,3024;34070,3408;34070,3840S;34070,3840;34074,3024;34074,3408;34074,3840S;34074,3840;34078,3024;34078,3408;34078,3840S;34078,3840;34082,3024;34082,3408;34082,3840S;34082,3840;34086,3024;34086,3408;34086,3840;34090,3024;34090,3408;34090,3840;34094,3024;34094,3408;34094,3840;34098,3024;34098,3408;34098,3840;34102,3024;34102,3840;34106,3024;34106,3832;34110,3024;34110,3832;34114,3024;34114,3832;34118,3024;34118,3832;34122,3024;34122,3824;34126,3024;34126,3824;34130,3024;34130,3824;34134,3024;34134,3824;34138,3824;34142,3824;34142,2960;34146,3824;34146,2960;34150,2960;34150,3824;34154,2960;34154,3824;34158,2960;34158,3824;34162,2960;34162,3824;34166,2960;34166,3824;34170,2960;34170,3824;34174,2960;34174,3824;34174,3120] lastFallRejection=(jump: arc body/hazard collision at sample=1/51 x=34745,0 foot=3819,5))
+[TerrariaBot] [genuine-client] drive name='Bot 00001' order=goto route=0/0 waypoint=none want=none client=(33550,0,3862,0) vel=(0,00,0,00) server=(33550,0,3862,0) serverVel=(0,00,0,00) adapter=idle block='' applied='none' inputBlockers='none' mouseBlockers='none' inputMode=2(Mouse) cursorBusy=False trigger=(L:False,R:False,J:False) control=(L:False,R:False,J:False) motion=(g:0,40,runAcc:0,08,runSlow:0,20,runMax:3,00,accMax:3,00,sharedJump=(speed:4,00,height:10),jumpCounter:0,releaseJump:True,wrongGround:False,sliding:False) environment=(wet:False,honey:False,lava:False,gravDir:1,00)
+[TerrariaBot] [genuine-client] drive name='Bot 00001' order=goto route=0/0 waypoint=none want=none client=(33550,0,3862,0) vel=(0,00,0,00) server=(33550,0,3862,0) serverVel=(0,00,0,00) adapter=idle block='' applied='none' inputBlockers='none' mouseBlockers='none' inputMode=2(Mouse) cursorBusy=False trigger=(L:False,R:False,J:False) control=(L:False,R:False,J:False) motion=(g:0,40,runAcc:0,08,runSlow:0,20,runMax:3,00,accMax:3,00,sharedJump=(speed:4,00,height:10),jumpCounter:0,releaseJump:True,wrongGround:False,sliding:False) environment=(wet:False,honey:False,lava:False,gravDir:1,00)
+[TerrariaBot] [genuine-client] drive name='Bot 00001' order=goto route=0/0 waypoint=none want=none client=(33550,0,3862,0) vel=(0,00,0,00) server=(33550,0,3862,0) serverVel=(0,00,0,00) adapter=active block='' applied='none' inputBlockers='none' mouseBlockers='none' inputMode=2(Mouse) cursorBusy=False trigger=(L:False,R:False,J:False) control=(L:False,R:False,J:False) motion=(g:0,40,runAcc:0,08,runSlow:0,20,runMax:3,00,accMax:3,00,sharedJump=(speed:4,00,height:10),jumpCounter:0,releaseJump:True,wrongGround:False,sliding:False) environment=(wet:False,honey:False,lava:False,gravDir:1,00)
+[TerrariaBot] [genuine-client] route blocked after 3 planning attempts name='Bot 00001' kind='goto' target=(2128,211)
+[TerrariaBot] [genuine-client] no surface route name='Bot 00001' kind='goto' from=(2097,242) to=(2128,211) reason=(expanded=420/1440 surfaceNodes=1439 ropeNodes=0 segmented=False originalTarget=(34056,3384) segmentTarget=(34056,3384) requestedRange=(28,40) terminalRange=(14,28) edges(walk/jump/fall/climb)=13517/286/73/0 openRemaining=0 trail=[1267@34726,3824;1271@34730,3824;1275@34734,3824;1276@34734,3824;1281@34738,3824;1280@34738,3824;1286@34742,3824;1285@34742,3824] nearby=[33938,3840;33938,3536;33942,3536;33942,3840;33946,3840;33950,3840;33950,3488;33954,3840;33954,3488;33958,3488;33958,3840;33962,3840;33966,3840;33966,3456;33970,3840;33970,3456;33974,3456;33974,3840;33978,3840;33982,3840;33982,3424;33986,3840;33986,3424;33990,3424;33990,3840;33994,3408;33994,3856;33998,3408;33998,3856;34002,3408;34002,3856;34006,3408;34006,3856;34010,3408;34010,3856;34014,3408;34014,3856;34014,3024;34018,3408;34018,3856;34018,3024;34022,3024;34022,3408;34022,3856;34026,3024;34026,3408;34026,3856;34030,3024;34030,3408;34030,3856;34034,3024;34034,3408;34034,3856;34038,3024;34038,3408;34038,3856;34042,3024;34042,3408;34042,3856;34046,3024;34046,3408;34046,3856;34050,3024;34050,3408;34050,3856;34054,3024;34054,3408;34054,3856;34058,3024;34058,3408;34058,3852;34062,3024;34062,3408;34062,3848;34062,3848S;34066,3024;34066,3408;34066,3844;34066,3844S;34070,3024;34070,3408;34070,3840S;34070,3840;34074,3024;34074,3408;34074,3840S;34074,3840;34078,3024;34078,3408;34078,3840S;34078,3840;34082,3024;34082,3408;34082,3840S;34082,3840;34086,3024;34086,3408;34086,3840;34090,3024;34090,3408;34090,3840;34094,3024;34094,3408;34094,3840;34098,3024;34098,3408;34098,3840;34102,3024;34102,3840;34106,3024;34106,3832;34110,3024;34110,3832;34114,3024;34114,3832;34118,3024;34118,3832;34122,3024;34122,3824;34126,3024;34126,3824;34130,3024;34130,3824;34134,3024;34134,3824;34138,3824;34142,3824;34142,2960;34146,3824;34146,2960;34150,2960;34150,3824;34154,2960;34154,3824;34158,2960;34158,3824;34162,2960;34162,3824;34166,2960;34166,3824;34170,2960;34170,3824;34174,2960;34174,3824;34174,3120] lastFallRejection=(jump: arc body/hazard collision at sample=1/51 x=34745,0 foot=3819,5))
+[TerrariaBot] [genuine-client] drive name='Bot 00001' order=goto route=0/0 waypoint=none want=none client=(33550,0,3862,0) vel=(0,00,0,00) server=(33550,0,3862,0) serverVel=(0,00,0,00) adapter=idle block='' applied='none' inputBlockers='none' mouseBlockers='none' inputMode=2(Mouse) cursorBusy=False trigger=(L:False,R:False,J:False) control=(L:False,R:False,J:False) motion=(g:0,40,runAcc:0,08,runSlow:0,20,runMax:3,00,accMax:3,00,sharedJump=(speed:4,00,height:10),jumpCounter:0,releaseJump:True,wrongGround:False,sliding:False) environment=(wet:False,honey:False,lava:False,gravDir:1,00)
+[TerrariaBot] [manual-route] bot could not reach start bot='Bot 00001' state='blocked' action='idle' start=(2128,211)
+[TerrariaBot] [manual-route] released stale movement order after blocked start bot='Bot 00001' previousSeq=1 replacementSeq=2
+null executed: /bot tasks.
+null executed: /bot development.
+null executed: /bot tasks.
+null executed: /bot development.
+null executed: /bot development.
+null executed: /bot tasks.
+null executed: /bot tasks.
+null executed: /bot development.
+null executed: /bot development.
+null executed: /bot tasks.
+null executed: /bot development.
+null executed: /bot tasks.
+null executed: /bot development.
+null executed: /bot tasks.
+null executed: /bot development.
+null executed: /bot tasks.
+null executed: /bot remove Bot 00001.
+Сохранение данных мира:
+
+Подтверждение сохранения мира:
+Резервное копирование файла мира
+Игрок 127.0.0.1:61795 отключён от сервера: Server is shutting down
+Игрок 10.235.201.2:61933 отключён от сервера: Server is shutting down
+Server is shutting down
+Сохранение перед выходом...
+Сохранение данных мира:
+Подтверждение сохранения мира:
