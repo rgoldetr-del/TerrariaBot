@@ -170,6 +170,9 @@ internal static class SurfaceNavigator
     // and incorrectly rejects the vanilla ten-tile gap. EdgeSupport still
     // requires an actual support sample and PoseClear still rejects body contact.
     private const float LandingEdgeOverlapPixels = 1f;
+    // Provisional jumps use live steering, not the strict analytical arc test.
+    // Aim a few pixels into solid support to tolerate a final braking tick.
+    private const float EngineCandidateLandingOverlapPixels = 4f;
     private const float MaxFallSpeed = 10f;
     private const float MaxFallFrames = 90f;
     // Provisional jump candidates are deliberately much more expensive than
@@ -623,7 +626,9 @@ internal static class SurfaceNavigator
             engineVerificationSegment = firstJumpIsEngineCandidate;
         }
 
-        List<SurfaceWaypoint> route = Reconstruct(player, map, nodes, parents, parentMoves, goalIndex, velocityX);
+        List<SurfaceWaypoint> route = Reconstruct(
+            player, map, nodes, parents, parentMoves,
+            parentRequiresEngineConfirmation, goalIndex, velocityX);
         var pathTrace = new List<string>();
         var transitionEdges = new List<SurfaceRouteEdge>();
         int traceIndex = goalIndex;
@@ -637,7 +642,10 @@ internal static class SurfaceNavigator
             if (parentMoves[traceIndex] == SurfaceMoveKind.Jump &&
                 TryBuildEdgeLandingNode(
                     player, map, destination, Math.Sign(destination.X - source.X),
-                    out Node edgeLanding))
+                    out Node edgeLanding,
+                    requiresEngineConfirmation
+                        ? EngineCandidateLandingOverlapPixels
+                        : LandingEdgeOverlapPixels))
                 routeDestination = edgeLanding;
             pathTrace.Add(
                 $"{parentMoves[traceIndex]}{(requiresEngineConfirmation ? "[engine]" : string.Empty)}" +
@@ -1169,7 +1177,8 @@ internal static class SurfaceNavigator
         // collision can accept, then bound the *actual contact pose* span. Do not
         // demand center-to-center overlap or reuse the strict ballistic range.
         Node landing = TryBuildEdgeLandingNode(
-            player, map, to, direction, out Node edgeLanding)
+            player, map, to, direction, out Node edgeLanding,
+            EngineCandidateLandingOverlapPixels)
             ? edgeLanding
             : to;
         float flightDistance = Math.Abs(landing.X - from.X);
@@ -1861,9 +1870,12 @@ internal static class SurfaceNavigator
         NavigationMap map,
         Node target,
         float direction,
-        out Node landing)
+        out Node landing,
+        float overlapPixels = LandingEdgeOverlapPixels)
     {
         landing = target;
+        if (!float.IsFinite(overlapPixels) || overlapPixels <= 0f)
+            return false;
         if (direction == 0f || target.Rope || target.Slope ||
             target.SupportX < 0 || target.SupportY < 0)
             return false;
@@ -1882,8 +1894,8 @@ internal static class SurfaceNavigator
             ? target.SupportX * 16f
             : (target.SupportX + 1) * 16f;
         float centerX = direction > 0f
-            ? supportEdgeX - player.width * 0.5f + LandingEdgeOverlapPixels
-            : supportEdgeX + player.width * 0.5f - LandingEdgeOverlapPixels;
+            ? supportEdgeX - player.width * 0.5f + overlapPixels
+            : supportEdgeX + player.width * 0.5f - overlapPixels;
         var candidate = new Node(centerX, target.FootY,
             target.SupportX, target.SupportY, target.Platform,
             false, false, EdgeSupport: true);
@@ -2214,17 +2226,22 @@ internal static class SurfaceNavigator
         List<Node> nodes,
         int[] parents,
         SurfaceMoveKind[] parentMoves,
+        bool[] parentRequiresEngineConfirmation,
         int goalIndex,
         float initialVelocityX)
     {
-        var reversed = new List<(Node node, Node source, int sourceIndex, SurfaceMoveKind move)>();
+        var reversed = new List<(
+            Node node, Node source, int sourceIndex,
+            SurfaceMoveKind move, bool requiresEngineConfirmation)>();
         int index = goalIndex;
         while (index > 0)
         {
             int parent = parents[index];
             if (parent < 0)
                 return new List<SurfaceWaypoint>();
-            reversed.Add((nodes[index], nodes[parent], parent, parentMoves[index]));
+            reversed.Add((
+                nodes[index], nodes[parent], parent, parentMoves[index],
+                parentRequiresEngineConfirmation[index]));
             index = parent;
         }
         reversed.Reverse();
@@ -2281,7 +2298,10 @@ internal static class SurfaceNavigator
                 Node jumpLanding = TryBuildEdgeLandingNode(
                     player, map, current.node,
                     Math.Sign(current.node.X - current.source.X),
-                    out Node edgeLanding)
+                    out Node edgeLanding,
+                    current.requiresEngineConfirmation
+                        ? EngineCandidateLandingOverlapPixels
+                        : LandingEdgeOverlapPixels)
                     ? edgeLanding
                     : current.node;
                 result.Add(new SurfaceWaypoint(

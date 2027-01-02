@@ -118,7 +118,10 @@ internal static class MobilityTestRunner
     private sealed record EngineEdgeObservation(
         string Scenario,
         int RoutePlan,
+        int FirstEdgeIndex,
         int EdgeIndex,
+        int CoveredEdgeCount,
+        int EngineCandidateEdgeCount,
         float FromCenterX,
         float FromFootY,
         float ToCenterX,
@@ -255,6 +258,7 @@ internal static class MobilityTestRunner
         internal List<SurfaceRouteEdge> RouteEdges = [];
         internal int RouteEdgeProgressIndex;
         internal int RoutePlanSequence;
+        internal int TotalPlannedRouteEdges;
         internal int ActiveEdgeStartTick;
         internal float ActiveEdgeStartCenterX;
         internal float ActiveEdgeStartFootY;
@@ -1332,6 +1336,7 @@ internal static class MobilityTestRunner
         session.RouteEdges.Clear();
         session.RouteEdgeProgressIndex = 0;
         session.RoutePlanSequence = 0;
+        session.TotalPlannedRouteEdges = 0;
         session.ActiveEdgeStartTick = 0;
         session.ActiveEdgeStartCenterX = startCenterX;
         session.ActiveEdgeStartFootY = startFootY;
@@ -1582,7 +1587,6 @@ internal static class MobilityTestRunner
         session.RoutePathTrace = route?.PathTrace ?? string.Empty;
         session.Waypoints = route?.Waypoints.ToList() ?? [];
         session.RouteEdges = route?.TransitionEdges.ToList() ?? [];
-        BeginEngineEdgeAudit(session, player);
         session.RouteSignature = CalculateRouteSignature(session.Waypoints);
         if (scenario.RequireAvoidFailedTransition &&
             (session.FailedTransitionKey == null ||
@@ -1613,8 +1617,17 @@ internal static class MobilityTestRunner
         {
             if (route != null)
             {
+                string unexpectedEdges = string.Join(";", route.TransitionEdges.Select(edge =>
+                    $"{edge.MoveKind}{(edge.RequiresEngineConfirmation ? "[engine]" : string.Empty)}:" +
+                    $"{edge.FromCenterX:0.0},{edge.FromFootY:0.0}>" +
+                    $"{edge.ToCenterX:0.0},{edge.ToFootY:0.0}" +
+                    $" contact={edge.EffectiveLandingCenterX:0.0},{edge.EffectiveLandingFootY:0.0}"));
+                string unexpectedWaypoints = string.Join(";", route.Waypoints.Select(waypoint =>
+                    $"{waypoint.MoveKind}@{waypoint.CenterX:0.0},{waypoint.FootY:0.0}"));
                 CompleteScenario(session, false,
-                    "strict full-route search unexpectedly crossed the eleven-tile negative-control gap");
+                    "strict full-route search unexpectedly crossed the eleven-tile negative-control gap: " +
+                    $"diagnostic=({diagnostic}) path=[{route.PathTrace}] " +
+                    $"edges=[{unexpectedEdges}] waypoints=[{unexpectedWaypoints}]");
                 return;
             }
 
@@ -1751,6 +1764,7 @@ internal static class MobilityTestRunner
             }
         }
 
+        BeginEngineEdgeAudit(session, player);
         Plugin.Log($"[mobility-test] scenario={scenario.Id} tickLimit={scenario.TickLimit} planned waypoints={session.Waypoints.Count} expanded={route.ExpandedNodes} surfaces={route.SurfaceCount} startedAirborne={route.StartedAirborne}");
     }
 
@@ -2434,6 +2448,7 @@ internal static class MobilityTestRunner
             return;
 
         session.RoutePlanSequence++;
+        session.TotalPlannedRouteEdges += session.RouteEdges.Count;
         session.ActiveEdgeStartTick = session.ScenarioTicks;
         session.ActiveEdgeStartCenterX = player.position.X + player.width * 0.5f;
         session.ActiveEdgeStartFootY = player.position.Y + player.height;
@@ -2453,50 +2468,69 @@ internal static class MobilityTestRunner
         if (firstEdge > lastEdge)
             return;
 
+        SurfaceRouteEdge[] coveredEdges = session.RouteEdges
+            .Skip(firstEdge)
+            .Take(lastEdge - firstEdge + 1)
+            .ToArray();
+        SurfaceRouteEdge first = coveredEdges[0];
+        SurfaceRouteEdge last = coveredEdges[^1];
+        int coveredEdgeCount = coveredEdges.Length;
+        int candidateEdgeCount = coveredEdges.Count(edge => edge.RequiresEngineConfirmation);
+        string moveKinds = string.Join("+",
+            coveredEdges.Select(edge => edge.MoveKind.ToString()).Distinct());
+        string outcome = coveredEdgeCount == 1
+            ? "player-update-success"
+            : "player-update-segment-success";
+
         float endCenterX = player.position.X + player.width * 0.5f;
         float endFootY = player.position.Y + player.height;
-        for (int edgeIndex = firstEdge; edgeIndex <= lastEdge; edgeIndex++)
-        {
-            SurfaceRouteEdge edge = session.RouteEdges[edgeIndex];
-            var evidence = new EngineEdgeObservation(
-                session.Selected[session.ScenarioIndex].Id,
-                session.RoutePlanSequence,
-                edgeIndex,
-                edge.FromCenterX,
-                edge.FromFootY,
-                edge.EffectiveLandingCenterX,
-                edge.EffectiveLandingFootY,
-                edge.MoveKind.ToString(),
-                edge.RequiresEngineConfirmation,
-                "player-update-success",
-                session.ActiveEdgeStartTick,
-                session.ScenarioTicks,
-                session.ActiveEdgeStartCenterX,
-                session.ActiveEdgeStartFootY,
-                session.ActiveEdgeStartVelocityX,
-                session.ActiveEdgeStartVelocityY,
-                endCenterX,
-                endFootY,
-                player.velocity.X,
-                player.velocity.Y,
-                "destination waypoint was observed after genuine Terraria.Player.Update; " +
-                $"grounded={GenuineClientManager.IsGrounded(player, player.position.X, player.position.Y, player.velocity.Y)}");
-            session.EngineEdges.Add(evidence);
-            Plugin.Log(
-                $"[mobility-test] engine-edge PASS scenario={evidence.Scenario} plan={evidence.RoutePlan} " +
-                $"edge={edgeIndex} kind={evidence.MoveKind} " +
-                $"from=({edge.FromCenterX:0.0},{edge.FromFootY:0.0}) " +
-                $"graphTarget=({edge.ToCenterX:0.0},{edge.ToFootY:0.0}) " +
-                $"landingContact=({edge.EffectiveLandingCenterX:0.0},{edge.EffectiveLandingFootY:0.0}) " +
-                $"ticks={evidence.StartTick}..{evidence.EndTick} " +
-                $"actual=({endCenterX:0.0},{endFootY:0.0}) " +
-                $"vel=({player.velocity.X:0.00},{player.velocity.Y:0.00}) oracle=Player.Update");
-            session.ActiveEdgeStartTick = session.ScenarioTicks;
-            session.ActiveEdgeStartCenterX = endCenterX;
-            session.ActiveEdgeStartFootY = endFootY;
-            session.ActiveEdgeStartVelocityX = player.velocity.X;
-            session.ActiveEdgeStartVelocityY = player.velocity.Y;
-        }
+        var evidence = new EngineEdgeObservation(
+            session.Selected[session.ScenarioIndex].Id,
+            session.RoutePlanSequence,
+            firstEdge,
+            lastEdge,
+            coveredEdgeCount,
+            candidateEdgeCount,
+            first.FromCenterX,
+            first.FromFootY,
+            last.EffectiveLandingCenterX,
+            last.EffectiveLandingFootY,
+            moveKinds,
+            candidateEdgeCount > 0,
+            outcome,
+            session.ActiveEdgeStartTick,
+            session.ScenarioTicks,
+            session.ActiveEdgeStartCenterX,
+            session.ActiveEdgeStartFootY,
+            session.ActiveEdgeStartVelocityX,
+            session.ActiveEdgeStartVelocityY,
+            endCenterX,
+            endFootY,
+            player.velocity.X,
+            player.velocity.Y,
+            "terminal waypoint of the collapsed route segment was observed after genuine Terraria.Player.Update; " +
+            $"coveredEdges={coveredEdgeCount} grounded=" +
+            $"{GenuineClientManager.IsGrounded(player, player.position.X, player.position.Y, player.velocity.Y)}");
+        session.EngineEdges.Add(evidence);
+
+        string evidenceKind = coveredEdgeCount == 1 ? "engine-edge" : "engine-segment";
+        string range = coveredEdgeCount == 1
+            ? $"edge={firstEdge}"
+            : $"edges={firstEdge}..{lastEdge} covered={coveredEdgeCount}";
+        Plugin.Log(
+            $"[mobility-test] {evidenceKind} PASS scenario={evidence.Scenario} plan={evidence.RoutePlan} " +
+            $"{range} kind={evidence.MoveKind} engineCandidates={candidateEdgeCount} " +
+            $"from=({first.FromCenterX:0.0},{first.FromFootY:0.0}) " +
+            $"landingContact=({last.EffectiveLandingCenterX:0.0},{last.EffectiveLandingFootY:0.0}) " +
+            $"ticks={evidence.StartTick}..{evidence.EndTick} " +
+            $"actual=({endCenterX:0.0},{endFootY:0.0}) " +
+            $"vel=({player.velocity.X:0.00},{player.velocity.Y:0.00}) oracle=Player.Update");
+
+        session.ActiveEdgeStartTick = session.ScenarioTicks;
+        session.ActiveEdgeStartCenterX = endCenterX;
+        session.ActiveEdgeStartFootY = endFootY;
+        session.ActiveEdgeStartVelocityX = player.velocity.X;
+        session.ActiveEdgeStartVelocityY = player.velocity.Y;
     }
 
     private static void RecordEngineEdgeFailure(
@@ -2527,6 +2561,9 @@ internal static class MobilityTestRunner
             session.Selected[session.ScenarioIndex].Id,
             session.RoutePlanSequence,
             edgeIndex,
+            edgeIndex,
+            1,
+            failedEdge.RequiresEngineConfirmation ? 1 : 0,
             failedEdge.FromCenterX,
             failedEdge.FromFootY,
             failedEdge.EffectiveLandingCenterX,
@@ -2548,7 +2585,7 @@ internal static class MobilityTestRunner
         session.EngineEdges.Add(evidence);
         Plugin.Log(
             $"[mobility-test] engine-edge FAIL scenario={evidence.Scenario} plan={evidence.RoutePlan} " +
-            $"edge={edgeIndex} kind={evidence.MoveKind} " +
+            $"edge={edgeIndex} kind={evidence.MoveKind} engineCandidate={evidence.RequiresEngineConfirmation} " +
             $"from=({failedEdge.FromCenterX:0.0},{failedEdge.FromFootY:0.0}) " +
             $"graphTarget=({failedEdge.ToCenterX:0.0},{failedEdge.ToFootY:0.0}) " +
             $"landingContact=({failedEdge.EffectiveLandingCenterX:0.0},{failedEdge.EffectiveLandingFootY:0.0}) " +
@@ -3525,44 +3562,50 @@ internal static class MobilityTestRunner
 
         if (passed && scenario.RequireEngineVerifiedJumpCandidates)
         {
-            bool plannedEngineCandidate = scenarioEdgeEvidence.Any(
-                edge => edge.RequiresEngineConfirmation);
-            bool observedEngineCandidate = scenarioEdgeEvidence.Any(
-                edge => edge.RequiresEngineConfirmation &&
-                        edge.Outcome == "player-update-success");
-            bool failedEngineCandidate = scenarioEdgeEvidence.Any(
-                edge => edge.RequiresEngineConfirmation &&
-                        edge.Outcome == "player-update-failure");
+            int plannedCandidateEdges = scenarioEdgeEvidence.Sum(
+                edge => edge.EngineCandidateEdgeCount);
+            int observedCandidateEdges = scenarioEdgeEvidence
+                .Where(edge => edge.Outcome is "player-update-success" or "player-update-segment-success")
+                .Sum(edge => edge.EngineCandidateEdgeCount);
+            int failedCandidateEdges = scenarioEdgeEvidence
+                .Where(edge => edge.Outcome == "player-update-failure")
+                .Sum(edge => edge.EngineCandidateEdgeCount);
             EngineEdgeObservation[] latestPlanEdges = scenarioEdgeEvidence
                 .Where(edge => edge.RoutePlan == session.RoutePlanSequence)
                 .ToArray();
-            int latestPlanSuccesses = latestPlanEdges.Count(
-                edge => edge.Outcome == "player-update-success");
-            if (!plannedEngineCandidate || !observedEngineCandidate ||
-                failedEngineCandidate ||
+            int latestPlanSuccesses = latestPlanEdges
+                .Where(edge => edge.Outcome is "player-update-success" or "player-update-segment-success")
+                .Sum(edge => edge.CoveredEdgeCount);
+            if (plannedCandidateEdges == 0 || observedCandidateEdges == 0 ||
+                failedCandidateEdges > 0 ||
                 latestPlanSuccesses != session.RouteEdges.Count ||
                 session.RouteEdgeProgressIndex != session.RouteEdges.Count)
             {
                 passed = false;
                 reason = $"{reason}; engine candidate path was not fully confirmed by Player.Update " +
-                         $"(plannedCandidate={plannedEngineCandidate}, observedCandidate={observedEngineCandidate}, " +
-                         $"failedCandidate={failedEngineCandidate}, " +
-                         $"latestPlan={latestPlanSuccesses}/{session.RouteEdges.Count}, " +
+                         $"(plannedCandidateEdges={plannedCandidateEdges}, observedCandidateEdges={observedCandidateEdges}, " +
+                         $"failedCandidateEdges={failedCandidateEdges}, " +
+                         $"latestPlanCoverage={latestPlanSuccesses}/{session.RouteEdges.Count}, " +
                          $"edgeIndex={session.RouteEdgeProgressIndex}/{session.RouteEdges.Count})";
             }
         }
 
         if (passed && scenario.RequirePartialFrontierRoute)
         {
-            int successfulEngineEdges = scenarioEdgeEvidence.Count(
-                item => item.Outcome == "player-update-success");
-            if (scenarioEdgeEvidence.Length != session.RouteEdges.Count ||
-                successfulEngineEdges != session.RouteEdges.Count ||
+            int successfulEngineEdges = scenarioEdgeEvidence
+                .Where(item => item.Outcome is "player-update-success" or "player-update-segment-success")
+                .Sum(item => item.CoveredEdgeCount);
+            int failedEngineEdges = scenarioEdgeEvidence
+                .Where(item => item.Outcome == "player-update-failure")
+                .Sum(item => item.CoveredEdgeCount);
+            if (successfulEngineEdges != session.RouteEdges.Count ||
+                failedEngineEdges > 0 ||
                 session.RouteEdgeProgressIndex != session.RouteEdges.Count)
             {
                 passed = false;
                 reason = $"{reason}; engine-edge oracle did not confirm every partial-route transition " +
                          $"(observed={successfulEngineEdges}/{session.RouteEdges.Count}, " +
+                         $"failed={failedEngineEdges}, " +
                          $"edgeIndex={session.RouteEdgeProgressIndex}/{session.RouteEdges.Count})";
             }
         }
@@ -3575,15 +3618,26 @@ internal static class MobilityTestRunner
                      $"(plans={session.RoutePlanSequence}, required={scenario.MinimumRoutePlans})";
         }
 
+        int observedEngineEdges = scenarioEdgeEvidence
+            .Where(item => item.Outcome is "player-update-success" or "player-update-segment-success")
+            .Sum(item => item.CoveredEdgeCount);
+        int failedEngineEdgesCount = scenarioEdgeEvidence
+            .Where(item => item.Outcome == "player-update-failure")
+            .Sum(item => item.CoveredEdgeCount);
+        int engineCandidateEdges = scenarioEdgeEvidence.Sum(
+            item => item.EngineCandidateEdgeCount);
+        int engineSegments = scenarioEdgeEvidence.Count(
+            item => item.Outcome == "player-update-segment-success");
         string engineEdgeSummary =
             $"plan={session.RoutePlanSequence} " +
-            $"observed={scenarioEdgeEvidence.Count(item => item.Outcome == "player-update-success")} " +
-            $"failed={scenarioEdgeEvidence.Count(item => item.Outcome == "player-update-failure")} " +
-            $"engineCandidates={scenarioEdgeEvidence.Count(item => item.RequiresEngineConfirmation)} " +
-            $"planned={session.RouteEdges.Count} " +
+            $"observed={observedEngineEdges} failed={failedEngineEdgesCount} " +
+            $"engineCandidates={engineCandidateEdges} " +
+            $"observations={scenarioEdgeEvidence.Length} segments={engineSegments} " +
+            $"planned={session.TotalPlannedRouteEdges} " +
             $"firstFailure={(firstFailedEngineEdge == null ? "none" :
                 $"{firstFailedEngineEdge.MoveKind}@{firstFailedEngineEdge.FromCenterX:0.0},{firstFailedEngineEdge.FromFootY:0.0}" +
                 $">{firstFailedEngineEdge.ToCenterX:0.0},{firstFailedEngineEdge.ToFootY:0.0}" +
+                $" edges={firstFailedEngineEdge.FirstEdgeIndex}..{firstFailedEngineEdge.EdgeIndex}" +
                 $" actual={firstFailedEngineEdge.EndCenterX:0.0},{firstFailedEngineEdge.EndFootY:0.0}" +
                 $" cause={firstFailedEngineEdge.Evidence}")}";
         if (!passed && firstFailedEngineEdge != null)
