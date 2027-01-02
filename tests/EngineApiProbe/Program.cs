@@ -238,6 +238,9 @@ internal static class Program
             .ToArray();
 
         CallSiteReport[] relevantCallSites = FindRelevantCallSites(module);
+        string[] playerUpdateDependencyMethods = FindPlayerUpdateDependencyMethods(module);
+        FieldAccessReport[] playerUpdateDependencyFieldAccesses =
+            FindPlayerUpdateDependencyFieldAccesses(module, playerUpdateDependencyMethods);
         FieldAccessReport[] relevantFieldAccesses = FindRelevantFieldAccesses(module);
         MethodBodyReport[] importantMethodBodies = CaptureImportantMethodBodies(module);
 
@@ -254,7 +257,9 @@ internal static class Program
             references,
             relevantCallSites,
             relevantFieldAccesses,
-            importantMethodBodies);
+            importantMethodBodies,
+            playerUpdateDependencyMethods,
+            playerUpdateDependencyFieldAccesses);
     }
 
     private static CallSiteReport[] FindRelevantCallSites(ModuleDefinition module)
@@ -288,6 +293,109 @@ internal static class Program
             .ThenBy(site => site.CallerMethod, StringComparer.Ordinal)
             .ToArray();
     }
+
+    private static readonly HashSet<string> MovementDependencyTypes = new(StringComparer.Ordinal)
+    {
+        "Terraria.Player",
+        "Terraria.Main",
+        "Terraria.Collision",
+        "Terraria.Tile",
+        "Terraria.ITile",
+        "Terraria.WorldGen",
+        "Terraria.Mount",
+        "Terraria.NPC",
+        "Terraria.Projectile",
+        "Terraria.Item",
+        "Terraria.Utilities.UnifiedRandom",
+        "Terraria.GameContent.ShimmerUnstuckHelper"
+    };
+
+    private static string[] FindPlayerUpdateDependencyMethods(ModuleDefinition module)
+    {
+        var methodsByFullName = EnumerateTypes(module.Types)
+            .SelectMany(type => type.Methods)
+            .Where(method => method.HasBody)
+            .GroupBy(method => method.FullName, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+
+        MethodDefinition? entry = methodsByFullName.Values.FirstOrDefault(method =>
+            method.DeclaringType.FullName == "Terraria.Player" && method.Name == "Update");
+        if (entry == null)
+            return [];
+
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Queue<(MethodDefinition Method, int Depth)>();
+        pending.Enqueue((entry, 0));
+
+        while (pending.Count > 0 && visited.Count < 4096)
+        {
+            (MethodDefinition method, int depth) = pending.Dequeue();
+            if (!visited.Add(method.FullName) || depth >= 5)
+                continue;
+
+            foreach (Instruction instruction in method.Body!.Instructions)
+            {
+                if (instruction.Operand is not MethodReference target ||
+                    !IsMovementDependencyType(target.DeclaringType.FullName))
+                    continue;
+
+                if (methodsByFullName.TryGetValue(target.FullName, out MethodDefinition? dependency) &&
+                    !visited.Contains(dependency.FullName))
+                {
+                    pending.Enqueue((dependency, depth + 1));
+                }
+            }
+        }
+
+        return visited.OrderBy(name => name, StringComparer.Ordinal).ToArray();
+    }
+
+    private static FieldAccessReport[] FindPlayerUpdateDependencyFieldAccesses(
+        ModuleDefinition module,
+        IReadOnlyCollection<string> dependencyMethods)
+    {
+        var methodNames = new HashSet<string>(dependencyMethods, StringComparer.Ordinal);
+        var accesses = new List<FieldAccessReport>();
+
+        foreach (TypeDefinition callerType in EnumerateTypes(module.Types))
+        {
+            foreach (MethodDefinition callerMethod in callerType.Methods)
+            {
+                if (!callerMethod.HasBody || !methodNames.Contains(callerMethod.FullName))
+                    continue;
+
+                foreach (Instruction instruction in callerMethod.Body!.Instructions)
+                {
+                    if (instruction.Operand is not FieldReference field)
+                        continue;
+
+                    string access = instruction.OpCode.Code switch
+                    {
+                        Code.Stfld or Code.Stsfld => "write",
+                        Code.Ldfld or Code.Ldsfld or Code.Ldflda or Code.Ldsflda => "read",
+                        _ => "reference"
+                    };
+
+                    accesses.Add(new FieldAccessReport(
+                        callerType.FullName,
+                        callerMethod.FullName,
+                        instruction.Offset,
+                        access,
+                        field.FullName));
+                }
+            }
+        }
+
+        return accesses
+            .OrderBy(access => access.Field, StringComparer.Ordinal)
+            .ThenBy(access => access.CallerType, StringComparer.Ordinal)
+            .ThenBy(access => access.CallerMethod, StringComparer.Ordinal)
+            .ThenBy(access => access.Offset)
+            .ToArray();
+    }
+
+    private static bool IsMovementDependencyType(string fullName)
+        => MovementDependencyTypes.Contains(fullName);
 
     private static FieldAccessReport[] FindRelevantFieldAccesses(ModuleDefinition module)
     {
@@ -707,6 +815,11 @@ internal static class Program
         Console.WriteLine($"  File: {report.InputPath}");
         Console.WriteLine($"  Runtime: {report.Runtime}; architecture: {report.Architecture}");
         Console.WriteLine($"  Relevant reverse call sites: {report.RelevantCallSites.Length}");
+        int movementReads = report.PlayerUpdateDependencyFieldAccesses.Count(access => access.Access == "read");
+        int movementWrites = report.PlayerUpdateDependencyFieldAccesses.Count(access => access.Access == "write");
+        Console.WriteLine($"  Player.Update call graph: {report.PlayerUpdateDependencyMethods.Length} methods, " +
+                          $"{report.PlayerUpdateDependencyFieldAccesses.Length} field accesses " +
+                          $"(reads={movementReads}, writes={movementWrites})");
 
         foreach (TypeReport type in report.Types)
         {
@@ -739,6 +852,12 @@ internal static class Program
             throw new InvalidOperationException("Combat field filter rejected itemAnimation.");
         if (!IsLifecycleMethod("UpdatePlayer"))
             throw new InvalidOperationException("Lifecycle method filter rejected UpdatePlayer.");
+        if (!IsMovementDependencyType("Terraria.Player") ||
+            !IsMovementDependencyType("Terraria.Collision") ||
+            !IsMovementDependencyType("Terraria.Mount") ||
+            IsMovementDependencyType("Microsoft.Xna.Framework.Vector2"))
+            throw new InvalidOperationException("Player.Update dependency type filter is incomplete.");
+
         if (TargetTypes.All(type => type.FullName != "Terraria.Player") ||
             TargetTypes.All(type => type.FullName != "Terraria.Tile") ||
             TargetTypes.All(type => type.FullName != "Terraria.ITile") ||
@@ -770,7 +889,9 @@ internal static class Program
             [],
             [],
             [new FieldAccessReport("Terraria.Player", "Terraria.Player::Update", 12, "read", "System.Boolean Terraria.Player::controlLeft")],
-            []);
+            [],
+            ["System.Void Terraria.Player::Update(System.Int32)"],
+            [new FieldAccessReport("Terraria.Player", "System.Void Terraria.Player::Update(System.Int32)", 20, "read", "Microsoft.Xna.Framework.Vector2 Terraria.Player::velocity")]);
 
         string json = JsonSerializer.Serialize(fixture, JsonOptions);
         AssemblyReport? restored = JsonSerializer.Deserialize<AssemblyReport>(json, JsonOptions);
@@ -778,7 +899,10 @@ internal static class Program
             restored.Types[0].FullName != "Terraria.Player" ||
             restored.Types[0].CandidateMethods.Length != 1 ||
             restored.RelevantFieldAccesses.Length != 1 ||
-            restored.RelevantFieldAccesses[0].Field != "System.Boolean Terraria.Player::controlLeft")
+            restored.RelevantFieldAccesses[0].Field != "System.Boolean Terraria.Player::controlLeft" ||
+            restored.PlayerUpdateDependencyMethods.Length != 1 ||
+            restored.PlayerUpdateDependencyFieldAccesses.Length != 1 ||
+            restored.PlayerUpdateDependencyFieldAccesses[0].Field != "Microsoft.Xna.Framework.Vector2 Terraria.Player::velocity")
             throw new InvalidOperationException("Engine API report JSON round-trip failed.");
 
         Console.WriteLine("Headless Terraria API probe self-test passed.");
@@ -819,7 +943,9 @@ internal static class Program
         AssemblyReferenceReport[] References,
         CallSiteReport[] RelevantCallSites,
         FieldAccessReport[] RelevantFieldAccesses,
-        MethodBodyReport[] ImportantMethodBodies);
+        MethodBodyReport[] ImportantMethodBodies,
+        string[] PlayerUpdateDependencyMethods,
+        FieldAccessReport[] PlayerUpdateDependencyFieldAccesses);
 
     private sealed record TypeReport(
         string FullName,
