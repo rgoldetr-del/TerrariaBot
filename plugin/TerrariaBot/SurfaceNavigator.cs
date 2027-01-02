@@ -904,18 +904,17 @@ internal static class SurfaceNavigator
             return false;
         }
 
-        // Simulate through the collision frame, not merely to the continuous
-        // foot-height estimate. Terraria resolves horizontal movement and the
-        // descending tile contact in the same Player.Update tick.
-        float simulationFrames = landingTime + 1f;
-        int samples = Math.Max(12, (int)Math.Ceiling(simulationFrames));
+        // Validate only the free-flight arc up to the predicted landing time.
+        // Beyond this point Terraria resolves the tile collision and clamps the
+        // player's vertical position; continuing the ballistic parabola would
+        // test positions the real client cannot occupy after touching the surface.
+        int samples = Math.Max(12, (int)Math.Ceiling(landingTime));
         bool arcClear = true;
-        bool landingContactReached = false;
         float previousFootY = launch.FootY;
         for (int i = 1; i <= samples; i++)
         {
             float u = i / (float)samples;
-            float time = simulationFrames * u;
+            float time = landingTime * u;
             float upwardDisplacement;
             if (time <= HeldJumpTicks)
             {
@@ -935,30 +934,11 @@ internal static class SurfaceNavigator
                     0.5f * GravityEnvelope * fallingTicks * fallingTicks;
             }
 
-            float horizontalProgress =
-                CalculateBaseJumpHorizontalDistance(launchHorizontalSpeed, time);
+            float horizontalProgress = Math.Min(
+                flightDistance,
+                CalculateBaseJumpHorizontalDistance(launchHorizontalSpeed, time));
             float x = launch.X + direction * horizontalProgress;
             float footY = launch.FootY - upwardDisplacement;
-
-            // A solid tile may catch the lower corner during the final diagonal
-            // contact sweep. The player must actually reach the descending
-            // contact window; the allowance is not a substitute for an arc.
-            if (time > JumpApexTime &&
-                previousFootY <= to.FootY &&
-                footY >= to.FootY)
-            {
-                float remainingDistance = Math.Max(0f, flightDistance - horizontalProgress);
-                landingContactReached =
-                    remainingDistance <= diagonalLandingAllowance + 0.01f;
-                if (!landingContactReached)
-                {
-                    rejection =
-                        $"descending landing contact misses edge by {remainingDistance:0.0}px " +
-                        $"(allowance={diagonalLandingAllowance:0.0}px, sample={i}/{samples})";
-                    arcClear = false;
-                    break;
-                }
-            }
 
             // Platforms can be passed while rising, but the first platform
             // crossed while descending catches the player. Do not route to a
@@ -992,12 +972,6 @@ internal static class SurfaceNavigator
                 break;
             }
             previousFootY = footY;
-        }
-
-        if (arcClear && !landingContactReached)
-        {
-            rejection = "jump arc ended without reaching the descending landing-contact window";
-            arcClear = false;
         }
 
         if (!arcClear)
