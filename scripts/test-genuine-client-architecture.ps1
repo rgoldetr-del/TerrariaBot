@@ -158,6 +158,32 @@ try {
         $engineSandbox -notmatch 'player\.Update\(playerSlot\)') {
         throw 'MobilityTestRunner must delegate one genuine Player.Update step to the shared EngineSandbox.'
     }
+    $oracleForbiddenPhysics = @(
+        'BaseJumpSpeed',
+        'BaseJumpDuration',
+        'GravityEnvelope',
+        'BaseRunAcceleration',
+        'MaxJumpHeight',
+        'MaxJumpHorizontal',
+        'MaxSafeDrop',
+        'RunSpeedEnvelope',
+        'LandingEdgeOverlapPixels',
+        'EngineCandidateLandingOverlapPixels',
+        'EstimatedVerticalGravityPerTick',
+        'HorizontalNoInputDeceleration',
+        'EstimateHorizontalCoastBeforeLanding',
+        'CalculateBaseJumpHorizontalDistance'
+    )
+    foreach ($forbiddenPhysics in $oracleForbiddenPhysics) {
+        if ($engineSandbox.Contains($forbiddenPhysics)) {
+            throw "EngineSandbox must delegate physical behavior to Terraria.Player.Update; forbidden model symbol found: $forbiddenPhysics"
+        }
+    }
+    if ($engineSandbox -notmatch 'player\.Update\(playerSlot\)' -or
+        $engineSandbox -notmatch 'player\.active = true' -or
+        $engineSandbox -notmatch 'player\.active = false') {
+        throw 'EngineSandbox must execute exactly the original Player.Update on the temporary test player.'
+    }
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
     $clientManager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
     $steeringTests = Get-Content 'tests/TerrariaBot.SteeringTests/Program.cs' -Raw

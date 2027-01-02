@@ -1,0 +1,58 @@
+# ENGINE ORACLE — накопительный отчёт
+
+Дата начала: 2027-01-02  
+Основная ветка: `main`  
+Спецификация: `ENGINE_ORACLE_PLAN.md` (переданный пользователем план O1–O8).
+
+## Общий статус
+
+- [x] Аудит текущей архитектуры и CI на исходном HEAD `e2859c0`.
+- [ ] O1 — изолированная песочница, протокол и отдельный headless oracle-процесс.
+- [ ] O2 — полный клон состояния игрока и round-trip.
+- [ ] O3 — детерминизм и fidelity-ворота.
+- [ ] O4 — планировщик только по подтверждённым роллаутам.
+- [ ] O5 — кэш роллаутов.
+- [ ] O6 — исполнение по эталонной трассе.
+- [ ] O7 — тесты и документация.
+- [ ] O8 — оптимизация макро-параметров после приёмки человеком.
+
+Ветка `main` используется напрямую. Обычная инициализация плагина пока не переключена в OracleMode; живой клиент и production-движение не менялись.
+
+## O1 — песочница и oracle-процесс
+
+### Выполнено
+
+- Вынесен общий движковый слой в `plugin/TerrariaBot/EngineSandbox.cs`.
+- `MobilityTestRunner` использует `EngineSandbox.StepScenario`; единичный вызов оригинального `Terraria.Player.Update(slot)` находится в общем слое.
+- Перенесены создание голого игрока, сброс состояния/арены, безопасный поиск арены, снимок и восстановление тайлов, настройка геометрии фикстур и reflection-помощники тайлов.
+- Добавлен CI-гейт, проверяющий делегирование из runner, реальный вызов `Player.Update` внутри sandbox и отсутствие списка аналитических физических символов в sandbox.
+- Обновлены оба набора структурных проверок, чтобы искать harness в общей паре файлов runner+sandbox.
+
+### Коммиты
+
+- `2eefeb6` — `O1: Extract shared genuine engine sandbox`.
+- `b3f5981` — `O1: Correct sandbox architecture guard`.
+- `913e3f0` — `O1: Align sandbox reflection guard`.
+- `182bc20` — `O1: Update CI checks for shared engine sandbox`.
+
+### Гейты
+
+<badge>PASS — GitHub Actions</badge> Workflow `build-and-smoke`, run [53310788232](https://github.com/rgoldetr-del/TerrariaBot/actions/runs/53310788232): `client-adapter` — 24/24 шагов успешно; `client-and-python` — 14/14 шагов успешно.
+
+Подтверждено workflow: PowerShell 5.1 parsing/BOM, архитектурные проверки, сборки ClientAdapter/ClientLauncher/harness, API-probe, SteeringTests и Python smoke/compile. Сборка плагина выполняется условно только при наличии внешних DLL TShock/Terraria; на GitHub runner целевые DLL отсутствуют, поэтому успешный workflow **не доказывает компиляцию TerrariaBot.dll**.
+
+### Runtime и блокеры
+
+- **BLOCKED: требуется локальный прогон.** В доступном для этой работы окружении отсутствуют `.NET SDK`, PowerShell и бинарники TShock/Terraria 1.4.6.2; локальный clone репозитория недоступен из-за DNS. Живой сервер не запускался и не затрагивался.
+- Создание отдельного dedicated-процесса, проверка guard `netMode=2`/имени мира, pipe round-trip и benchmark `Player.Update` (не менее 10 000 тиков) ещё не реализованы.
+- Runtime PASS пока нет. Исторические mobility JSON-прогоны относятся к прежнему runner, не являются проверкой Oracle и не засчитываются как oracle evidence.
+
+## Накопительный чек-лист человека
+
+1. После завершения O1: собрать плагин против локальных `TShockAPI.dll` и `TerrariaServer.dll` версии Terraria 1.4.6.2; создать отдельный мир `TerrariaBotOracle.wld`; запустить только отдельный loopback dedicated-процесс с `OracleMode=true`. Команда запуска будет уточнена в `docs/ENGINE_ORACLE.md` после готовности запускающего скрипта.
+2. Сохранить JSON/трассу первого pipe-роллаута и benchmark медианной стоимости `Player.Update` на 10 000+ тиках.
+3. Прогнать полный MobilityTestRunner на локальной сборке TShock 1.4.6.2 и сохранить JSON.
+4. Проверить oracle-vs-headless-runner fidelity на 900 тиках: позиция ≤1 px, скорость ≤0.05 px/тик.
+5. Проверить live route fidelity вручную: расхождение ≤1 px на макро-сегмент.
+6. Измерить холодный сегмент планирования, тёплый кэш, длинный проход 1000+ тайлов, replans/100 тайлов, recoveries/час и контакты с lava.
+7. Не включать `OraclePlannerEnabled=true` до зелёного человеческого чек-листа и отдельного коммита после приёмки.

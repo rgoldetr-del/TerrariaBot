@@ -67,8 +67,8 @@ internal static class EngineSandbox
 
     internal static Player CreateBarePlayer(int slot)
     {
-        // Terraria's constructor creates the vanilla inventory/buff/mount state;
-        // no items, accessories, mounts, hooks or mobility buffs are installed.
+        // Конструктор Terraria создаёт исходное состояние инвентаря, эффектов и транспорта;
+        // никаких предметов, аксессуаров, крюков и бонусов мобильности не добавляем.
         return new Player
         {
             whoAmI = slot,
@@ -210,9 +210,9 @@ internal static class EngineSandbox
             }
         }
 
-        // Search the preferred underground level first, then scan both upward
-        // and downward with overlapping arena-height steps. Together with the
-        // horizontal scan this covers the full world without editing any tile.
+        // Сначала проверяем предпочтительный подземный уровень, затем сканируем выше и ниже
+        // с перекрывающимися шагами по высоте арены. Горизонтальный поиск вместе с этим
+        // покрывает мир, не изменяя ни одной клетки до выбора безопасной площадки.
         for (int offset = 0; offset <= maxVerticalOffset; offset += verticalStride)
         {
             AddFloorCandidate(preferredFloorY - offset);
@@ -332,10 +332,10 @@ internal static class EngineSandbox
             if (projectile?.active != true)
                 continue;
 
-            // Natural Falling Stars are world-owned friendly projectiles. They can
-            // drift down from the sky into the reserved arena at night; they cannot
-            // damage the test player, so they must not abort an otherwise safe run.
-            // Keep rejecting every other projectile, including hostile projectiles.
+            // Естественные падающие звёзды принадлежат миру и являются дружественными снарядами.
+            // Ночью они могут попасть с неба в зарезервированную арену; тестовому игроку
+            // они не наносят урон, поэтому не должны прерывать безопасный прогон.
+            // Все остальные снаряды, включая враждебные, по-прежнему запрещены.
             if (projectile.type == ProjectileID.FallingStar &&
                 projectile.owner == Main.maxPlayers &&
                 projectile.friendly &&
@@ -368,10 +368,10 @@ internal static class EngineSandbox
                     throw new InvalidOperationException(
                         $"tile provider returned {source.GetType().FullName}, which is not a vanilla Terraria.Tile");
 
-                // OTAPI providers may return heap-backed Tile subclasses. A shallow
-                // reflection copy only retains the shared backing byte[] and cannot
-                // undo writes. Terraria.Tile.CopyFrom copies actual tile values into
-                // an independent vanilla Tile instance.
+                // Провайдер OTAPI может возвращать наследников Tile с общим массивом данных.
+                // Поверхностная копия через reflection сохранит общую byte[] и не отменит
+                // изменения. Terraria.Tile.CopyFrom переносит значения в независимый
+                // экземпляр настоящего ванильного Tile.
                 var snapshot = new Tile();
                 snapshot.CopyFrom(target);
                 snapshots.Add(new MobilityTestRunner.TileBackup(target, snapshot));
@@ -467,9 +467,8 @@ internal static class EngineSandbox
             throw new InvalidOperationException(
                 $"tile provider returned {tile.GetType().FullName}, which is not a vanilla Terraria.Tile");
 
-        // Clear the complete OTAPI tile record first, including wall, headers,
-        // actuator/slope flags, liquid and frames. The fixture then sets only
-        // the two values needed for an ordinary dirt cell.
+        // Сначала очищаем всю запись тайла OTAPI: стену, заголовки, флаги активации и уклона,
+        // жидкость и кадры. Затем фикстура задаёт только два значения обычной клетки земли.
         vanillaTile.ClearEverything();
         SetTileValue(vanillaTile, "type", (ushort)TileID.Dirt);
         SetTileValue(vanillaTile, "active", solid);
@@ -573,9 +572,9 @@ internal static class EngineSandbox
             BindingFlags.NonPublic |
             BindingFlags.DeclaredOnly;
 
-        // Type.GetFields() does not return private fields declared by base
-        // classes. Walk the hierarchy so OTAPI tile wrappers and vanilla Tile
-        // expose every writable instance field to the fixture adapter.
+        // Type.GetFields() не возвращает private-поля, объявленные в базовых классах.
+        // Обходим всю иерархию, чтобы адаптер фикстуры видел все доступные для записи
+        // поля экземпляров обёрток OTAPI и ванильного Tile.
         for (Type? current = type; current != null; current = current.BaseType)
         {
             foreach (FieldInfo field in current.GetFields(flags))
