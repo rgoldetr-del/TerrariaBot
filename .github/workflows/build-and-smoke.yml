@@ -186,7 +186,9 @@ jobs:
             throw 'TShock discovery must parse the quoted REST token.'
           }
 
-          $mobility = Get-Content 'plugin/TerrariaBot/MobilityTestRunner.cs' -Raw
+          $mobilityRunnerSource = Get-Content 'plugin/TerrariaBot/MobilityTestRunner.cs' -Raw
+          $engineSandbox = Get-Content 'plugin/TerrariaBot/EngineSandbox.cs' -Raw
+          $mobility = $mobilityRunnerSource + "`n" + $engineSandbox
           foreach ($required in @(
             'TryFindSafeArena(',
             'int verticalStride = Math.Max(1, ArenaHeight / 2)',
