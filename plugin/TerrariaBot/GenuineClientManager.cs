@@ -1298,6 +1298,15 @@ internal static class GenuineClientManager
                             transition.FromCenterX, transition.FromFootY,
                             transition.ToCenterX, transition.ToFootY,
                             transition.MoveKind.ToString(), success: true);
+                        Plugin.Log(
+                            $"[genuine-client] engine-edge result=observed-success oracle=live-client " +
+                            $"kind={transition.MoveKind} engineCandidate={transition.RequiresEngineConfirmation} " +
+                            $"from=({transition.FromCenterX:0.0},{transition.FromFootY:0.0}) " +
+                            $"graphTarget=({transition.ToCenterX:0.0},{transition.ToFootY:0.0}) " +
+                            $"landingContact=({transition.EffectiveLandingCenterX:0.0},{transition.EffectiveLandingFootY:0.0}) " +
+                            $"actual=({clientCenterX:0.0},{clientFeetY:0.0}) " +
+                            $"velocity=({clientVelocityX:0.00},{clientVelocityY:0.00}) " +
+                            $"route={entry.RouteSignature:X16} edge={edgeIndex}");
                     }
 
                     entry.RouteEdgeProgressIndex = completedEdgeIndex + 1;
@@ -1454,8 +1463,8 @@ internal static class GenuineClientManager
         {
             SurfaceRouteEdge candidate = routeEdges[index];
             if (candidate.MoveKind == waypoint.MoveKind &&
-                Math.Abs(candidate.ToCenterX - waypoint.CenterX) <= 1f &&
-                Math.Abs(candidate.ToFootY - waypoint.FootY) <= 1f)
+                Math.Abs(candidate.EffectiveLandingCenterX - waypoint.CenterX) <= 1f &&
+                Math.Abs(candidate.EffectiveLandingFootY - waypoint.FootY) <= 1f)
             {
                 transitionIndex = index;
                 return true;
@@ -1572,6 +1581,15 @@ internal static class GenuineClientManager
                 failureReason: cause.ToString(),
                 failureCenterX: clientX + player.width * 0.5f,
                 failureFootY: clientY + player.height);
+            Plugin.Log(
+                $"[genuine-client] engine-edge result=observed-failure oracle=live-client " +
+                $"kind={failedTransition.MoveKind} engineCandidate={failedTransition.RequiresEngineConfirmation} " +
+                $"from=({failedTransition.FromCenterX:0.0},{failedTransition.FromFootY:0.0}) " +
+                $"graphTarget=({failedTransition.ToCenterX:0.0},{failedTransition.ToFootY:0.0}) " +
+                $"landingContact=({failedTransition.EffectiveLandingCenterX:0.0},{failedTransition.EffectiveLandingFootY:0.0}) " +
+                $"actual=({clientX + player.width * 0.5f:0.0},{clientY + player.height:0.0}) " +
+                $"velocity=({clientVelocityX:0.00},{clientVelocityY:0.00}) " +
+                $"cause={cause} route={entry.RouteSignature:X16} waypoint={entry.RouteIndex}/{entry.Route.Count}");
         }
 
         NavigationLearning.RecordLandingOutcome(
@@ -1907,7 +1925,8 @@ internal static class GenuineClientManager
                 NavigationLearning.GetSnapshot(
                     entry.Name, NavigationLearning.WorldKey(
                         Main.worldName, Main.maxTilesX, Main.maxTilesY)),
-                allowPartialFrontier: true);
+                allowPartialFrontier: true,
+                allowEngineVerifiedJumps: true);
         }
         List<SurfaceWaypoint>? waypoints = result?.Waypoints.ToList();
 
@@ -1957,7 +1976,12 @@ internal static class GenuineClientManager
         string metrics = result == null
             ? string.Empty
             : $" expanded={result.ExpandedNodes} surfaces={result.SurfaceCount} " +
-              $"airborneStart={result.StartedAirborne} intermediateSegment={result.IsIntermediateSegment}";
+              $"airborneStart={result.StartedAirborne} intermediateSegment={result.IsIntermediateSegment} " +
+              $"partialFrontier={result.IsPartialFrontier} " +
+              $"engineVerificationSegment={result.IsEngineVerificationSegment} " +
+              $"engineVerifiedCandidates={result.EngineVerifiedCandidateEdges} " +
+              $"frontier={(result.TransitionEdges.Count == 0 ? "none" :
+                  $"{result.TransitionEdges[^1].EffectiveLandingCenterX:0.0},{result.TransitionEdges[^1].EffectiveLandingFootY:0.0}")}";
         if (kind is "goto" or "explore")
         {
             NavigationLearning.RecordTripObservation(

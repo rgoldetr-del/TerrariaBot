@@ -82,7 +82,9 @@ internal static class MobilityTestRunner
         bool SeedSafeSpotFallback = false,
         bool RequireNoLavaContact = false,
         bool RequireWorldBoundaryRejection = false,
-        bool RequirePartialFrontierRoute = false);
+        bool RequirePartialFrontierRoute = false,
+        bool RequireEngineVerifiedJumpCandidates = false,
+        int MinimumRoutePlans = 0);
 
     private sealed record TileBackup(
         Tile Target,
@@ -112,6 +114,29 @@ internal static class MobilityTestRunner
         string RecoveryCause,
         float GoalCenterX,
         float GoalCenterY);
+
+    private sealed record EngineEdgeObservation(
+        string Scenario,
+        int RoutePlan,
+        int EdgeIndex,
+        float FromCenterX,
+        float FromFootY,
+        float ToCenterX,
+        float ToFootY,
+        string MoveKind,
+        bool RequiresEngineConfirmation,
+        string Outcome,
+        int StartTick,
+        int EndTick,
+        float StartCenterX,
+        float StartFootY,
+        float StartVelocityX,
+        float StartVelocityY,
+        float EndCenterX,
+        float EndFootY,
+        float EndVelocityX,
+        float EndVelocityY,
+        string Evidence);
 
     private sealed record ScenarioResult(
         string Id,
@@ -165,7 +190,8 @@ internal static class MobilityTestRunner
         string RouteWaypoints,
         string RoutePathTrace,
         string TerrainDiagnostic,
-        string MovementTrace);
+        string MovementTrace,
+        string EngineEdgeSummary);
 
     private sealed record RunReport(
         string RunId,
@@ -182,7 +208,8 @@ internal static class MobilityTestRunner
         int TileOriginY,
         int PlayerSlot,
         ScenarioResult[] Scenarios,
-        MobilityFrame[] Frames);
+        MobilityFrame[] Frames,
+        EngineEdgeObservation[] EngineEdges);
 
     private sealed class Session
     {
@@ -200,6 +227,7 @@ internal static class MobilityTestRunner
         internal DateTime ScenarioStartUtc;
         internal readonly List<ScenarioResult> Results = [];
         internal readonly List<MobilityFrame> Frames = [];
+        internal readonly List<EngineEdgeObservation> EngineEdges = [];
 
         internal int ScenarioIndex;
         internal int TotalTicks;
@@ -226,6 +254,12 @@ internal static class MobilityTestRunner
         internal float LastProgressY;
         internal List<SurfaceRouteEdge> RouteEdges = [];
         internal int RouteEdgeProgressIndex;
+        internal int RoutePlanSequence;
+        internal int ActiveEdgeStartTick;
+        internal float ActiveEdgeStartCenterX;
+        internal float ActiveEdgeStartFootY;
+        internal float ActiveEdgeStartVelocityX;
+        internal float ActiveEdgeStartVelocityY;
         internal int TripCheckpointCount;
         internal bool LavaTelemetryAvailable;
         internal bool LavaContactObserved;
@@ -555,7 +589,8 @@ internal static class MobilityTestRunner
         }, RequireStopped: true, MinimumJumpCount: 2,
             MinimumJumpRisePixels: 25f, MaximumJumpRisePixels: 110f,
             RequireJumpLanding: true, RequireJumpReleaseAtApex: true,
-            StableLandingTicks: 3),
+            StableLandingTicks: 3,
+            MinimumRoutePlans: 2),
         new("M056-low-ceiling-blocks-two-block-jump", 30, false, static (x, y) =>
         {
             SetSolid(x + 12, y - 1);
@@ -851,10 +886,21 @@ internal static class MobilityTestRunner
             RequireNoJump: true,
             RequireGroundedThroughout: true,
             StableLandingTicks: 3,
-            RequirePartialFrontierRoute: true)
+            RequirePartialFrontierRoute: true),
+        new("M086-engine-verified-ten-tile-gap", 17, true,
+            static (x, y) => SetFloorGap(x, y, 4, 10),
+            StartCenterOffset: 1.5f,
+            RequireStopped: true,
+            MinimumJumpCount: 1,
+            MinimumJumpRisePixels: 60f,
+            MaximumJumpRisePixels: 110f,
+            RequireJumpLanding: true,
+            RequireJumpReleaseAtApex: true,
+            StableLandingTicks: 3,
+            RequireEngineVerifiedJumpCandidates: true)
     ];
 
-    /// <param name="filter">Optional comma-separated scenario ID prefixes, e.g. "M080,M084,M085".</param>
+    /// <param name="filter">Optional comma-separated scenario ID prefixes, e.g. "M080,M084,M085,M086".</param>
     internal static string Start(string? filter = null)
     {
         if (_preview != null)
@@ -1285,6 +1331,12 @@ internal static class MobilityTestRunner
         session.FailedTransitionKey = null;
         session.RouteEdges.Clear();
         session.RouteEdgeProgressIndex = 0;
+        session.RoutePlanSequence = 0;
+        session.ActiveEdgeStartTick = 0;
+        session.ActiveEdgeStartCenterX = startCenterX;
+        session.ActiveEdgeStartFootY = startFootY;
+        session.ActiveEdgeStartVelocityX = scenario.StartVelocityX;
+        session.ActiveEdgeStartVelocityY = 0f;
         session.TripCheckpointCount = 0;
         session.LavaTelemetryAvailable = false;
         session.LavaContactObserved = false;
@@ -1510,7 +1562,9 @@ internal static class MobilityTestRunner
             TargetRangeX,
             TargetRangeY,
             out string diagnostic,
-            session.NavigationMemory.GetSnapshot("mobility-test", "stage3-detour-fixture"));
+            session.NavigationMemory.GetSnapshot("mobility-test", "stage3-detour-fixture"),
+            allowEngineVerifiedJumps: session.Selected[session.ScenarioIndex].RequireEngineVerifiedJumpCandidates,
+            forceEngineVerifiedJumpCandidates: session.Selected[session.ScenarioIndex].RequireEngineVerifiedJumpCandidates);
         if (session.Selected[session.ScenarioIndex].RequireTripCheckpoint)
         {
             session.NavigationMemory.RecordTripObservation(
@@ -1528,6 +1582,7 @@ internal static class MobilityTestRunner
         session.RoutePathTrace = route?.PathTrace ?? string.Empty;
         session.Waypoints = route?.Waypoints.ToList() ?? [];
         session.RouteEdges = route?.TransitionEdges.ToList() ?? [];
+        BeginEngineEdgeAudit(session, player);
         session.RouteSignature = CalculateRouteSignature(session.Waypoints);
         if (scenario.RequireAvoidFailedTransition &&
             (session.FailedTransitionKey == null ||
@@ -1539,6 +1594,16 @@ internal static class MobilityTestRunner
             return;
         }
         session.RouteIntermediateSegment = route?.IsIntermediateSegment ?? false;
+        if (scenario.RequireEngineVerifiedJumpCandidates &&
+            (route == null || !route.IsEngineVerificationSegment ||
+             route.EngineVerifiedCandidateEdges != 1))
+        {
+            CompleteScenario(session, false,
+                $"engine-oracle route was not isolated to exactly one provisional jump segment: " +
+                $"route={(route != null)} engineSegment={route?.IsEngineVerificationSegment ?? false} " +
+                $"candidates={route?.EngineVerifiedCandidateEdges ?? 0} diagnostic=({diagnostic})");
+            return;
+        }
         session.LastProgressWaypointIndex = 0;
         session.LastBestWaypointDistance = route != null && session.Waypoints.Count > 0
             ? GetActiveWaypointDistance(session, player)
@@ -1550,6 +1615,18 @@ internal static class MobilityTestRunner
             {
                 CompleteScenario(session, false,
                     "strict full-route search unexpectedly crossed the eleven-tile negative-control gap");
+                return;
+            }
+
+            string strictFullRouteDiagnostic = session.RouteDiagnostic;
+            bool strictGraphDiagnosticComplete =
+                strictFullRouteDiagnostic.Contains("nearestReachable=", StringComparison.Ordinal) &&
+                strictFullRouteDiagnostic.Contains("rejectedFrontier=", StringComparison.Ordinal) &&
+                strictFullRouteDiagnostic.Contains("goalStances(reachable/total)=", StringComparison.Ordinal);
+            if (!strictGraphDiagnosticComplete)
+            {
+                CompleteScenario(session, false,
+                    $"strict graph diagnostic is incomplete: ({strictFullRouteDiagnostic})");
                 return;
             }
 
@@ -1600,12 +1677,14 @@ internal static class MobilityTestRunner
             session.GoalY = lastFrontierEdge.ToFootY - player.height * 0.5f;
             // RouteFound remains false: the complete target is still unreachable.
             session.RouteDiagnostic =
-                $"strict full route rejected; validated partial frontier; {partialDiagnostic}";
+                $"strict full route rejected: ({strictFullRouteDiagnostic}); " +
+                $"validated partial frontier: ({partialDiagnostic})";
             session.ExpandedNodes = frontier.ExpandedNodes;
             session.RoutePathTrace = frontier.PathTrace;
             session.Waypoints = frontier.Waypoints.ToList();
             session.RouteEdges = frontier.TransitionEdges.ToList();
             session.RouteEdgeProgressIndex = 0;
+            BeginEngineEdgeAudit(session, player);
             session.RouteSignature = CalculateRouteSignature(session.Waypoints);
             session.WaypointIndex = 0;
             session.RouteIntermediateSegment = false;
@@ -1837,6 +1916,8 @@ internal static class MobilityTestRunner
                     utcNow: ScenarioTime(session),
                     failureReason: recoveryCause.ToString(),
                     failureCenterX: centerX, failureFootY: feetY);
+                RecordEngineEdgeFailure(
+                    session, player, failedTransition, recoveryCause.ToString());
             }
 
             if (observedWaypoint is SurfaceWaypoint landingFailureWaypoint)
@@ -2092,6 +2173,8 @@ internal static class MobilityTestRunner
                         utcNow: ScenarioTime(session));
                 }
 
+                RecordEngineEdgeSuccess(
+                    session, player, completedEdgeIndex);
                 session.RouteEdgeProgressIndex = completedEdgeIndex + 1;
             }
 
@@ -2318,7 +2401,9 @@ internal static class MobilityTestRunner
             TargetRangeX,
             TargetRangeY,
             out string diagnostic,
-            session.NavigationMemory.GetSnapshot("mobility-test", "stage3-detour-fixture"));
+            session.NavigationMemory.GetSnapshot("mobility-test", "stage3-detour-fixture"),
+            allowEngineVerifiedJumps: session.Selected[session.ScenarioIndex].RequireEngineVerifiedJumpCandidates,
+            forceEngineVerifiedJumpCandidates: session.Selected[session.ScenarioIndex].RequireEngineVerifiedJumpCandidates);
 
         session.RouteDiagnostic = diagnostic;
         if (route == null)
@@ -2330,6 +2415,7 @@ internal static class MobilityTestRunner
         session.Waypoints = route.Waypoints.ToList();
         session.RouteEdges = route.TransitionEdges.ToList();
         session.RouteEdgeProgressIndex = 0;
+        BeginEngineEdgeAudit(session, player);
         session.RouteSignature = CalculateRouteSignature(session.Waypoints);
         session.WaypointIndex = 0;
         session.ExpandedNodes = route.ExpandedNodes;
@@ -2340,6 +2426,136 @@ internal static class MobilityTestRunner
             ? GetActiveWaypointDistance(session, player)
             : float.PositiveInfinity;
         return true;
+    }
+
+    private static void BeginEngineEdgeAudit(Session session, Player player)
+    {
+        if (session.RouteEdges.Count == 0)
+            return;
+
+        session.RoutePlanSequence++;
+        session.ActiveEdgeStartTick = session.ScenarioTicks;
+        session.ActiveEdgeStartCenterX = player.position.X + player.width * 0.5f;
+        session.ActiveEdgeStartFootY = player.position.Y + player.height;
+        session.ActiveEdgeStartVelocityX = player.velocity.X;
+        session.ActiveEdgeStartVelocityY = player.velocity.Y;
+    }
+
+    private static void RecordEngineEdgeSuccess(
+        Session session, Player player, int completedEdgeIndex)
+    {
+        if (session.RouteEdges.Count == 0)
+            return;
+
+        int firstEdge = Math.Clamp(
+            session.RouteEdgeProgressIndex, 0, session.RouteEdges.Count);
+        int lastEdge = Math.Clamp(completedEdgeIndex, firstEdge, session.RouteEdges.Count - 1);
+        if (firstEdge > lastEdge)
+            return;
+
+        float endCenterX = player.position.X + player.width * 0.5f;
+        float endFootY = player.position.Y + player.height;
+        for (int edgeIndex = firstEdge; edgeIndex <= lastEdge; edgeIndex++)
+        {
+            SurfaceRouteEdge edge = session.RouteEdges[edgeIndex];
+            var evidence = new EngineEdgeObservation(
+                session.Selected[session.ScenarioIndex].Id,
+                session.RoutePlanSequence,
+                edgeIndex,
+                edge.FromCenterX,
+                edge.FromFootY,
+                edge.EffectiveLandingCenterX,
+                edge.EffectiveLandingFootY,
+                edge.MoveKind.ToString(),
+                edge.RequiresEngineConfirmation,
+                "player-update-success",
+                session.ActiveEdgeStartTick,
+                session.ScenarioTicks,
+                session.ActiveEdgeStartCenterX,
+                session.ActiveEdgeStartFootY,
+                session.ActiveEdgeStartVelocityX,
+                session.ActiveEdgeStartVelocityY,
+                endCenterX,
+                endFootY,
+                player.velocity.X,
+                player.velocity.Y,
+                "destination waypoint was observed after genuine Terraria.Player.Update; " +
+                $"grounded={GenuineClientManager.IsGrounded(player, player.position.X, player.position.Y, player.velocity.Y)}");
+            session.EngineEdges.Add(evidence);
+            Plugin.Log(
+                $"[mobility-test] engine-edge PASS scenario={evidence.Scenario} plan={evidence.RoutePlan} " +
+                $"edge={edgeIndex} kind={evidence.MoveKind} " +
+                $"from=({edge.FromCenterX:0.0},{edge.FromFootY:0.0}) " +
+                $"graphTarget=({edge.ToCenterX:0.0},{edge.ToFootY:0.0}) " +
+                $"landingContact=({edge.EffectiveLandingCenterX:0.0},{edge.EffectiveLandingFootY:0.0}) " +
+                $"ticks={evidence.StartTick}..{evidence.EndTick} " +
+                $"actual=({endCenterX:0.0},{endFootY:0.0}) " +
+                $"vel=({player.velocity.X:0.00},{player.velocity.Y:0.00}) oracle=Player.Update");
+            session.ActiveEdgeStartTick = session.ScenarioTicks;
+            session.ActiveEdgeStartCenterX = endCenterX;
+            session.ActiveEdgeStartFootY = endFootY;
+            session.ActiveEdgeStartVelocityX = player.velocity.X;
+            session.ActiveEdgeStartVelocityY = player.velocity.Y;
+        }
+    }
+
+    private static void RecordEngineEdgeFailure(
+        Session session, Player player, SurfaceRouteEdge failedEdge, string reason)
+    {
+        int edgeIndex = session.RouteEdges.FindIndex(
+            Math.Clamp(session.RouteEdgeProgressIndex, 0, session.RouteEdges.Count),
+            edge => edge.MoveKind == failedEdge.MoveKind &&
+                    Math.Abs(edge.FromCenterX - failedEdge.FromCenterX) <= 1f &&
+                    Math.Abs(edge.FromFootY - failedEdge.FromFootY) <= 1f &&
+                    Math.Abs(edge.ToCenterX - failedEdge.ToCenterX) <= 1f &&
+                    Math.Abs(edge.ToFootY - failedEdge.ToFootY) <= 1f);
+        if (edgeIndex < 0)
+            edgeIndex = Math.Clamp(session.RouteEdgeProgressIndex, 0, Math.Max(0, session.RouteEdges.Count - 1));
+
+        if (edgeIndex < 0 || edgeIndex >= session.RouteEdges.Count)
+            return;
+
+        if (session.EngineEdges.Any(item =>
+                item.Scenario == session.Selected[session.ScenarioIndex].Id &&
+                item.RoutePlan == session.RoutePlanSequence &&
+                item.EdgeIndex == edgeIndex))
+            return;
+
+        float endCenterX = player.position.X + player.width * 0.5f;
+        float endFootY = player.position.Y + player.height;
+        var evidence = new EngineEdgeObservation(
+            session.Selected[session.ScenarioIndex].Id,
+            session.RoutePlanSequence,
+            edgeIndex,
+            failedEdge.FromCenterX,
+            failedEdge.FromFootY,
+            failedEdge.EffectiveLandingCenterX,
+            failedEdge.EffectiveLandingFootY,
+            failedEdge.MoveKind.ToString(),
+            failedEdge.RequiresEngineConfirmation,
+            "player-update-failure",
+            session.ActiveEdgeStartTick,
+            session.ScenarioTicks,
+            session.ActiveEdgeStartCenterX,
+            session.ActiveEdgeStartFootY,
+            session.ActiveEdgeStartVelocityX,
+            session.ActiveEdgeStartVelocityY,
+            endCenterX,
+            endFootY,
+            player.velocity.X,
+            player.velocity.Y,
+            reason);
+        session.EngineEdges.Add(evidence);
+        Plugin.Log(
+            $"[mobility-test] engine-edge FAIL scenario={evidence.Scenario} plan={evidence.RoutePlan} " +
+            $"edge={edgeIndex} kind={evidence.MoveKind} " +
+            $"from=({failedEdge.FromCenterX:0.0},{failedEdge.FromFootY:0.0}) " +
+            $"graphTarget=({failedEdge.ToCenterX:0.0},{failedEdge.ToFootY:0.0}) " +
+            $"landingContact=({failedEdge.EffectiveLandingCenterX:0.0},{failedEdge.EffectiveLandingFootY:0.0}) " +
+            $"ticks={evidence.StartTick}..{evidence.EndTick} " +
+            $"actual=({endCenterX:0.0},{endFootY:0.0}) " +
+            $"vel=({player.velocity.X:0.00},{player.velocity.Y:0.00}) " +
+            $"cause={reason} oracle=Player.Update");
     }
 
     private static bool TryGetScenarioTransitionIndex(
@@ -2355,8 +2571,8 @@ internal static class MobilityTestRunner
         {
             SurfaceRouteEdge candidate = routeEdges[index];
             if (candidate.MoveKind == waypoint.MoveKind &&
-                Math.Abs(candidate.ToCenterX - waypoint.CenterX) <= 1f &&
-                Math.Abs(candidate.ToFootY - waypoint.FootY) <= 1f)
+                Math.Abs(candidate.EffectiveLandingCenterX - waypoint.CenterX) <= 1f &&
+                Math.Abs(candidate.EffectiveLandingFootY - waypoint.FootY) <= 1f)
             {
                 transitionIndex = index;
                 return true;
@@ -3301,6 +3517,78 @@ internal static class MobilityTestRunner
             }
         }
 
+        EngineEdgeObservation[] scenarioEdgeEvidence = session.EngineEdges
+            .Where(item => string.Equals(item.Scenario, scenario.Id, StringComparison.Ordinal))
+            .ToArray();
+        EngineEdgeObservation? firstFailedEngineEdge = scenarioEdgeEvidence
+            .FirstOrDefault(item => item.Outcome == "player-update-failure");
+
+        if (passed && scenario.RequireEngineVerifiedJumpCandidates)
+        {
+            bool plannedEngineCandidate = scenarioEdgeEvidence.Any(
+                edge => edge.RequiresEngineConfirmation);
+            bool observedEngineCandidate = scenarioEdgeEvidence.Any(
+                edge => edge.RequiresEngineConfirmation &&
+                        edge.Outcome == "player-update-success");
+            bool failedEngineCandidate = scenarioEdgeEvidence.Any(
+                edge => edge.RequiresEngineConfirmation &&
+                        edge.Outcome == "player-update-failure");
+            EngineEdgeObservation[] latestPlanEdges = scenarioEdgeEvidence
+                .Where(edge => edge.RoutePlan == session.RoutePlanSequence)
+                .ToArray();
+            int latestPlanSuccesses = latestPlanEdges.Count(
+                edge => edge.Outcome == "player-update-success");
+            if (!plannedEngineCandidate || !observedEngineCandidate ||
+                failedEngineCandidate ||
+                latestPlanSuccesses != session.RouteEdges.Count ||
+                session.RouteEdgeProgressIndex != session.RouteEdges.Count)
+            {
+                passed = false;
+                reason = $"{reason}; engine candidate path was not fully confirmed by Player.Update " +
+                         $"(plannedCandidate={plannedEngineCandidate}, observedCandidate={observedEngineCandidate}, " +
+                         $"failedCandidate={failedEngineCandidate}, " +
+                         $"latestPlan={latestPlanSuccesses}/{session.RouteEdges.Count}, " +
+                         $"edgeIndex={session.RouteEdgeProgressIndex}/{session.RouteEdges.Count})";
+            }
+        }
+
+        if (passed && scenario.RequirePartialFrontierRoute)
+        {
+            int successfulEngineEdges = scenarioEdgeEvidence.Count(
+                item => item.Outcome == "player-update-success");
+            if (scenarioEdgeEvidence.Length != session.RouteEdges.Count ||
+                successfulEngineEdges != session.RouteEdges.Count ||
+                session.RouteEdgeProgressIndex != session.RouteEdges.Count)
+            {
+                passed = false;
+                reason = $"{reason}; engine-edge oracle did not confirm every partial-route transition " +
+                         $"(observed={successfulEngineEdges}/{session.RouteEdges.Count}, " +
+                         $"edgeIndex={session.RouteEdgeProgressIndex}/{session.RouteEdges.Count})";
+            }
+        }
+
+        if (passed && scenario.MinimumRoutePlans > 0 &&
+            session.RoutePlanSequence < scenario.MinimumRoutePlans)
+        {
+            passed = false;
+            reason = $"{reason}; receding-horizon route count was below contract " +
+                     $"(plans={session.RoutePlanSequence}, required={scenario.MinimumRoutePlans})";
+        }
+
+        string engineEdgeSummary =
+            $"plan={session.RoutePlanSequence} " +
+            $"observed={scenarioEdgeEvidence.Count(item => item.Outcome == "player-update-success")} " +
+            $"failed={scenarioEdgeEvidence.Count(item => item.Outcome == "player-update-failure")} " +
+            $"engineCandidates={scenarioEdgeEvidence.Count(item => item.RequiresEngineConfirmation)} " +
+            $"planned={session.RouteEdges.Count} " +
+            $"firstFailure={(firstFailedEngineEdge == null ? "none" :
+                $"{firstFailedEngineEdge.MoveKind}@{firstFailedEngineEdge.FromCenterX:0.0},{firstFailedEngineEdge.FromFootY:0.0}" +
+                $">{firstFailedEngineEdge.ToCenterX:0.0},{firstFailedEngineEdge.ToFootY:0.0}" +
+                $" actual={firstFailedEngineEdge.EndCenterX:0.0},{firstFailedEngineEdge.EndFootY:0.0}" +
+                $" cause={firstFailedEngineEdge.Evidence}")}";
+        if (!passed && firstFailedEngineEdge != null)
+            reason += $"; first engine-confirmed edge failure: {engineEdgeSummary}";
+
         ScenarioResult result = new(
             scenario.Id,
             scenario.Seed,
@@ -3360,10 +3648,15 @@ internal static class MobilityTestRunner
                 $"{waypoint.MoveKind}@{waypoint.CenterX:0.0},{waypoint.FootY:0.0}")),
             session.RoutePathTrace,
             session.TerrainDiagnostic,
-            passed ? string.Empty : BuildMovementTrace(scenarioFrames));
+            passed ? string.Empty : BuildMovementTrace(scenarioFrames),
+            engineEdgeSummary);
 
         session.Results.Add(result);
-        Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; recovery={session.RecoveryCauses.Count}[{string.Join("->", session.RecoveryCauses)}]; recoveryJump={session.RecoveryRouteHadJump}; replans={session.TotalRecoveryReplans}; jump={jumpMotion.Diagnostic}; fall={fallMotion.Diagnostic}; ticks={session.ScenarioTicks} pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
+        Plugin.Log($"[mobility-test] {(passed ? "PASS" : "FAIL")} {scenario.Id}: {reason}; " +
+                   $"engineEdges=({engineEdgeSummary}); recovery={session.RecoveryCauses.Count}[{string.Join("->", session.RecoveryCauses)}]; " +
+                   $"recoveryJump={session.RecoveryRouteHadJump}; replans={session.TotalRecoveryReplans}; " +
+                   $"jump={jumpMotion.Diagnostic}; fall={fallMotion.Diagnostic}; ticks={session.ScenarioTicks} " +
+                   $"pos=({player.position.X:0.0},{player.position.Y:0.0}) vel=({player.velocity.X:0.00},{player.velocity.Y:0.00})");
         session.ScenarioIndex++;
         session.NeedsScenarioSetup = true;
     }
@@ -3402,7 +3695,8 @@ internal static class MobilityTestRunner
             session.FloorY,
             session.PlayerSlot,
             session.Results.ToArray(),
-            session.Frames.ToArray());
+            session.Frames.ToArray(),
+            session.EngineEdges.ToArray());
 
         string root = Path.GetFullPath(Path.Combine(TShock.SavePath, Plugin.PluginName, "mobility-tests"));
         Directory.CreateDirectory(root);

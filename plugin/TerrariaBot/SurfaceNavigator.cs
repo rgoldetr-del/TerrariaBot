@@ -29,7 +29,19 @@ internal readonly record struct SurfaceRouteEdge(
     float FromFootY,
     float ToCenterX,
     float ToFootY,
-    SurfaceMoveKind MoveKind);
+    SurfaceMoveKind MoveKind,
+    bool RequiresEngineConfirmation = false,
+    float LandingCenterX = float.NaN,
+    float LandingFootY = float.NaN)
+{
+    // ToCenter/ToFoot retain the graph node used by stable learning keys.
+    // A jump may land at a one-pixel edge-contact stance; live waypoint mapping
+    // and engine evidence use that actual contact coordinate instead.
+    internal float EffectiveLandingCenterX =>
+        float.IsFinite(LandingCenterX) ? LandingCenterX : ToCenterX;
+    internal float EffectiveLandingFootY =>
+        float.IsFinite(LandingFootY) ? LandingFootY : ToFootY;
+}
 
 internal sealed class SurfaceRouteResult
 {
@@ -39,6 +51,10 @@ internal sealed class SurfaceRouteResult
     internal int SurfaceCount { get; }
     internal bool StartedAirborne { get; }
     internal bool IsIntermediateSegment { get; }
+    internal bool IsPartialFrontier { get; }
+    internal bool IsEngineVerificationSegment { get; }
+    internal int EngineVerifiedCandidateEdges =>
+        TransitionEdges.Count(edge => edge.RequiresEngineConfirmation);
     internal string PathTrace { get; }
     internal int MapMinX { get; }
     internal int MapMinY { get; }
@@ -53,6 +69,8 @@ internal sealed class SurfaceRouteResult
         int surfaceCount,
         bool startedAirborne,
         bool isIntermediateSegment,
+        bool isPartialFrontier,
+        bool isEngineVerificationSegment,
         string pathTrace,
         NavigationMap map)
     {
@@ -62,6 +80,8 @@ internal sealed class SurfaceRouteResult
         SurfaceCount = surfaceCount;
         StartedAirborne = startedAirborne;
         IsIntermediateSegment = isIntermediateSegment;
+        IsPartialFrontier = isPartialFrontier;
+        IsEngineVerificationSegment = isEngineVerificationSegment;
         PathTrace = pathTrace;
         MapMinX = map.MinX;
         MapMinY = map.MinY;
@@ -74,8 +94,10 @@ internal sealed class SurfaceRouteResult
 /// <summary>
 /// Surface-graph navigation for the genuine Terraria client.
 /// Nodes are player-sized stances on actual block/platform surfaces (plus rope
-/// traversal points), not tile-center cells. Edges are validated as swept
-/// player-hitbox paths before they are admitted to the graph.
+/// traversal points), not tile-center cells. Body clearance and solid support
+/// use Terraria's collision kernel. Ordinary edges pass strict geometric checks;
+/// explicitly tagged provisional jump edges are hypotheses and must be confirmed
+/// by the live client's real movement before learning marks them good.
 /// This class plans only; it never writes Player.position or Player.velocity.
 /// </summary>
 internal static class SurfaceNavigator
@@ -150,6 +172,12 @@ internal static class SurfaceNavigator
     private const float LandingEdgeOverlapPixels = 1f;
     private const float MaxFallSpeed = 10f;
     private const float MaxFallFrames = 90f;
+    // Provisional jump candidates are deliberately much more expensive than
+    // edges that pass the strict analytical filter. They are considered only
+    // when production explicitly enables live-engine confirmation.
+    private const float EngineVerifiedJumpPenalty = 2048f;
+    private const float EngineVerifiedJumpFailurePenalty = 64f;
+    private const int MaxEngineVerifiedJumpCandidateAttempts = 128;
     private readonly record struct Node(
         float X,
         float FootY,
@@ -185,7 +213,9 @@ internal static class SurfaceNavigator
         float rangeY,
         out string diagnostic,
         NavigationLearningSnapshot? learning = null,
-        bool allowPartialFrontier = false)
+        bool allowPartialFrontier = false,
+        bool allowEngineVerifiedJumps = false,
+        bool forceEngineVerifiedJumpCandidates = false)
     {
         diagnostic = "invalid input";
         if (player == null || player.width <= 0 || player.height <= 0 ||
@@ -287,6 +317,7 @@ internal static class SurfaceNavigator
         var costs = new float[count];
         var parents = new int[count];
         var parentMoves = new SurfaceMoveKind[count];
+        var parentRequiresEngineConfirmation = new bool[count];
         var closed = new bool[count];
         Array.Fill(costs, float.PositiveInfinity);
         Array.Fill(parents, -1);
@@ -310,6 +341,7 @@ internal static class SurfaceNavigator
         int costPrunes = 0;
         int transitionAttempts = 0;
         int transitionRejections = 0;
+        int engineCandidateAttempts = 0;
         var rejectionCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var bestRejectedEdges = new List<(float Score, string Detail)>(4);
         float bestReachableScore = float.PositiveInfinity;
@@ -332,10 +364,19 @@ internal static class SurfaceNavigator
                     float edgeVelocityX = currentIndex == 0 ? velocityX : 0f;
                 float edgeVelocityY = currentIndex == 0 ? velocityY : 0f;
                 transitionAttempts++;
+                bool allowCandidateForEdge = allowEngineVerifiedJumps &&
+                    engineCandidateAttempts < MaxEngineVerifiedJumpCandidateAttempts;
                 if (!TryTransition(player, map, from, next,
                     edgeVelocityX, edgeVelocityY,
-                    out SurfaceMoveKind move, out float moveCost, out string transitionRejection))
+                    learning, allowCandidateForEdge,
+                    forceEngineVerifiedJumpCandidates,
+                    out SurfaceMoveKind move, out float moveCost,
+                    out string transitionRejection,
+                    out bool requiresEngineConfirmation,
+                    out bool engineCandidateAttempted))
                 {
+                    if (engineCandidateAttempted)
+                        engineCandidateAttempts++;
                     transitionRejections++;
                     if (transitionRejection.StartsWith("fall:", StringComparison.Ordinal) ||
                         transitionRejection.StartsWith("jump:", StringComparison.Ordinal))
@@ -365,6 +406,9 @@ internal static class SurfaceNavigator
                     continue;
                 }
 
+                if (engineCandidateAttempted)
+                    engineCandidateAttempts++;
+
                 // A live airborne pose is not a valid jump launch surface,
                 // even if a broad tile probe still sees some overlap. It must
                 // first reach a stable landing node and then take a new jump edge.
@@ -386,14 +430,19 @@ internal static class SurfaceNavigator
                     from.X, from.FootY, next.X, next.FootY, move.ToString()) ?? 0f;
                 // Learning can only reprioritize transitions that already passed
                 // the swept-body, support, jump/fall and hazard checks above.
+                float engineVerificationPenalty = requiresEngineConfirmation
+                    ? EngineVerifiedJumpPenalty
+                    : 0f;
                 float tentative = costs[currentIndex] +
-                    Math.Max(1f, moveCost + landingAdjustment + transitionAdjustment);
+                    Math.Max(1f, moveCost + landingAdjustment +
+                        transitionAdjustment + engineVerificationPenalty);
                 if (tentative >= costs[nextIndex])
                     continue;
 
                 costs[nextIndex] = tentative;
                 parents[nextIndex] = currentIndex;
                 parentMoves[nextIndex] = move;
+                parentRequiresEngineConfirmation[nextIndex] = requiresEngineConfirmation;
                 open.Enqueue((nextIndex, -1), tentative +
                     Heuristic(next, targetX, targetY, terminalRangeX, terminalRangeY));
                 continue;
@@ -535,12 +584,43 @@ internal static class SurfaceNavigator
                 $"edges(walk/jump/fall/climb)={walkEdges}/{jumpEdges}/{fallEdges}/{climbEdges} " +
                 $"graph(candidatePairs/geometryPruned/costPruned)={candidatePairs}/{geometricPrunes}/{costPrunes} " +
                 $"transitions(attempted/rejected)={transitionAttempts}/{transitionRejections} " +
+            $"engineCandidateAttempts={engineCandidateAttempts}/{MaxEngineVerifiedJumpCandidateAttempts} " +
                 $"goalStances(reachable/total)={reachableGoalStanceCount}/{goalStanceCount} " +
                 $"nearestReachable={nearestReachableNode} rejectedFrontier=[{rejectedFrontier}] " +
                 $"rejectionKinds=[{rejectionSummary}] openRemaining={open.Count} " +
                 $"trail=[{string.Join(";", expandedTrail)}] nearby=[{nearbyNodes}] " +
                 $"lastFallRejection=({lastFallRejection})";
             return null;
+        }
+
+        // Every jump ends the current planning horizon. Even a strict jump can
+        // land at the one-pixel edge-contact pose rather than the graph node center.
+        // Execute only through the first jump, observe the real Terraria pose, and
+        // plan the next edge from that observed landing. A provisional edge also
+        // carries an explicit engine-verification marker in the returned route.
+        bool jumpLandingSegment = false;
+        bool engineVerificationSegment = false;
+        int firstJumpTarget = -1;
+        bool firstJumpIsEngineCandidate = false;
+        if (goalIndex > 0)
+        {
+            int cursor = goalIndex;
+            while (cursor > 0)
+            {
+                if (parentMoves[cursor] == SurfaceMoveKind.Jump)
+                {
+                    firstJumpTarget = cursor;
+                    firstJumpIsEngineCandidate =
+                        parentRequiresEngineConfirmation[cursor];
+                }
+                cursor = parents[cursor];
+            }
+        }
+        if (firstJumpTarget > 0)
+        {
+            goalIndex = firstJumpTarget;
+            jumpLandingSegment = true;
+            engineVerificationSegment = firstJumpIsEngineCandidate;
         }
 
         List<SurfaceWaypoint> route = Reconstruct(player, map, nodes, parents, parentMoves, goalIndex, velocityX);
@@ -552,24 +632,43 @@ internal static class SurfaceNavigator
             int parentIndex = parents[traceIndex];
             Node source = nodes[parentIndex];
             Node destination = nodes[traceIndex];
+            bool requiresEngineConfirmation = parentRequiresEngineConfirmation[traceIndex];
+            Node routeDestination = destination;
+            if (parentMoves[traceIndex] == SurfaceMoveKind.Jump &&
+                TryBuildEdgeLandingNode(
+                    player, map, destination, Math.Sign(destination.X - source.X),
+                    out Node edgeLanding))
+                routeDestination = edgeLanding;
             pathTrace.Add(
-                $"{parentMoves[traceIndex]}@{source.X:0},{source.FootY:0}>{destination.X:0},{destination.FootY:0}");
+                $"{parentMoves[traceIndex]}{(requiresEngineConfirmation ? "[engine]" : string.Empty)}" +
+                $"@{source.X:0},{source.FootY:0}>{routeDestination.X:0},{routeDestination.FootY:0}");
             transitionEdges.Add(new SurfaceRouteEdge(
                 source.X, source.FootY,
                 destination.X, destination.FootY,
-                parentMoves[traceIndex]));
+                parentMoves[traceIndex],
+                requiresEngineConfirmation,
+                routeDestination.X,
+                routeDestination.FootY));
             traceIndex = parentIndex;
         }
         pathTrace.Reverse();
         transitionEdges.Reverse();
 
+        int engineVerifiedCandidateEdges = transitionEdges.Count(
+            edge => edge.RequiresEngineConfirmation);
         diagnostic = $"expanded={expanded}/{count} surfaceNodes={surfaceNodes} ropeNodes={ropeNodes} " +
-            $"segmented={intermediateSegment} partialFrontier={partialFrontier} " +
+            $"segmented={intermediateSegment || partialFrontier || jumpLandingSegment} " +
+            $"partialFrontier={partialFrontier} jumpLandingSegment={jumpLandingSegment} " +
+            $"engineVerificationSegment={engineVerificationSegment} " +
+            $"engineVerifiedCandidates={engineVerifiedCandidateEdges} " +
+            $"engineCandidateAttempts={engineCandidateAttempts}/{MaxEngineVerifiedJumpCandidateAttempts} " +
             $"frontierScore={(partialFrontier ? partialFrontierScore.ToString("0.0") : "n/a")} " +
             $"originalTarget=({originalTargetX:0},{originalTargetY:0}) " +
             $"segmentTarget=({targetX:0},{targetY:0})";
         return new SurfaceRouteResult(route, transitionEdges, expanded, count,
-            startedAirborne, intermediateSegment || partialFrontier, string.Join(";", pathTrace), map);
+            startedAirborne, intermediateSegment || partialFrontier || jumpLandingSegment,
+            partialFrontier, engineVerificationSegment,
+            string.Join(";", pathTrace), map);
     }
 
     internal static bool TryFindSafeRecoveryRoute(
@@ -855,13 +954,20 @@ internal static class SurfaceNavigator
         Node to,
         float liveVelocityX,
         float liveVelocityY,
+        NavigationLearningSnapshot? learning,
+        bool allowEngineVerifiedJumps,
+        bool forceEngineVerifiedJumpCandidates,
         out SurfaceMoveKind move,
         out float cost,
-        out string rejection)
+        out string rejection,
+        out bool requiresEngineConfirmation,
+        out bool engineCandidateAttempted)
     {
         move = SurfaceMoveKind.Walk;
         cost = 0f;
         rejection = string.Empty;
+        requiresEngineConfirmation = false;
+        engineCandidateAttempted = false;
 
         float dx = to.X - from.X;
         float dy = to.FootY - from.FootY;
@@ -887,6 +993,7 @@ internal static class SurfaceNavigator
             string ropeJumpRejection = "rope exit is outside the jump envelope";
             if (dy <= 8f && dy >= -MaxJumpHeight &&
                 Math.Abs(dx) <= MaxJumpHorizontal &&
+                !forceEngineVerifiedJumpCandidates &&
                 CanJump(player, map, from, to, liveVelocityX, out ropeJumpRejection))
             {
                 move = SurfaceMoveKind.Jump;
@@ -894,7 +1001,30 @@ internal static class SurfaceNavigator
                 return true;
             }
 
-            rejection = "rope exit jump: " + ropeJumpRejection;
+            float failurePenalty = learning?.GetTransitionCostAdjustment(
+                from.X, from.FootY, to.X, to.FootY, SurfaceMoveKind.Jump.ToString()) ?? 0f;
+            string engineCandidateRejection = "not attempted";
+            if (allowEngineVerifiedJumps &&
+                failurePenalty < EngineVerifiedJumpFailurePenalty &&
+                dy <= 8f && dy >= -MaxJumpHeight &&
+                Math.Abs(dx) <= MaxJumpHorizontal)
+            {
+                engineCandidateAttempted = true;
+                if (CanJumpEngineCandidate(
+                    player, map, from, to,
+                    out engineCandidateRejection))
+                {
+                    move = SurfaceMoveKind.Jump;
+                    requiresEngineConfirmation = true;
+                    cost = 24f + Math.Abs(dx) / 8f + Math.Max(0f, -dy) / 10f;
+                    return true;
+                }
+            }
+
+            rejection = "rope exit jump: " + ropeJumpRejection +
+                (failurePenalty >= EngineVerifiedJumpFailurePenalty
+                    ? $"; live-engine failure penalty={failurePenalty:0.0}"
+                    : string.Empty);
             return false;
         }
 
@@ -915,14 +1045,42 @@ internal static class SurfaceNavigator
             Math.Abs(dx) <= MaxJumpHorizontal &&
             !from.Rope && HasStableSupport(player, map, from))
         {
-            if (CanJump(player, map, from, to, liveVelocityX, out string jumpRejection))
+            string jumpRejection = forceEngineVerifiedJumpCandidates
+                ? "strict analytical jump disabled by engine-oracle scenario"
+                : string.Empty;
+            if (!forceEngineVerifiedJumpCandidates &&
+                CanJump(player, map, from, to, liveVelocityX, out jumpRejection))
             {
                 move = SurfaceMoveKind.Jump;
                 float launchPenalty = Math.Abs(liveVelocityX) < 1.5f && Math.Abs(dx) > 48f ? 12f : 0f;
                 cost = 24f + Math.Abs(dx) / 8f + Math.Max(0f, -dy) / 10f + launchPenalty;
                 return true;
             }
-            rejection = "jump: " + jumpRejection;
+
+            float failurePenalty = learning?.GetTransitionCostAdjustment(
+                from.X, from.FootY, to.X, to.FootY, SurfaceMoveKind.Jump.ToString()) ?? 0f;
+            string engineCandidateRejection = "not attempted";
+            if (allowEngineVerifiedJumps &&
+                failurePenalty < EngineVerifiedJumpFailurePenalty)
+            {
+                engineCandidateAttempted = true;
+                if (CanJumpEngineCandidate(
+                    player, map, from, to,
+                    out engineCandidateRejection))
+                {
+                    move = SurfaceMoveKind.Jump;
+                    requiresEngineConfirmation = true;
+                    float launchPenalty = Math.Abs(liveVelocityX) < 1.5f && Math.Abs(dx) > 48f ? 12f : 0f;
+                    cost = 24f + Math.Abs(dx) / 8f + Math.Max(0f, -dy) / 10f + launchPenalty;
+                    return true;
+                }
+            }
+
+            rejection = "jump: " + jumpRejection +
+                (failurePenalty >= EngineVerifiedJumpFailurePenalty
+                    ? $"; live-engine failure penalty={failurePenalty:0.0}"
+                    : string.Empty) +
+                (allowEngineVerifiedJumps ? $"; engine candidate=({engineCandidateRejection})" : string.Empty);
         }
 
         if (dy > 8f && dy <= MaxSafeDrop)
@@ -941,7 +1099,8 @@ internal static class SurfaceNavigator
             return false;
         }
 
-        rejection = $"no walk/jump/fall/climb transition matched dx={dx:0.0} dy={dy:0.0}";
+        if (string.IsNullOrEmpty(rejection))
+            rejection = $"no walk/jump/fall/climb transition matched dx={dx:0.0} dy={dy:0.0}";
         return false;
     }
 
@@ -970,14 +1129,94 @@ internal static class SurfaceNavigator
 
             previousFootY = footY;
             FindSupportTile(map, x, footY, player.width,
-                out int supportX, out int supportY, out _, out _);
+                out int supportX, out int supportY,
+                out bool supportIsPlatform, out _);
             if (!PoseClear(player, map, x, footY, supportX, supportY))
                 return false;
             if (!map.HasSupportBelow(
-                new Vector2(x - player.width * 0.5f, footY - 1f),
-                player.width, 4))
+                    new Vector2(x - player.width * 0.5f, footY - 1f),
+                    player.width, 4) ||
+                (!supportIsPlatform && !HasVanillaSolidSupport(player, x, footY)))
                 return false;
         }
+        return true;
+    }
+
+    private static bool CanJumpEngineCandidate(
+        Player player,
+        NavigationMap map,
+        Node from,
+        Node to,
+        out string rejection)
+    {
+        rejection = string.Empty;
+        if (player == null || to.Rope)
+        {
+            rejection = "invalid player or rope landing";
+            return false;
+        }
+
+        float totalDx = to.X - from.X;
+        int direction = Math.Sign(totalDx);
+        if (direction == 0)
+        {
+            rejection = "zero horizontal displacement";
+            return false;
+        }
+
+        // This is candidate generation, not a prediction of the true jump arc.
+        // First resolve the same one-pixel solid-edge landing that vanilla
+        // collision can accept, then bound the *actual contact pose* span. Do not
+        // demand center-to-center overlap or reuse the strict ballistic range.
+        Node landing = TryBuildEdgeLandingNode(
+            player, map, to, direction, out Node edgeLanding)
+            ? edgeLanding
+            : to;
+        float flightDistance = Math.Abs(landing.X - from.X);
+        if (flightDistance > MaxJumpHorizontal)
+        {
+            rejection = $"horizontal candidate contact span {flightDistance:0.0}px exceeds bounded primitive {MaxJumpHorizontal:0.0}px";
+            return false;
+        }
+
+        float rise = Math.Max(0f, from.FootY - landing.FootY);
+        if (rise > MaxJumpHeight)
+        {
+            rejection = $"vertical rise {rise:0.0}px exceeds measured bare jump envelope {MaxJumpHeight:0.0}px";
+            return false;
+        }
+        // A jump candidate may use an ordinary supported take-off without
+        // analytically checking the launch arc. The live client will decide
+        // whether steering/input produces a real take-off and landing. We still
+        // require an actual collision-clear destination stance and safe terrain.
+
+        if (!HasStableSupport(player, map, landing) ||
+            !PoseClear(player, map, landing.X, landing.FootY,
+                landing.SupportX, landing.SupportY))
+        {
+            rejection = "destination stance is not engine-collision-clear and supported";
+            return false;
+        }
+
+        // No unknown tiles or lava may be hidden inside the candidate's possible
+        // flight envelope. Solid obstacles inside this envelope are deliberately
+        // left to the live Terraria client: this is a provisional edge, not a
+        // claim that an analytical parabola is the source of truth.
+        float left = Math.Min(from.X, landing.X) - player.width * 0.5f;
+        float right = Math.Max(from.X, landing.X) + player.width * 0.5f;
+        float top = from.FootY - MaxJumpHeight - player.height;
+        float bottom = Math.Max(from.FootY, landing.FootY) + 4f;
+        var flightEnvelope = new Vector2(left, top);
+        int envelopeWidth = Math.Max(1, (int)Math.Ceiling(right - left));
+        int envelopeHeight = Math.Max(1, (int)Math.Ceiling(bottom - top));
+        if (map.IntersectsUnknown(flightEnvelope, envelopeWidth, envelopeHeight) ||
+            map.IntersectsLava(flightEnvelope, envelopeWidth, envelopeHeight) ||
+            Collision.LavaCollision(flightEnvelope, envelopeWidth, envelopeHeight))
+        {
+            rejection = "unknown terrain or lava intersects the bounded flight envelope";
+            return false;
+        }
+
         return true;
     }
 
@@ -1697,7 +1936,29 @@ internal static class SurfaceNavigator
             }
         }
 
-        return supported >= 2 || ((node.EdgeSupport || slopeSupport) && supported >= 1);
+        bool tileSupport = supported >= 2 ||
+            ((node.EdgeSupport || slopeSupport) && supported >= 1);
+        if (!tileSupport)
+            return false;
+
+        // A node may be generated from snapshot surface metadata, but a solid
+        // stance is not accepted until Terraria's own collision kernel confirms
+        // contact beneath the complete player hitbox. Platforms remain governed
+        // by the explicit one-way support query above.
+        return node.Platform || HasVanillaSolidSupport(player, node.X, node.FootY);
+    }
+
+    private static bool HasVanillaSolidSupport(
+        Player player, float centerX, float footY)
+    {
+        if (player == null || player.width <= 0 ||
+            !float.IsFinite(centerX) || !float.IsFinite(footY))
+            return false;
+
+        Vector2 supportProbe = new(
+            centerX - player.width * 0.5f,
+            footY - 1f);
+        return Collision.SolidCollision(supportProbe, player.width, 2);
     }
 
     private static void FindSupportTile(
@@ -1932,7 +2193,9 @@ internal static class SurfaceNavigator
                 !HasStableSupport(player, map, candidate) ||
                 !map.HasSupportBelow(
                     new Vector2(candidate.X - player.width * 0.5f, candidate.FootY - 1f),
-                    player.width, 4))
+                    player.width, 4) ||
+                (!candidate.Platform && !HasVanillaSolidSupport(
+                    player, candidate.X, candidate.FootY)))
             {
                 rejection = $"no stable support at x={x:0.0} foot={footY:0.0}";
                 return false;

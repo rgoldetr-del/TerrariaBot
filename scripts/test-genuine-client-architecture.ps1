@@ -181,8 +181,8 @@ try {
         throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
-    if ($mobilityScenarioIds.Count -ne 83) {
-        throw "Expected 83 vanilla mobility scenarios (77 existing cases + six horizontal-gap/frontier regressions), found $($mobilityScenarioIds.Count)."
+    if ($mobilityScenarioIds.Count -ne 84) {
+        throw "Expected 84 vanilla mobility scenarios (77 existing cases + seven horizontal-gap/frontier regressions), found $($mobilityScenarioIds.Count)."
     }
     foreach ($requiredScenario in @(
         'M080-ten-tile-gap-short-approach',
@@ -190,7 +190,8 @@ try {
         'M082-ten-tile-gap-long-runway',
         'M083-ten-tile-gap-with-forward-momentum',
         'M084-eleven-tile-gap-unreachable',
-        'M085-partial-frontier-before-eleven-tile-gap'
+        'M085-partial-frontier-before-eleven-tile-gap',
+        'M086-engine-verified-ten-tile-gap'
     )) {
         if ($mobilityRunner -notmatch [regex]::Escape($requiredScenario)) {
             throw "Mobility regression suite is missing required horizontal-jump scenario: $requiredScenario"
@@ -486,6 +487,8 @@ try {
     $surfaceNavigator = Get-Content 'plugin/TerrariaBot/SurfaceNavigator.cs' -Raw
     if ($surfaceNavigator -notmatch 'NavigationMap\.Capture' -or
         $surfaceNavigator -notmatch 'Collision\.SolidCollision' -or
+        $surfaceNavigator -notmatch 'HasVanillaSolidSupport' -or
+        $surfaceNavigator -notmatch 'node.Platform || HasVanillaSolidSupport' -or
         $surfaceNavigator -notmatch 'map\.HasSupportBelow' -or
         $surfaceNavigator -notmatch 'Collision\.LavaCollision') {
         throw 'Surface navigation must use the vanilla solid-collision kernel with snapshot-boundary, lava and door checks.'
@@ -512,9 +515,64 @@ try {
         $surfaceNavigator -notmatch 'goalIndex = frontierIndex' -or
         $surfaceNavigator -notmatch 'nearestReachable=' -or
         $surfaceNavigator -notmatch 'rejectedFrontier=' -or
+        $surfaceNavigator -notmatch 'IsPartialFrontier' -or
+        $surfaceNavigator -notmatch 'IsEngineVerificationSegment' -or
+        $surfaceNavigator -notmatch 'EffectiveLandingCenterX' -or
+        $surfaceNavigator -notmatch 'EffectiveLandingFootY' -or
+        $surfaceNavigator -notmatch 'jumpLandingSegment' -or
+        $manager -notmatch 'EffectiveLandingCenterX' -or
+        $mobilityRunner -notmatch 'EffectiveLandingCenterX' -or
+        $surfaceNavigator -notmatch 'parentMoves\[cursor\] == SurfaceMoveKind\.Jump' -or
+        $surfaceNavigator -notmatch 'routeDestination\.X' -or
+        $surfaceNavigator -notmatch 'RequiresEngineConfirmation' -or
+        $surfaceNavigator -notmatch 'CanJumpEngineCandidate' -or
+        $surfaceNavigator -notmatch 'EngineVerifiedJumpPenalty' -or
         $clientManager -notmatch 'allowPartialFrontier: true' -or
-        $mobilityRunner -notmatch 'RequirePartialFrontierRoute') {
-        throw 'Disconnected route handling must execute only proven-reachable partial frontiers and report rejected graph transitions.'
+        $clientManager -notmatch 'allowEngineVerifiedJumps: true' -or
+        $needs -notmatch 'allowPartialFrontier: true' -or
+        $needs -notmatch 'allowEngineVerifiedJumps: true' -or
+        $clientManager -notmatch 'engine-edge result=observed-success' -or
+        $clientManager -notmatch 'engine-edge result=observed-failure' -or
+        $clientManager -notmatch 'engineVerificationSegment=\{result\.IsEngineVerificationSegment\}' -or
+        $mobilityRunner -notmatch 'RequirePartialFrontierRoute' -or
+        $mobilityRunner -notmatch 'RequireEngineVerifiedJumpCandidates' -or
+        $mobilityRunner -notmatch 'forceEngineVerifiedJumpCandidates') {
+        throw 'The planner must distinguish strict/partial routes, use bounded engine-verified candidates, and record live engine outcomes.'
+    }
+    $candidateStart = $surfaceNavigator.IndexOf('private static bool CanJumpEngineCandidate')
+    if ($candidateStart -lt 0) {
+        throw 'The provisional jump candidate filter could not be located.'
+    }
+    $candidateEnd = $surfaceNavigator.IndexOf('private static bool CanJump(', $candidateStart)
+    if ($candidateEnd -le $candidateStart) {
+        throw 'The provisional jump candidate filter boundary could not be located.'
+    }
+    $candidateBody = $surfaceNavigator.Substring($candidateStart, $candidateEnd - $candidateStart)
+    if ($surfaceNavigator -notmatch 'MaxEngineVerifiedJumpCandidateAttempts = 128' -or
+        $surfaceNavigator -notmatch 'engineCandidateAttempts < MaxEngineVerifiedJumpCandidateAttempts' -or
+        $candidateBody -notmatch 'flightDistance > MaxJumpHorizontal' -or
+        $candidateBody -notmatch 'HasStableSupport\(player, map, landing\)' -or
+        $candidateBody -notmatch 'PoseClear\(player, map, landing\.X' -or
+        $candidateBody -notmatch 'map\.IntersectsUnknown\(flightEnvelope' -or
+        $candidateBody -notmatch 'map\.IntersectsLava\(flightEnvelope' -or
+        $candidateBody -match 'CalculateBaseJumpHorizontalDistance|CanReachJumpLanding|landingTime|JumpApexTime') {
+        throw 'Provisional jumps must use bounded topology/landing/hazard checks, a per-search candidate cap, and must not reapply the strict analytical ballistic reach filter.'
+    }
+    if ($mobilityRunner -notmatch 'EngineEdgeObservation' -or
+        $mobilityRunner -notmatch 'EngineEdges\.ToArray\(\)' -or
+        $mobilityRunner -notmatch 'RecordEngineEdgeSuccess' -or
+        $mobilityRunner -notmatch 'RecordEngineEdgeFailure' -or
+        $mobilityRunner -notmatch 'oracle=Player\.Update' -or
+        $mobilityRunner -notmatch 'player\.Update\(session\.PlayerSlot\)' -or
+        $mobilityRunner -notmatch 'strictGraphDiagnosticComplete' -or
+        $mobilityRunner -notmatch 'engine-edge oracle did not confirm every partial-route transition' -or
+        $mobilityRunner -notmatch 'scenario did not complete an engine-verified candidate edge' -or
+        $mobilityRunner -notmatch 'route\.IsEngineVerificationSegment' -or
+        $mobilityRunner -notmatch 'route\.EngineVerifiedCandidateEdges != 1' -or
+        $mobilityRunner -notmatch 'MinimumRoutePlans' -or
+        $mobilityRunner -notmatch 'receding-horizon route count was below contract' -or
+        $surfaceNavigator -notmatch 'EngineVerifiedCandidateEdges') {
+        throw 'Mobility tests must record each real Player.Update edge outcome, verify graph diagnostics, exercise provisional jumps, and enforce replanning between jump segments.'
     }
     foreach ($required in @(
         'SurfaceMoveKind\.RunUpStart',

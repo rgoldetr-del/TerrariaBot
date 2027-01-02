@@ -194,7 +194,7 @@ internal static class BotCmd
                                  args.Parameters[2].Equals("clear", StringComparison.OrdinalIgnoreCase)
                         ? MobilityTestRunner.ClearPreview()
                         : MobilityTestRunner.Preview(),
-                    _ => "usage: /bot mobility start [M080,M084] | status | stop | preview [clear] (preview builds M040/M041 visibly in the empty TerrariaBotTest world)"
+                    _ => "usage: /bot mobility start [M080,M084,M085,M086] | status | stop | preview [clear] (preview builds M040/M041 visibly in the empty TerrariaBotTest world)"
                 };
                 Reply(args, result);
                 Plugin.Log($"[mobility-test] command='{action}' result='{result}'");

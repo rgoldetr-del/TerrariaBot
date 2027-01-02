@@ -809,7 +809,10 @@ internal static class NeedsDriver
             tileX * 16f + 8f,
             tileY * 16f + 8f,
             horizontalRange,
-            verticalRange);
+            verticalRange,
+            out _,
+            allowPartialFrontier: true,
+            allowEngineVerifiedJumps: true);
 
     private sealed class StationDef
     {
