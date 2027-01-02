@@ -150,7 +150,14 @@ try {
         throw 'NavigationMap must treat unknown active tiles and out-of-snapshot player poses as blocked, never as empty air or support.'
     }
 
-    $mobilityRunner = Get-Content 'plugin/TerrariaBot/MobilityTestRunner.cs' -Raw
+    $mobilityRunnerSource = Get-Content 'plugin/TerrariaBot/MobilityTestRunner.cs' -Raw
+    $engineSandbox = Get-Content 'plugin/TerrariaBot/EngineSandbox.cs' -Raw
+    $mobilityRunner = $mobilityRunnerSource + "`n" + $engineSandbox
+    if ($mobilityRunnerSource -notmatch 'EngineSandbox\.StepScenario\(player, session\.PlayerSlot, input\)' -or
+        $mobilityRunnerSource -match 'player\.Update\s*\(' -or
+        $engineSandbox -notmatch 'player\.Update\(playerSlot\)') {
+        throw 'MobilityTestRunner must delegate one genuine Player.Update step to the shared EngineSandbox.'
+    }
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
     $clientManager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
     $steeringTests = Get-Content 'tests/TerrariaBot.SteeringTests/Program.cs' -Raw
@@ -178,7 +185,7 @@ try {
     if ($mobilityRunner -notmatch 'private static IEnumerable<FieldInfo> GetInstanceFields\(Type type\)' -or
         $mobilityRunner -notmatch 'BindingFlags\.DeclaredOnly' -or
         $mobilityRunner -notmatch 'current = current\.BaseType') {
-        throw 'MobilityTestRunner must enumerate private instance fields across the complete Tile inheritance chain.'
+        throw 'EngineSandbox must enumerate private instance fields across the complete Tile inheritance chain.'
     }
     $mobilityScenarioIds = [regex]::Matches($mobilityRunner, 'new\("(?<id>M\d{3}-[^"]+)"')
     if ($mobilityScenarioIds.Count -ne 84) {
@@ -333,7 +340,7 @@ try {
         throw 'Stage 3 detour planning must persist bounded failed-edge memory, feed it into the surface A* costs, and test it.'
     }
 
-    if ($mobilityRunner -notmatch 'player\.Update\(session\.PlayerSlot\)' -or
+    if ($mobilityRunner -notmatch 'player\.Update\(playerSlot\)' -or
         $mobilityRunner -notmatch 'SurfaceNavigator\.FindRoute' -or
         $mobilityRunner -notmatch 'GenuineClientSteering\.Compute' -or
         $mobilityRunner -notmatch 'float StartVelocityX = 0f' -or
@@ -563,7 +570,7 @@ try {
         $mobilityRunner -notmatch 'RecordEngineEdgeSuccess' -or
         $mobilityRunner -notmatch 'RecordEngineEdgeFailure' -or
         $mobilityRunner -notmatch 'oracle=Player\.Update' -or
-        $mobilityRunner -notmatch 'player\.Update\(session\.PlayerSlot\)' -or
+        $mobilityRunner -notmatch 'player\.Update\(playerSlot\)' -or
         $mobilityRunner -notmatch 'strictGraphDiagnosticComplete' -or
         $mobilityRunner -notmatch 'engine-edge oracle did not confirm every partial-route transition' -or
         $mobilityRunner -notmatch 'engine candidate path was not fully confirmed by Player.Update' -or
