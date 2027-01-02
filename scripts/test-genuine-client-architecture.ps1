@@ -187,19 +187,26 @@ try {
     $oracleHost = Get-Content 'plugin/TerrariaBot/EngineOracleHost.cs' -Raw
     $configuration = Get-Content 'plugin/TerrariaBot/Configuration.cs' -Raw
     $pluginSource = Get-Content 'plugin/TerrariaBot/Plugin.cs' -Raw
-    if ($configuration -notmatch 'OracleMode[\s\S]{0,160}= false' -or
-        $configuration -notmatch 'OraclePipeName' -or
-        $configuration -notmatch 'OracleWorldName' -or
-        $pluginSource -notmatch 'if \(loadedConfig\?\.OracleMode == true\)' -or
-        $pluginSource -notmatch 'EngineOracleHost\.Configure' -or
-        $pluginSource -notmatch 'OnOracleGameUpdate' -or
-        $oracleHost -notmatch 'Main\.netMode != 2' -or
-        $oracleHost -notmatch 'string\.Equals\(Main\.worldName, _worldName, StringComparison\.Ordinal\)' -or
-        $oracleHost -notmatch 'Main\.autoSave = false' -or
-        $oracleHost -notmatch 'NamedPipeServerStream' -or
-        $oracleHost -notmatch 'EngineOracleProtocol\.Hello' -or
-        -not $oracleHost.Contains('пока не подключена')) {
-        throw 'OracleMode must be opt-in, isolated to a dedicated disposable world, and must reject unimplemented rollout commands instead of reporting false success.'
+    $oracleChecks = @(
+        @{ Name = 'OracleMode defaults to false'; Passed = $configuration.Contains('public bool OracleMode { get; set; } = false;') },
+        @{ Name = 'Oracle pipe name is configurable'; Passed = $configuration.Contains('OraclePipeName') },
+        @{ Name = 'Oracle world name is configurable'; Passed = $configuration.Contains('OracleWorldName') },
+        @{ Name = 'Plugin branches before normal initialization'; Passed = $pluginSource.Contains('if (loadedConfig?.OracleMode == true)') },
+        @{ Name = 'Plugin configures the isolated host'; Passed = $pluginSource.Contains('EngineOracleHost.Configure') },
+        @{ Name = 'Oracle mode has its own update hook'; Passed = $pluginSource.Contains('OnOracleGameUpdate') },
+        @{ Name = 'Oracle requires a dedicated server'; Passed = $oracleHost.Contains('Main.netMode != 2') },
+        @{ Name = 'Oracle requires the exact disposable world'; Passed = $oracleHost.Contains('string.Equals(Main.worldName, _worldName, StringComparison.Ordinal)') },
+        @{ Name = 'Oracle disables autosave'; Passed = $oracleHost.Contains('Main.autoSave = false') },
+        @{ Name = 'Oracle uses a named pipe server'; Passed = $oracleHost.Contains('NamedPipeServerStream') },
+        @{ Name = 'Oracle provides a hello handshake'; Passed = $oracleHost.Contains('EngineOracleProtocol.Hello') },
+        @{ Name = 'Oracle rejects unimplemented arena requests'; Passed = $oracleHost.Contains('EngineOracleProtocol.LoadArena') -and $oracleHost.Contains('success: false') },
+        @{ Name = 'Oracle rejects unimplemented state requests'; Passed = $oracleHost.Contains('EngineOracleProtocol.SetState') -and $oracleHost.Contains('success: false') },
+        @{ Name = 'Oracle rejects unimplemented rollout requests'; Passed = $oracleHost.Contains('EngineOracleProtocol.Rollout') -and $oracleHost.Contains('success: false') }
+    )
+    foreach ($check in $oracleChecks) {
+        if (-not $check.Passed) {
+            throw "OracleMode architecture check failed: $($check.Name)"
+        }
     }
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
     $clientManager = Get-Content 'plugin/TerrariaBot/GenuineClientManager.cs' -Raw
