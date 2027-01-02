@@ -185,6 +185,7 @@ internal static class MobilityTestRunner
     private sealed class Session
     {
         internal required string RunId { get; init; }
+        internal required Scenario[] Selected { get; init; }
         internal required DateTimeOffset StartedUtc { get; init; }
         internal required int OriginX { get; init; }
         internal required int FloorY { get; init; }
@@ -843,7 +844,8 @@ internal static class MobilityTestRunner
             StartCenterOffset: 1.5f)
     ];
 
-    internal static string Start()
+    /// <param name="filter">Optional comma-separated scenario ID prefixes, e.g. "M080,M084".</param>
+    internal static string Start(string? filter = null)
     {
         if (_preview != null)
             return "visual preview is active; run /bot mobility preview clear before starting a mobility test";
@@ -859,6 +861,17 @@ internal static class MobilityTestRunner
 
         if (!string.Equals(Main.worldName, "TerrariaBotTest", StringComparison.OrdinalIgnoreCase))
             return "refusing to modify this world; load the separate TerrariaBotTest.wld test world first";
+
+        Scenario[] selected = Scenarios;
+        if (!string.IsNullOrWhiteSpace(filter))
+        {
+            string[] prefixes = filter.Split(',',
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            selected = Scenarios.Where(scenario => prefixes.Any(prefix =>
+                scenario.Id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))).ToArray();
+            if (selected.Length == 0)
+                return $"no mobility scenario matches '{filter}'";
+        }
 
         for (int i = 0; i < Main.player.Length; i++)
         {
@@ -915,6 +928,7 @@ internal static class MobilityTestRunner
         var session = new Session
         {
             RunId = Guid.NewGuid().ToString("N"),
+            Selected = selected,
             StartedUtc = DateTimeOffset.UtcNow,
             OriginX = originX,
             FloorY = floorY,
@@ -930,8 +944,8 @@ internal static class MobilityTestRunner
             Main.autoSave = false;
             Main.player[slot] = player;
             _session = session;
-            Plugin.Log($"[mobility-test] started run={session.RunId} world='{Main.worldName}' slot={slot} origin=({originX},{floorY}) scenarios={Scenarios.Length} engine={typeof(Player).Assembly.GetName().Version} autoSave=disabled");
-            return $"started {Scenarios.Length} vanilla-engine scenarios in TerrariaBotTest; player slot={slot}, run={session.RunId}";
+            Plugin.Log($"[mobility-test] started run={session.RunId} world='{Main.worldName}' slot={slot} origin=({originX},{floorY}) scenarios={selected.Length} engine={typeof(Player).Assembly.GetName().Version} autoSave=disabled");
+            return $"started {selected.Length} vanilla-engine scenarios in TerrariaBotTest; player slot={slot}, run={session.RunId}";
         }
         catch (Exception ex)
         {
@@ -1124,12 +1138,12 @@ internal static class MobilityTestRunner
                 ? "no mobility test is running"
                 : $"no mobility test is running; visual preview active at tile origin=({preview.OriginX},{preview.FloorY}); clear with /bot mobility preview clear";
 
-        string current = session.ScenarioIndex < Scenarios.Length
-            ? Scenarios[session.ScenarioIndex].Id
+        string current = session.ScenarioIndex < session.Selected.Length
+            ? session.Selected[session.ScenarioIndex].Id
             : "finishing";
         int passed = session.Results.Count(result => result.Passed);
         int failed = session.Results.Count - passed;
-        return $"run={session.RunId} scenario={current} completed={session.Results.Count}/{Scenarios.Length} passed={passed} failed={failed} engineTicks={session.TotalTicks}";
+        return $"run={session.RunId} scenario={current} completed={session.Results.Count}/{session.Selected.Length} passed={passed} failed={failed} engineTicks={session.TotalTicks}";
     }
 
     internal static string Stop()
@@ -1209,13 +1223,13 @@ internal static class MobilityTestRunner
 
     private static void SetupScenario(Session session)
     {
-        if (session.ScenarioIndex >= Scenarios.Length)
+        if (session.ScenarioIndex >= session.Selected.Length)
         {
             FinishRun(session);
             return;
         }
 
-        Scenario scenario = Scenarios[session.ScenarioIndex];
+        Scenario scenario = session.Selected[session.ScenarioIndex];
         if (session.ScenarioIndex > 0)
         {
             // A fresh vanilla object per case prevents old jump/fall/liquid and
@@ -1487,7 +1501,7 @@ internal static class MobilityTestRunner
             TargetRangeY,
             out string diagnostic,
             session.NavigationMemory.GetSnapshot("mobility-test", "stage3-detour-fixture"));
-        if (Scenarios[session.ScenarioIndex].RequireTripCheckpoint)
+        if (session.Selected[session.ScenarioIndex].RequireTripCheckpoint)
         {
             session.NavigationMemory.RecordTripObservation(
                 "mobility-test", "stage6-trip-fixture",
@@ -1576,7 +1590,7 @@ internal static class MobilityTestRunner
 
     private static void StepScenario(Session session)
     {
-        Scenario scenario = Scenarios[session.ScenarioIndex];
+        Scenario scenario = session.Selected[session.ScenarioIndex];
         Player player = session.Player;
         session.ScenarioTicks++;
         bool previouslyGrounded = session.HasGroundedSample && session.LastGroundedSample;
@@ -1625,7 +1639,7 @@ internal static class MobilityTestRunner
 
         float centerX = player.position.X + player.width * 0.5f;
         float feetY = player.position.Y + player.height;
-        Scenario activeScenario = Scenarios[session.ScenarioIndex];
+        Scenario activeScenario = session.Selected[session.ScenarioIndex];
         if (activeScenario.RequireTripCheckpoint)
         {
             session.NavigationMemory.RecordTripObservation(
@@ -1964,7 +1978,7 @@ internal static class MobilityTestRunner
             if (!reached)
                 break;
 
-            if (Scenarios[session.ScenarioIndex].RequireTripCheckpoint)
+            if (session.Selected[session.ScenarioIndex].RequireTripCheckpoint)
             {
                 session.NavigationMemory.RecordTripObservation(
                     "mobility-test", "stage6-trip-fixture",
@@ -2018,7 +2032,7 @@ internal static class MobilityTestRunner
              segment < 4;
              segment++)
         {
-            if (Scenarios[session.ScenarioIndex].RequireTripCheckpoint)
+            if (session.Selected[session.ScenarioIndex].RequireTripCheckpoint)
             {
                 session.NavigationMemory.RecordTripObservation(
                     "mobility-test", "stage6-trip-fixture",
@@ -3083,7 +3097,7 @@ internal static class MobilityTestRunner
 
     private static void CompleteScenario(Session session, bool passed, string reason)
     {
-        Scenario scenario = Scenarios[session.ScenarioIndex];
+        Scenario scenario = session.Selected[session.ScenarioIndex];
         Player player = session.Player;
         MobilityFrame[] scenarioFrames = session.Frames.Skip(session.ScenarioFrameStartIndex).ToArray();
         bool hasMotionSequenceContract =

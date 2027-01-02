@@ -185,14 +185,16 @@ internal static class BotCmd
                     : "help";
                 string result = action switch
                 {
-                    "start" => MobilityTestRunner.Start(),
+                    "start" => args.Parameters.Count > 2
+                        ? MobilityTestRunner.Start(args.Parameters[2])
+                        : MobilityTestRunner.Start(),
                     "status" => MobilityTestRunner.Status(),
                     "stop" => MobilityTestRunner.Stop(),
                     "preview" => args.Parameters.Count > 2 &&
                                  args.Parameters[2].Equals("clear", StringComparison.OrdinalIgnoreCase)
                         ? MobilityTestRunner.ClearPreview()
                         : MobilityTestRunner.Preview(),
-                    _ => "usage: /bot mobility start | status | stop | preview [clear] (preview builds M040/M041 visibly in the empty TerrariaBotTest world)"
+                    _ => "usage: /bot mobility start [M080,M084] | status | stop | preview [clear] (preview builds M040/M041 visibly in the empty TerrariaBotTest world)"
                 };
                 Reply(args, result);
                 Plugin.Log($"[mobility-test] command='{action}' result='{result}'");

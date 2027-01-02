@@ -289,9 +289,12 @@ internal static class SurfaceNavigator
         var closed = new bool[count];
         Array.Fill(costs, float.PositiveInfinity);
         Array.Fill(parents, -1);
-        var open = new PriorityQueue<int, float>();
+        // Lazy A*: an edge is queued with its cheapest possible cost and the physics
+        // checks run only if it can still improve the node when dequeued.
+        // From = -1 marks a node whose cost is already validated.
+        var open = new PriorityQueue<(int Node, int From), float>();
         costs[0] = 0f;
-        open.Enqueue(0, Heuristic(nodes[0], targetX, targetY, terminalRangeX, terminalRangeY));
+        open.Enqueue((0, -1), Heuristic(nodes[0], targetX, targetY, terminalRangeX, terminalRangeY));
 
         int expanded = 0;
         int goalIndex = -1;
@@ -303,19 +306,76 @@ internal static class SurfaceNavigator
         string lastFallRejection = string.Empty;
         while (open.Count > 0 && expanded < MaxExpandedNodes)
         {
-            int currentIndex = open.Dequeue();
-            if (closed[currentIndex])
+            (int queuedIndex, int pendingFrom) = open.Dequeue();
+            if (closed[queuedIndex])
                 continue;
-            closed[currentIndex] = true;
+
+            if (pendingFrom >= 0)
+            {
+                int currentIndex = pendingFrom;
+                int nextIndex = queuedIndex;
+                Node from = nodes[currentIndex];
+                Node next = nodes[nextIndex];
+                if (costs[currentIndex] + MinimumTransitionCost(from, next, learning) >= costs[nextIndex])
+                    continue;
+
+                    float edgeVelocityX = currentIndex == 0 ? velocityX : 0f;
+                float edgeVelocityY = currentIndex == 0 ? velocityY : 0f;
+                if (!TryTransition(player, map, from, next,
+                    edgeVelocityX, edgeVelocityY,
+                    out SurfaceMoveKind move, out float moveCost, out string transitionRejection))
+                {
+                    if (transitionRejection.StartsWith("fall:", StringComparison.Ordinal) ||
+                        transitionRejection.StartsWith("jump:", StringComparison.Ordinal))
+                        lastFallRejection = transitionRejection;
+                    continue;
+                }
+
+                // A live airborne pose is not a valid jump launch surface,
+                // even if a broad tile probe still sees some overlap. It must
+                // first reach a stable landing node and then take a new jump edge.
+                if (currentIndex == 0 && startedAirborne && move == SurfaceMoveKind.Jump)
+                    continue;
+
+                switch (move)
+                {
+                    case SurfaceMoveKind.Walk: walkEdges++; break;
+                    case SurfaceMoveKind.Jump: jumpEdges++; break;
+                    case SurfaceMoveKind.Fall:
+                    case SurfaceMoveKind.DropThrough: fallEdges++; break;
+                    case SurfaceMoveKind.Climb: climbEdges++; break;
+                }
+
+                float landingAdjustment = learning?.GetLandingCostAdjustment(
+                    next.X, next.FootY, move.ToString()) ?? 0f;
+                float transitionAdjustment = learning?.GetTransitionCostAdjustment(
+                    from.X, from.FootY, next.X, next.FootY, move.ToString()) ?? 0f;
+                // Learning can only reprioritize transitions that already passed
+                // the swept-body, support, jump/fall and hazard checks above.
+                float tentative = costs[currentIndex] +
+                    Math.Max(1f, moveCost + landingAdjustment + transitionAdjustment);
+                if (tentative >= costs[nextIndex])
+                    continue;
+
+                costs[nextIndex] = tentative;
+                parents[nextIndex] = currentIndex;
+                parentMoves[nextIndex] = move;
+                open.Enqueue((nextIndex, -1), tentative +
+                    Heuristic(next, targetX, targetY, terminalRangeX, terminalRangeY));
+                continue;
+            }
+
+            int expandedIndex = queuedIndex;
+            closed[expandedIndex] = true;
             expanded++;
 
-            Node current = nodes[currentIndex];
+            Node current = nodes[expandedIndex];
             if (expandedTrail.Count == 8)
                 expandedTrail.RemoveAt(0);
-            expandedTrail.Add($"{currentIndex}@{current.X:0},{current.FootY:0}");
-            if (currentIndex != 0 && IsGoal(current, targetX, targetY, terminalRangeX, terminalRangeY))
+            expandedTrail.Add($"{expandedIndex}@{current.X:0},{current.FootY:0}");
+            if (expandedIndex != 0 && IsGoal(current, targetX, targetY, terminalRangeX, terminalRangeY))
             {
-                goalIndex = currentIndex;
+                goalIndex = expandedIndex;
                 break;
             }
 
@@ -327,7 +387,7 @@ internal static class SurfaceNavigator
 
                 foreach (int nextIndex in candidates)
                 {
-                    if (nextIndex == currentIndex || closed[nextIndex])
+                    if (nextIndex == expandedIndex || closed[nextIndex])
                         continue;
 
                     Node next = nodes[nextIndex];
@@ -338,48 +398,12 @@ internal static class SurfaceNavigator
                         dy > MaxSafeDrop + 1f)
                         continue;
 
-                    float edgeVelocityX = currentIndex == 0 ? velocityX : 0f;
-                    float edgeVelocityY = currentIndex == 0 ? velocityY : 0f;
-                    if (!TryTransition(player, map, current, next,
-                        edgeVelocityX, edgeVelocityY,
-                        out SurfaceMoveKind move, out float moveCost, out string transitionRejection))
-                    {
-                        if (transitionRejection.StartsWith("fall:", StringComparison.Ordinal) ||
-                            transitionRejection.StartsWith("jump:", StringComparison.Ordinal))
-                            lastFallRejection = transitionRejection;
-                        continue;
-                    }
-
-                    // A live airborne pose is not a valid jump launch surface,
-                    // even if a broad tile probe still sees some overlap. It must
-                    // first reach a stable landing node and then take a new jump edge.
-                    if (currentIndex == 0 && startedAirborne && move == SurfaceMoveKind.Jump)
+                    float optimistic = costs[expandedIndex] +
+                        MinimumTransitionCost(current, next, learning);
+                    if (optimistic >= costs[nextIndex])
                         continue;
 
-                    switch (move)
-                    {
-                        case SurfaceMoveKind.Walk: walkEdges++; break;
-                        case SurfaceMoveKind.Jump: jumpEdges++; break;
-                        case SurfaceMoveKind.Fall:
-                        case SurfaceMoveKind.DropThrough: fallEdges++; break;
-                        case SurfaceMoveKind.Climb: climbEdges++; break;
-                    }
-
-                    float landingAdjustment = learning?.GetLandingCostAdjustment(
-                        next.X, next.FootY, move.ToString()) ?? 0f;
-                    float transitionAdjustment = learning?.GetTransitionCostAdjustment(
-                        current.X, current.FootY, next.X, next.FootY, move.ToString()) ?? 0f;
-                    // Learning can only reprioritize transitions that already passed
-                    // the swept-body, support, jump/fall and hazard checks above.
-                    float tentative = costs[currentIndex] +
-                        Math.Max(1f, moveCost + landingAdjustment + transitionAdjustment);
-                    if (tentative >= costs[nextIndex])
-                        continue;
-
-                    costs[nextIndex] = tentative;
-                    parents[nextIndex] = currentIndex;
-                    parentMoves[nextIndex] = move;
-                    open.Enqueue(nextIndex, tentative +
+                    open.Enqueue((nextIndex, expandedIndex), optimistic +
                         Heuristic(next, targetX, targetY, terminalRangeX, terminalRangeY));
                 }
             }
@@ -680,6 +704,29 @@ internal static class SurfaceNavigator
         bucket.Add(index);
     }
 
+    // Lower bound of every cost TryTransition can return for this pair.
+    private static float MinimumTransitionCost(
+        Node from, Node to, NavigationLearningSnapshot? learning)
+    {
+        float dx = Math.Abs(to.X - from.X);
+        float dy = to.FootY - from.FootY;
+        float best;
+        float jump = 24f + dx / 8f + Math.Max(0f, -dy) / 10f;
+        if (to.Rope)
+            best = 12f + Math.Abs(dy) / 16f + dx / 8f;
+        else if (from.Rope)
+            best = jump;
+        else
+        {
+            best = dy <= 8f ? jump : 10f + dy / 16f + dx / 12f;
+            if (Math.Abs(dy) <= WalkHeightDelta)
+                best = Math.Min(best, dx / 8f + Math.Abs(dy) / 12f);
+        }
+
+        // Learned rewards lower a cost by at most 4 for landing plus 4 for transition.
+        return Math.Max(1f, learning == null ? best : best - 8f);
+    }
+
     private static bool TryTransition(
         Player player,
         NavigationMap map,
@@ -885,19 +932,11 @@ internal static class SurfaceNavigator
         float availableHorizontalDistance =
             CalculateBaseJumpHorizontalDistance(launchHorizontalSpeed, landingTime + 1f);
 
-        // Terraria's solid-tile collision can catch a descending player on the
-        // tile corner while horizontal and vertical motion are resolved in the
-        // same update. A center-only landing estimate is too strict for this
-        // final diagonal contact: it rejects the vanilla ten-tile floor gap by
-        // roughly one short collision sweep, even though Player.Update can land
-        // on it. Keep this allowance small, tied to actual horizontal travel,
-        // and unavailable for one-way platforms/slopes. The full swept-body arc
-        // and stable-support checks below still have to pass.
-        float diagonalLandingAllowance =
-            GenuineClientSteering.GetSolidEdgeLandingSweepAllowance(
-                RunSpeedEnvelope, solidSupport: !to.Platform && !to.Slope);
-        // This replaces the former strict flightDistance > availableHorizontalDistance
-        // gate with a bounded, solid-edge-only diagonal contact envelope.
+        // No bonus reach on top of the ballistic estimate: landing.X already sits
+        // at the one-pixel hitbox overlap. An extra 12px made the planner jump too
+        // early on ten-tile gaps and admit the unreachable eleven-tile gap.
+        // With zero allowance this is: flightDistance > availableHorizontalDistance fails.
+        const float diagonalLandingAllowance = 0f;
         if (!GenuineClientSteering.CanReachJumpLanding(
                 availableHorizontalDistance, flightDistance, diagonalLandingAllowance))
         {

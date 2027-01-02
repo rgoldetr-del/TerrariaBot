@@ -1970,6 +1970,8 @@ internal static class GenuineClientManager
         Plugin.Log(result == null
             ? $"[genuine-client] no surface route name='{entry.Name}' kind='{kind}' from=({startX},{startY}) to=({target.X},{target.Y}) reason=({routeDiagnostic})"
             : $"[genuine-client] surface route planned name='{entry.Name}' kind='{kind}' points={waypoints!.Count}{metrics} from=({startX},{startY}) to=({target.X},{target.Y})");
+        if (result == null)
+            TerrainDump.LogOnce(startX, startY, (int)target.X, (int)target.Y);
     }
 
     private static AdapterInput SteerToward(
