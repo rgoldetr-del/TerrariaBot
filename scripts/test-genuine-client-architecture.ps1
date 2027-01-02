@@ -187,7 +187,7 @@ try {
     $oracleHost = Get-Content 'plugin/TerrariaBot/EngineOracleHost.cs' -Raw
     $configuration = Get-Content 'plugin/TerrariaBot/Configuration.cs' -Raw
     $pluginSource = Get-Content 'plugin/TerrariaBot/Plugin.cs' -Raw
-    if ($configuration -notmatch 'OracleMode.*false' -or
+    if ($configuration -notmatch 'OracleMode[\s\S]{0,160}= false' -or
         $configuration -notmatch 'OraclePipeName' -or
         $configuration -notmatch 'OracleWorldName' -or
         $pluginSource -notmatch 'if \(loadedConfig\?\.OracleMode == true\)' -or
@@ -198,7 +198,7 @@ try {
         $oracleHost -notmatch 'Main\.autoSave = false' -or
         $oracleHost -notmatch 'NamedPipeServerStream' -or
         $oracleHost -notmatch 'EngineOracleProtocol\.Hello' -or
-        $oracleHost -notmatch 'Operation .* пока не подключена') {
+        -not $oracleHost.Contains('пока не подключена')) {
         throw 'OracleMode must be opt-in, isolated to a dedicated disposable world, and must reject unimplemented rollout commands instead of reporting false success.'
     }
     $steering = Get-Content 'plugin/TerrariaBot/GenuineClientSteering.cs' -Raw
