@@ -182,7 +182,7 @@ try {
         $clientManager -match 'if \(waypoint\.MoveKind == SurfaceMoveKind\.DropThrough\)\s*entry\.NextDropUtc = DateTime\.MinValue') {
         throw 'Successive platform drops must preserve the shared 900 ms retry cooldown in the live controller and engine runner.'
     }
-    if ($mobilityRunner -notmatch 'private static IEnumerable<FieldInfo> GetInstanceFields\(Type type\)' -or
+    if ($mobilityRunner -notmatch 'internal static IEnumerable<FieldInfo> GetInstanceFields\(Type type\)' -or
         $mobilityRunner -notmatch 'BindingFlags\.DeclaredOnly' -or
         $mobilityRunner -notmatch 'current = current\.BaseType') {
         throw 'EngineSandbox must enumerate private instance fields across the complete Tile inheritance chain.'
