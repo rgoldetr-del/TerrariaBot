@@ -185,23 +185,22 @@ try {
         throw 'EngineSandbox must execute exactly the original Player.Update on the temporary test player.'
     }
     $oracleHost = Get-Content 'plugin/TerrariaBot/EngineOracleHost.cs' -Raw
+    $navMapSource = Get-Content 'plugin/TerrariaBot/NavigationMap.cs' -Raw
     $configuration = Get-Content 'plugin/TerrariaBot/Configuration.cs' -Raw
     $pluginSource = Get-Content 'plugin/TerrariaBot/Plugin.cs' -Raw
     $oracleChecks = @(
         @{ Name = 'OracleMode defaults to false'; Passed = $configuration.Contains('public bool OracleMode { get; set; } = false;') },
-        @{ Name = 'Oracle pipe name is configurable'; Passed = $configuration.Contains('OraclePipeName') },
-        @{ Name = 'Oracle world name is configurable'; Passed = $configuration.Contains('OracleWorldName') },
-        @{ Name = 'Plugin branches before normal initialization'; Passed = $pluginSource.Contains('if (loadedConfig?.OracleMode == true)') },
-        @{ Name = 'Plugin configures the isolated host'; Passed = $pluginSource.Contains('EngineOracleHost.Configure') },
-        @{ Name = 'Oracle mode has its own update hook'; Passed = $pluginSource.Contains('OnOracleGameUpdate') },
-        @{ Name = 'Oracle requires a dedicated server'; Passed = $oracleHost.Contains('Main.netMode != 2') },
-        @{ Name = 'Oracle requires the exact disposable world'; Passed = $oracleHost.Contains('string.Equals(Main.worldName, _worldName, StringComparison.Ordinal)') },
+        @{ Name = 'Oracle pipe/world settings exist'; Passed = $configuration.Contains('OraclePipeName') -and $configuration.Contains('OracleWorldName') },
+        @{ Name = 'Oracle startup branches before bot initialization'; Passed = $pluginSource.Contains('if (loadedConfig?.OracleMode == true)') -and $pluginSource.Contains('EngineOracleHost.Configure') },
+        @{ Name = 'Oracle mode has a dedicated update hook'; Passed = $pluginSource.Contains('OnOracleGameUpdate') },
+        @{ Name = 'Oracle requires dedicated mode and exact world'; Passed = $oracleHost.Contains('Main.netMode != 2') -and $oracleHost.Contains('string.Equals(Main.worldName, _worldName, StringComparison.Ordinal)') },
         @{ Name = 'Oracle disables autosave'; Passed = $oracleHost.Contains('Main.autoSave = false') },
-        @{ Name = 'Oracle uses a named pipe server'; Passed = $oracleHost.Contains('NamedPipeServerStream') },
-        @{ Name = 'Oracle provides a hello handshake'; Passed = $oracleHost.Contains('EngineOracleProtocol.Hello') },
-        @{ Name = 'Oracle rejects unimplemented arena requests'; Passed = $oracleHost.Contains('EngineOracleProtocol.LoadArena') -and $oracleHost.Contains('success: false') },
-        @{ Name = 'Oracle rejects unimplemented state requests'; Passed = $oracleHost.Contains('EngineOracleProtocol.SetState') -and $oracleHost.Contains('success: false') },
-        @{ Name = 'Oracle rejects unimplemented rollout requests'; Passed = $oracleHost.Contains('EngineOracleProtocol.Rollout') -and $oracleHost.Contains('success: false') }
+        @{ Name = 'Oracle uses a local named pipe'; Passed = $oracleHost.Contains('NamedPipeServerStream') },
+        @{ Name = 'Oracle loads a real NavigationMap tile snapshot'; Passed = $oracleHost.Contains('EngineSandbox.LoadArenaSnapshot(arena)') -and $navMapSource.Contains('ToEngineOracleArenaDto()') },
+        @{ Name = 'Oracle creates a fresh player clone from state'; Passed = $oracleHost.Contains('EngineSandbox.CreateBarePlayer(slot)') -and $oracleHost.Contains('EngineSandbox.ApplyPlayerState(player, _playerState)') },
+        @{ Name = 'Oracle executes original Player.Update once per server update'; Passed = $oracleHost.Contains('EngineSandbox.StepScenario(rollout.Player, rollout.PlayerSlot, input)') -and $oracleHost.Contains('StepActiveRollout();') },
+        @{ Name = 'Oracle isolates deterministic random state'; Passed = $oracleHost.Contains('new Terraria.Utilities.UnifiedRandom(options.Seed)') -and $oracleHost.Contains('Main.rand = rollout.Random') },
+        @{ Name = 'Oracle emits per-tick engine trace'; Passed = $oracleHost.Contains('EngineOracleFrameSampleDto') -and $oracleHost.Contains('rollout.Frames.ToArray()') }
     )
     foreach ($check in $oracleChecks) {
         if (-not $check.Passed) {

@@ -6,6 +6,7 @@ using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
 using TerrariaBot.ClientRuntime;
+using TerrariaBot.EngineOracle;
 
 namespace FakePlayer;
 
@@ -353,6 +354,138 @@ internal static class EngineSandbox
         }
 
         return null;
+    }
+
+    internal static List<MobilityTestRunner.TileBackup> LoadArenaSnapshot(EngineOracleArenaDto snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        if (snapshot.Width <= 0 || snapshot.Height <= 0 ||
+            (long)snapshot.Width * snapshot.Height > 500000)
+            throw new InvalidDataException("Недопустимые размеры снимка арены Engine Oracle.");
+        if (snapshot.MinX < 1 || snapshot.MinY < 1 ||
+            (long)snapshot.MinX + snapshot.Width >= Main.maxTilesX - 1 ||
+            (long)snapshot.MinY + snapshot.Height >= Main.maxTilesY - 1)
+            throw new InvalidDataException("Снимок арены выходит за границы мира Engine Oracle.");
+        if (snapshot.Tiles == null || snapshot.Tiles.Length != checked(snapshot.Width * snapshot.Height))
+            throw new InvalidDataException("Количество тайлов не совпадает с размерами снимка Engine Oracle.");
+
+        Rectangle bounds = new(
+            snapshot.MinX * 16, snapshot.MinY * 16,
+            snapshot.Width * 16, snapshot.Height * 16);
+        string? activeEntity = FindActiveEntityInArena(bounds);
+        if (activeEntity != null)
+            throw new InvalidOperationException("В области oracle-снимка присутствует игровая сущность: " + activeEntity);
+
+        List<MobilityTestRunner.TileBackup> backups = CaptureTiles(
+            snapshot.MinX, snapshot.MinY, snapshot.Width, snapshot.Height);
+        try
+        {
+            int index = 0;
+            for (int x = snapshot.MinX; x < snapshot.MinX + snapshot.Width; x++)
+            {
+                for (int y = snapshot.MinY; y < snapshot.MinY + snapshot.Height; y++)
+                {
+                    EngineOracleTileDto cell = snapshot.Tiles[index++];
+                    if (!cell.Known)
+                        throw new InvalidDataException($"Тайл ({x},{y}) неизвестен в исходной карте; загружать его как воздух запрещено.");
+                    if (cell.X != x || cell.Y != y)
+                        throw new InvalidDataException($"Нарушен порядок тайлового снимка: ожидался ({x},{y}), получен ({cell.X},{cell.Y}).");
+                    if (cell.Type >= Main.tileSolid.Length ||
+                        cell.Type >= Main.tileSolidTop.Length ||
+                        cell.Type >= Main.tileRope.Length)
+                        throw new InvalidDataException($"Тип тайла {cell.Type} в ({x},{y}) отсутствует в таблицах движка.");
+
+                    ITile target = Main.tile[x, y]
+                        ?? throw new InvalidOperationException($"В мире Engine Oracle отсутствует тайл ({x},{y}).");
+                    target.ClearEverything();
+                    SetTileValue(target, "type", cell.Type);
+                    SetTileValue(target, "active", cell.Active);
+                    SetTileValue(target, "inActive", cell.Actuated);
+                    SetTileValue(target, "halfBrick", cell.HalfBrick);
+                    SetTileValue(target, "slope", cell.Slope);
+                    SetTileValue(target, "liquid", cell.Liquid);
+                    SetTileValue(target, "liquidType", cell.LiquidType);
+                }
+            }
+            return backups;
+        }
+        catch
+        {
+            RestoreTiles(backups);
+            throw;
+        }
+    }
+
+    internal static void RestoreTiles(IReadOnlyList<MobilityTestRunner.TileBackup> backups)
+    {
+        for (int i = backups.Count - 1; i >= 0; i--)
+            backups[i].Target.CopyFrom(backups[i].Snapshot);
+    }
+
+    internal static void ApplyPlayerState(Player player, EngineOraclePlayerStateDto state)
+    {
+        ResetPlayer(player, state.X, state.Y, state.VelocityX);
+        SetEntityVector(player, "velocity", new Vector2(state.VelocityX, state.VelocityY));
+        player.width = state.Width;
+        player.height = state.Height;
+        player.direction = state.Direction;
+        player.gravDir = state.GravDir;
+        player.statLifeMax = state.MaxLife;
+        player.statLife = state.Life;
+        player.statManaMax = state.MaxMana;
+        player.statMana = state.Mana;
+        SetTileValue(player, "jumpCounter", state.JumpCounter);
+        SetTileValue(player, "releaseJump", state.ReleaseJump);
+        SetTileValue(player, "onWrongGround", state.OnWrongGround);
+        SetTileValue(player, "sliding", state.Sliding);
+        SetTileValue(player, "wet", state.Wet);
+        SetTileValue(player, "honeyWet", state.HoneyWet);
+        SetTileValue(player, "lavaWet", state.LavaWet);
+
+        if (state.HasMobilityProfile)
+        {
+            SetTileValue(player, "gravity", state.Gravity);
+            SetTileValue(player, "runAcceleration", state.RunAcceleration);
+            SetTileValue(player, "runSlowdown", state.RunSlowdown);
+            SetTileValue(player, "maxRunSpeed", state.MaxRunSpeed);
+            SetTileValue(player, "accRunSpeed", state.AccRunSpeed);
+            SetTileValue(player, "jumpSpeed", state.JumpSpeed);
+            SetTileValue(player, "jumpHeight", state.JumpHeight);
+        }
+    }
+
+    internal static bool TryReadPlayerBooleanField(Player player, string fieldName, out bool value)
+    {
+        value = false;
+        FieldInfo? field = GetInstanceFields(player.GetType()).FirstOrDefault(candidate =>
+            candidate.FieldType == typeof(bool) &&
+            string.Equals(candidate.Name, fieldName, StringComparison.OrdinalIgnoreCase));
+        if (field != null)
+        {
+            value = field.GetValue(player) is bool fieldValue && fieldValue;
+            return true;
+        }
+
+        PropertyInfo? property = player.GetType().GetProperties(
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .FirstOrDefault(candidate =>
+                candidate.PropertyType == typeof(bool) &&
+                candidate.GetIndexParameters().Length == 0 &&
+                string.Equals(candidate.Name, fieldName, StringComparison.OrdinalIgnoreCase));
+        if (property == null)
+            return false;
+        value = property.GetValue(player) is bool propertyValue && propertyValue;
+        return true;
+    }
+
+    internal static void ClearTransientEntities()
+    {
+        foreach (Dust? dust in Main.dust)
+            if (dust != null) dust.active = false;
+        foreach (Gore? gore in Main.gore)
+            if (gore != null) gore.active = false;
+        foreach (Projectile? projectile in Main.projectile)
+            if (projectile != null) projectile.active = false;
     }
 
     internal static List<MobilityTestRunner.TileBackup> CaptureTiles(int originX, int topY, int width, int height)

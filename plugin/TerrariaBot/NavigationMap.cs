@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
+using TerrariaBot.EngineOracle;
 
 namespace FakePlayer;
 
@@ -247,6 +248,45 @@ internal sealed class NavigationMap
 
         return _tiles[x - MinX, y - MinY];
     }
+
+    internal EngineOracleArenaDto ToEngineOracleArenaDto()
+    {
+        int width = MaxX - MinX + 1;
+        int height = MaxY - MinY + 1;
+        var tiles = new List<EngineOracleTileDto>(checked(width * height));
+
+        for (int x = MinX; x <= MaxX; x++)
+        {
+            for (int y = MinY; y <= MaxY; y++)
+            {
+                NavigationTile tile = Get(x, y);
+                tiles.Add(new EngineOracleTileDto
+                {
+                    X = x,
+                    Y = y,
+                    Known = tile.Known,
+                    Type = tile.Type,
+                    Active = tile.Active,
+                    Actuated = tile.Actuated,
+                    HalfBrick = tile.HalfBrick,
+                    Slope = tile.Slope,
+                    Liquid = tile.Liquid,
+                    LiquidType = tile.LiquidType
+                });
+            }
+        }
+
+        return new EngineOracleArenaDto
+        {
+            WorldFingerprint = Fingerprint.ToString("x16"),
+            MinX = MinX,
+            MinY = MinY,
+            Width = width,
+            Height = height,
+            Tiles = tiles.ToArray()
+        };
+    }
+
 
     /// <summary>
     /// Checks a player-sized rectangle against every solid tile shape it overlaps.

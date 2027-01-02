@@ -203,6 +203,26 @@ public sealed class EngineOracleArenaDto
     public EngineOracleTileDto[] Tiles { get; init; } = Array.Empty<EngineOracleTileDto>();
 }
 
+public sealed class EngineOracleLoadArenaResponse
+{
+    public bool Loaded { get; init; }
+    public string WorldFingerprint { get; init; } = string.Empty;
+    public int CellCount { get; init; }
+    public int MinX { get; init; }
+    public int MinY { get; init; }
+    public int Width { get; init; }
+    public int Height { get; init; }
+}
+
+public sealed class EngineOracleSetStateResponse
+{
+    public bool Accepted { get; init; }
+    public int Width { get; init; }
+    public int Height { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+}
+
 public sealed class EngineOraclePlayerStateDto
 {
     public float X { get; init; }
@@ -213,6 +233,7 @@ public sealed class EngineOraclePlayerStateDto
     public int Height { get; init; }
     public int Direction { get; init; } = 1;
     public float GravDir { get; init; } = 1f;
+    public bool HasMobilityProfile { get; init; }
     public int Life { get; init; } = 100;
     public int MaxLife { get; init; } = 100;
     public int Mana { get; init; } = 20;
