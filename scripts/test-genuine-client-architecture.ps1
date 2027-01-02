@@ -154,7 +154,7 @@ try {
     $engineSandbox = Get-Content 'plugin/TerrariaBot/EngineSandbox.cs' -Raw
     $mobilityRunner = $mobilityRunnerSource + "`n" + $engineSandbox
     if ($mobilityRunnerSource -notmatch 'EngineSandbox\.StepScenario\(player, session\.PlayerSlot, input\)' -or
-        $mobilityRunnerSource -match 'player\.Update\s*\(' -or
+        $mobilityRunnerSource -cmatch 'player\.Update\s*\(' -or
         $engineSandbox -notmatch 'player\.Update\(playerSlot\)') {
         throw 'MobilityTestRunner must delegate one genuine Player.Update step to the shared EngineSandbox.'
     }
