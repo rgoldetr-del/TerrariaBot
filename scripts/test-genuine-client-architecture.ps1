@@ -566,7 +566,7 @@ try {
         $mobilityRunner -notmatch 'player\.Update\(session\.PlayerSlot\)' -or
         $mobilityRunner -notmatch 'strictGraphDiagnosticComplete' -or
         $mobilityRunner -notmatch 'engine-edge oracle did not confirm every partial-route transition' -or
-        $mobilityRunner -notmatch 'scenario did not complete an engine-verified candidate edge' -or
+        $mobilityRunner -notmatch 'engine candidate path was not fully confirmed by Player.Update' -or
         $mobilityRunner -notmatch 'route\.IsEngineVerificationSegment' -or
         $mobilityRunner -notmatch 'route\.EngineVerifiedCandidateEdges != 1' -or
         $mobilityRunner -notmatch 'MinimumRoutePlans' -or
