@@ -57,6 +57,12 @@ internal class Configuration
     public string GenuineClientGameDirectory { get; set; } = "";
     [JsonProperty("DevelopmentPercent", Order = 85)]
     public int DevelopmentPercent { get; set; } = 100;
+    [JsonProperty("OracleMode", Order = 86)]
+    public bool OracleMode { get; set; } = false;
+    [JsonProperty("OraclePipeName", Order = 87)]
+    public string OraclePipeName { get; set; } = "TerrariaBotEngineOracle";
+    [JsonProperty("OracleWorldName", Order = 88)]
+    public string OracleWorldName { get; set; } = "TerrariaBotOracle";
     [JsonProperty("CommandWhitelist", Order = 79)]
     public List<string> CommandWhitelist { get; set; } = new();
     [JsonProperty("CommandCooldownMs", Order = 80)]
@@ -249,6 +255,29 @@ internal class Configuration
         {
             Version = "Terraria329";
             changed = true;
+        }
+
+        if (string.IsNullOrWhiteSpace(OraclePipeName) ||
+            !Regex.IsMatch(OraclePipeName, @"\A[A-Za-z0-9_.-]{1,200}\z"))
+        {
+            OraclePipeName = "TerrariaBotEngineOracle";
+            changed = true;
+        }
+        if (string.IsNullOrWhiteSpace(OracleWorldName))
+        {
+            OracleWorldName = "TerrariaBotOracle";
+            changed = true;
+        }
+        else
+        {
+            string normalizedWorldName = OracleWorldName.Trim();
+            if (normalizedWorldName.Length > 64)
+                normalizedWorldName = normalizedWorldName[..64];
+            if (normalizedWorldName != OracleWorldName)
+            {
+                OracleWorldName = normalizedWorldName;
+                changed = true;
+            }
         }
 
         BrainPort = ClampInt(BrainPort, 1024, 65535, nameof(BrainPort));

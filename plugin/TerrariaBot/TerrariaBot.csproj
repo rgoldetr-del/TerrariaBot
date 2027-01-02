@@ -46,6 +46,7 @@
     <Compile Include="..\..\shared\ClientAdapterPipeClient.cs" Link="ClientRuntime\ClientAdapterPipeClient.cs" />
     <Compile Include="..\..\shared\EngineOracleContracts.cs" Link="EngineOracle\EngineOracleContracts.cs" />
     <Compile Include="..\..\shared\EngineOraclePipeClient.cs" Link="EngineOracle\EngineOraclePipeClient.cs" />
+    <Compile Include="EngineOracleHost.cs" />
 
   </ItemGroup>
 

@@ -24,7 +24,18 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     #region Примечание
     public override void Initialize()
     {
-        LoadConfig();
+        Configuration loadedConfig = Configuration.Read();
+        if (loadedConfig.OracleMode)
+        {
+            Config = loadedConfig;
+            Config.Write();
+            EngineOracleHost.Configure(Config.OraclePipeName, Config.OracleWorldName);
+            ServerApi.Hooks.GameUpdate.Register(this, OnOracleGameUpdate);
+            Log($"[engine-oracle] OracleMode enabled; awaiting dedicated server guard for world '{Config.OracleWorldName}'.");
+            return;
+        }
+
+        LoadConfig(loadedConfig);
         NavigationLearning.Initialize(Path.Combine(TShock.SavePath, PluginName, "navigation"));
         // Примечание.
         // Примечание.
@@ -43,7 +54,13 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && Config.OracleMode)
+        {
+            try { EngineOracleHost.Stop(); }
+            catch (Exception ex) { LogError($"[engine-oracle] cleanup during plugin unload failed: {ex}"); }
+            ServerApi.Hooks.GameUpdate.Deregister(this, OnOracleGameUpdate);
+        }
+        else if (disposing)
         {
             try { NavigationLearning.SaveAll(); }
             catch (Exception ex) { Log($"[navigation-memory] flush during plugin unload failed: {ex}"); }
@@ -79,7 +96,8 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
         }
         base.Dispose(disposing);
-        BrainHttp.Stop();
+        if (!Config.OracleMode)
+            BrainHttp.Stop();
     }
     #endregion
 
@@ -124,7 +142,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
 
         args.Player.SendMessage($"[{PluginName}]chongxinjiazaipeizhiwanbi。", color);
     }
-    private static void LoadConfig()
+    private static void LoadConfig(Configuration? loadedConfig = null)
     {
         try
         {
@@ -132,7 +150,7 @@ public class Plugin(Main game) : TerrariaPlugin(game)
             RoleMgr.SetDefaultRoles();
             RoleMgr.SaveAll();
             // 6c: Config.Read() ДО DummyInfo.SetDefault() (шаблоны зависят от конфига).
-            Config = Configuration.Read();
+            Config = loadedConfig ?? Configuration.Read();
             Config.Write();
             DummyInfo.Init();
             DummyInfo.SetDefault();
@@ -290,6 +308,11 @@ public class Plugin(Main game) : TerrariaPlugin(game)
     internal static readonly List<Point> BadSpots = new();
     internal static readonly DummyPlayer?[] Fakes = new DummyPlayer[Main.maxPlayers];
     private static bool _autoStartDone = false;
+    private void OnOracleGameUpdate(EventArgs args)
+    {
+        EngineOracleHost.Update();
+    }
+
     private void OnGameUpdate(EventArgs args)
     {
         Tick++;
