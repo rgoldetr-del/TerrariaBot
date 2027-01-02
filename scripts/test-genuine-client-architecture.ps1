@@ -201,6 +201,7 @@ try {
         @{ Name = 'Oracle executes original Player.Update once per server update'; Passed = $oracleHost.Contains('EngineSandbox.StepScenario(rollout.Player, rollout.PlayerSlot, input)') -and $oracleHost.Contains('StepActiveRollout();') },
         @{ Name = 'Oracle isolates deterministic random state'; Passed = $oracleHost.Contains('new Terraria.Utilities.UnifiedRandom(options.Seed)') -and $oracleHost.Contains('Main.rand = rollout.Random') },
         @{ Name = 'Oracle emits per-tick engine trace'; Passed = $oracleHost.Contains('EngineOracleFrameSampleDto') -and $oracleHost.Contains('rollout.Frames.ToArray()') }
+        @{ Name = 'Oracle benchmarks original Player.Update over at least ten thousand calls'; Passed = $oracleHost.Contains('EngineOracleProtocol.Benchmark => HandleBenchmark(request)') -and $oracleHost.Contains('player.Update(slot)') -and $oracleHost.Contains('Stopwatch.GetTimestamp()') -and $oracleHost.Contains('options.UpdateCalls < 10000') }
     )
     foreach ($check in $oracleChecks) {
         if (-not $check.Passed) {

@@ -78,10 +78,34 @@ static async Task TestRejectPartialFrame()
     Require(rejected, "Оборванный кадр должен завершаться понятной ошибкой.");
 }
 
+static async Task TestBenchmarkContractRoundTrip()
+{
+    var request = EngineOracleFrame.Request(
+        31,
+        EngineOracleProtocol.Benchmark,
+        new EngineOracleBenchmarkRequest
+        {
+            UpdateCalls = 10000,
+            BatchSize = 100,
+            WarmupCalls = 1000,
+            Seed = 1462
+        });
+    using var stream = new MemoryStream();
+    await EngineOracleFrameCodec.WriteAsync(stream, request);
+    stream.Position = 0;
+    EngineOracleFrame frame = (await EngineOracleFrameCodec.ReadAsync(stream))!;
+    EngineOracleBenchmarkRequest payload = frame.ReadPayload<EngineOracleBenchmarkRequest>()!;
+    Require(frame.Operation == EngineOracleProtocol.Benchmark, "Операция benchmark должна сохраняться.");
+    Require(payload.UpdateCalls == 10000 && payload.BatchSize == 100 && payload.WarmupCalls == 1000,
+        "Параметры benchmark должны сериализоваться.");
+}
+
+
 await TestFrameRoundTrip();
 await TestResponseEnvelope();
 await TestRejectInvalidLength();
 await TestRejectPartialFrame();
+await TestBenchmarkContractRoundTrip();
 Console.WriteLine("Engine Oracle contract tests passed: request/response round-trip, tile snapshot payload, frame bounds and truncated-frame guard.");
 
 static async Task TestNamedPipeClientRoundTrip()

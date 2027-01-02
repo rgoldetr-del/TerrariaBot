@@ -21,6 +21,7 @@ public static class EngineOracleProtocol
     public const string LoadArena = "loadArena";
     public const string SetState = "setState";
     public const string Rollout = "rollout";
+    public const string Benchmark = "benchmark";
     public const string Ping = "ping";
     public const string Status = "status";
     public const string Shutdown = "shutdown";
@@ -164,6 +165,27 @@ public sealed class EngineOracleHelloResponse
     public string EngineAssembly { get; init; } = string.Empty;
     public string EngineVersion { get; init; } = string.Empty;
     public string EngineMvid { get; init; } = string.Empty;
+}
+
+public sealed class EngineOracleBenchmarkRequest
+{
+    public int UpdateCalls { get; init; } = 10000;
+    public int BatchSize { get; init; } = 100;
+    public int WarmupCalls { get; init; } = 1000;
+    public int Seed { get; init; } = 1462;
+}
+
+public sealed class EngineOracleBenchmarkResponse
+{
+    public bool Completed { get; init; }
+    public int UpdateCalls { get; init; }
+    public int WarmupCalls { get; init; }
+    public int BatchCount { get; init; }
+    public double MedianMicrosecondsPerUpdate { get; init; }
+    public double MinimumMicrosecondsPerUpdate { get; init; }
+    public double MaximumMicrosecondsPerUpdate { get; init; }
+    public double TotalMeasuredMilliseconds { get; init; }
+    public string EngineVersion { get; init; } = string.Empty;
 }
 
 public sealed class EngineOraclePingResponse

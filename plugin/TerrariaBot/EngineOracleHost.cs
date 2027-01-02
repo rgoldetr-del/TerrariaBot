@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.IO.Pipes;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Terraria;
@@ -179,6 +180,7 @@ internal static class EngineOracleHost
                     request.RequestId, request.Operation, BuildStatus()),
                 EngineOracleProtocol.LoadArena => HandleLoadArena(request),
                 EngineOracleProtocol.SetState => HandleSetState(request),
+                EngineOracleProtocol.Benchmark => HandleBenchmark(request),
                 EngineOracleProtocol.Shutdown => EngineOracleFrame.Response(
                     request.RequestId, request.Operation, new { Accepted = false, State = _state },
                     success: false,
@@ -295,6 +297,113 @@ internal static class EngineOracleHost
              !float.IsFinite(state.RunSlowdown) || !float.IsFinite(state.MaxRunSpeed) ||
              !float.IsFinite(state.AccRunSpeed) || !float.IsFinite(state.JumpSpeed)))
             throw new InvalidDataException("PlayerState mobility profile содержит нечисловые параметры.");
+    }
+
+    private static EngineOracleFrame HandleBenchmark(EngineOracleFrame request)
+    {
+        if (_activeRollout != null)
+            throw new InvalidOperationException("Нельзя запускать benchmark во время rollout.");
+        if (_arena == null || _arenaBackups == null || _playerState == null)
+            throw new InvalidOperationException("Для benchmark сначала загрузите арену и PlayerState.");
+
+        EngineOracleBenchmarkRequest options = request.ReadPayload<EngineOracleBenchmarkRequest>()
+            ?? throw new InvalidDataException("Запрос benchmark не содержит payload.");
+        if (options.UpdateCalls < 10000 || options.UpdateCalls > 1000000)
+            throw new InvalidDataException("UpdateCalls должен находиться в диапазоне 10000..1000000.");
+        if (options.BatchSize < 10 || options.BatchSize > 1000)
+            throw new InvalidDataException("BatchSize должен находиться в диапазоне 10..1000.");
+        if (options.WarmupCalls < 0 || options.WarmupCalls > 100000)
+            throw new InvalidDataException("WarmupCalls должен находиться в диапазоне 0..100000.");
+
+        int slot = -1;
+        for (int i = Main.player.Length - 1; i >= 0; i--)
+        {
+            if (i != Main.myPlayer && Main.player[i]?.active != true)
+            {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0)
+            throw new InvalidOperationException("В oracle-процессе нет свободного слота Player.");
+
+        Player? originalPlayer = Main.player[slot];
+        Player player = EngineSandbox.CreateBarePlayer(slot);
+        EngineSandbox.ApplyPlayerState(player, _playerState);
+        player.active = true;
+        player.controlLeft = false;
+        player.controlRight = false;
+        player.controlUp = false;
+        player.controlDown = false;
+        player.controlJump = false;
+        Main.player[slot] = player;
+
+        Terraria.Utilities.UnifiedRandom serverRandom = Main.rand;
+        var samples = new System.Collections.Generic.List<double>(
+            (options.UpdateCalls + options.BatchSize - 1) / options.BatchSize);
+        long measuredTimestampTicks = 0;
+        int measuredCalls = 0;
+        try
+        {
+            Main.rand = new Terraria.Utilities.UnifiedRandom(options.Seed);
+            for (int i = 0; i < options.WarmupCalls; i++)
+                player.Update(slot);
+
+            EngineSandbox.ClearTransientEntities();
+            int remaining = options.UpdateCalls;
+            while (remaining > 0)
+            {
+                string? activeEntity = EngineSandbox.FindActiveEntityInArena(
+                    new Microsoft.Xna.Framework.Rectangle(
+                        _arena.MinX * 16,
+                        _arena.MinY * 16,
+                        _arena.Width * 16,
+                        _arena.Height * 16));
+                if (activeEntity != null)
+                    throw new InvalidOperationException("Во время benchmark в арене появилась сущность: " + activeEntity);
+
+                int batchCount = Math.Min(options.BatchSize, remaining);
+                long started = Stopwatch.GetTimestamp();
+                for (int i = 0; i < batchCount; i++)
+                    player.Update(slot);
+                long elapsed = Stopwatch.GetTimestamp() - started;
+                measuredTimestampTicks += elapsed;
+                measuredCalls += batchCount;
+                samples.Add(elapsed * 1000000d / Stopwatch.Frequency / batchCount);
+                remaining -= batchCount;
+                EngineSandbox.ClearTransientEntities();
+            }
+        }
+        finally
+        {
+            Main.rand = serverRandom;
+            player.active = false;
+            Main.player[slot] = originalPlayer;
+        }
+
+        samples.Sort();
+        int middle = samples.Count / 2;
+        double median = samples.Count % 2 == 0
+            ? (samples[middle - 1] + samples[middle]) * 0.5d
+            : samples[middle];
+        double totalMilliseconds = measuredTimestampTicks * 1000d / Stopwatch.Frequency;
+        var payload = new EngineOracleBenchmarkResponse
+        {
+            Completed = true,
+            UpdateCalls = measuredCalls,
+            WarmupCalls = options.WarmupCalls,
+            BatchCount = samples.Count,
+            MedianMicrosecondsPerUpdate = median,
+            MinimumMicrosecondsPerUpdate = samples[0],
+            MaximumMicrosecondsPerUpdate = samples[^1],
+            TotalMeasuredMilliseconds = totalMilliseconds,
+            EngineVersion = typeof(Player).Assembly.GetName().Version?.ToString() ?? string.Empty
+        };
+        Plugin.Log(
+            $"[engine-oracle] benchmark calls={measuredCalls} warmup={options.WarmupCalls} " +
+            $"median={median:0.000}us/update min={samples[0]:0.000}us max={samples[^1]:0.000}us " +
+            $"elapsed={totalMilliseconds:0.0}ms");
+        return EngineOracleFrame.Response(request.RequestId, request.Operation, payload);
     }
 
     private static void BeginRollout(PendingRequest pending)

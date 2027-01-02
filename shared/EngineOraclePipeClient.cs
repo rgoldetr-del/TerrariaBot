@@ -90,6 +90,16 @@ public sealed class EngineOraclePipeClient : IAsyncDisposable
             timeout,
             cancellationToken);
 
+    public Task<EngineOracleBenchmarkResponse> BenchmarkAsync(
+        EngineOracleBenchmarkRequest benchmark,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+        => RequestAsync<EngineOracleBenchmarkRequest, EngineOracleBenchmarkResponse>(
+            EngineOracleProtocol.Benchmark,
+            benchmark,
+            timeout,
+            cancellationToken);
+
     public Task<EngineOracleRolloutResponse> RolloutAsync(
         EngineOracleRolloutRequest rollout,
         TimeSpan timeout,
