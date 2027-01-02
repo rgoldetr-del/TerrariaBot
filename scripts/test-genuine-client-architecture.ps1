@@ -601,7 +601,9 @@ try {
         $steering -match 'timeToContact|distanceBeforeContact' -or
         $surfaceNavigator -notmatch 'left \+ 0.5f' -or
         $surfaceNavigator -notmatch 'right - 0.5f' -or
-        $surfaceNavigator -notmatch 'flightDistance > availableHorizontalDistance' -or
+        $surfaceNavigator -notmatch 'GetSolidEdgeLandingSweepAllowance' -or
+        $surfaceNavigator -notmatch 'solidSupport: !to\.Platform && !to\.Slope' -or
+        $surfaceNavigator -notmatch 'CanReachJumpLanding' -or
         $surfaceNavigator -notmatch 'SurfaceMoveKind.RunUp, plannedLaunchSpeed' -or
         $surfaceNavigator -notmatch 'internal static bool IsPlayerOnRope\(' -or
         $manager -match 'HasObstacleAhead|CompactRoute|JumpPulseUntilUtc|ClimbTargetY|ClimbStartY' -or
