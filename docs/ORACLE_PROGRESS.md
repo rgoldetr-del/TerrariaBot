@@ -49,6 +49,10 @@
 
 Подтверждено workflow: PowerShell 5.1 parsing/BOM, архитектурные проверки, сборки ClientAdapter/ClientLauncher/harness, API-probe, SteeringTests и Python smoke/compile. Сборка плагина выполняется условно только при наличии внешних DLL TShock/Terraria; на GitHub runner целевые DLL отсутствуют, поэтому успешный workflow **не доказывает компиляцию TerrariaBot.dll**.
 
+### Исправление сборочного проекта
+
+- Удалён явный `Compile Include` для `EngineOracleHost.cs`: SDK-проект уже автоматически включает `.cs` из папки плагина. Явное повторное включение приводило бы к `NETSDK1022` при наличии целевых DLL и фактическом запуске сборки плагина.
+
 ### Runtime и блокеры
 
 - **BLOCKED: требуется локальный прогон.** В доступном для этой работы окружении отсутствуют `.NET SDK`, PowerShell и бинарники TShock/Terraria 1.4.6.2; локальный clone репозитория недоступен из-за DNS. Живой сервер не запускался и не затрагивался.
