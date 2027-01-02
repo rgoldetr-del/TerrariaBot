@@ -93,6 +93,19 @@ internal static class GenuineClientSteering
     // Terraria's combined horizontal/vertical collision resolution. Bound the
     // extra contact window to four frames of the actual horizontal speed cap;
     // never apply it to one-way platforms or non-solid landing surfaces.
+    internal static bool HasRequiredSurfaceSupportOverlap(
+        float overlapPixels,
+        float minimumOverlapPixels)
+    {
+        if (!float.IsFinite(overlapPixels) ||
+            !float.IsFinite(minimumOverlapPixels) ||
+            overlapPixels <= 0f ||
+            minimumOverlapPixels <= 0f)
+            return false;
+
+        return overlapPixels >= minimumOverlapPixels;
+    }
+
     internal static float GetSolidEdgeLandingSweepAllowance(
         float maximumHorizontalSpeed,
         bool solidSupport)
