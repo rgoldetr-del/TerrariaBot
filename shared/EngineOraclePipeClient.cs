@@ -43,6 +43,63 @@ public sealed class EngineOraclePipeClient : IAsyncDisposable
         }
     }
 
+    public Task<EngineOracleHelloResponse> HelloAsync(
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+        => RequestAsync<EngineOracleHelloRequest, EngineOracleHelloResponse>(
+            EngineOracleProtocol.Hello,
+            new EngineOracleHelloRequest(),
+            timeout,
+            cancellationToken);
+
+    public Task<EngineOraclePingResponse> PingAsync(
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+        => RequestAsync<object, EngineOraclePingResponse>(
+            EngineOracleProtocol.Ping,
+            new { },
+            timeout,
+            cancellationToken);
+
+    public Task<EngineOracleStatusResponse> StatusAsync(
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+        => RequestAsync<object, EngineOracleStatusResponse>(
+            EngineOracleProtocol.Status,
+            new { },
+            timeout,
+            cancellationToken);
+
+    public Task<EngineOracleLoadArenaResponse> LoadArenaAsync(
+        EngineOracleArenaDto arena,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+        => RequestAsync<EngineOracleArenaDto, EngineOracleLoadArenaResponse>(
+            EngineOracleProtocol.LoadArena,
+            arena,
+            timeout,
+            cancellationToken);
+
+    public Task<EngineOracleSetStateResponse> SetStateAsync(
+        EngineOraclePlayerStateDto state,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+        => RequestAsync<EngineOraclePlayerStateDto, EngineOracleSetStateResponse>(
+            EngineOracleProtocol.SetState,
+            state,
+            timeout,
+            cancellationToken);
+
+    public Task<EngineOracleRolloutResponse> RolloutAsync(
+        EngineOracleRolloutRequest rollout,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+        => RequestAsync<EngineOracleRolloutRequest, EngineOracleRolloutResponse>(
+            EngineOracleProtocol.Rollout,
+            rollout,
+            timeout,
+            cancellationToken);
+
     public async Task<TResponse> RequestAsync<TRequest, TResponse>(
         string operation,
         TRequest request,

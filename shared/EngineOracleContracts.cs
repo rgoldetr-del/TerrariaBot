@@ -166,6 +166,12 @@ public sealed class EngineOracleHelloResponse
     public string EngineMvid { get; init; } = string.Empty;
 }
 
+public sealed class EngineOraclePingResponse
+{
+    public bool Pong { get; init; }
+    public string State { get; init; } = string.Empty;
+}
+
 public sealed class EngineOracleStatusResponse
 {
     public string State { get; init; } = "starting";
